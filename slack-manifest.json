@@ -38,9 +38,11 @@
       ],
       "user": [
         "channels:history",
+        "chat:write",
         "groups:history",
         "im:history",
         "im:read",
+        "im:write",
         "mpim:history",
         "mpim:read",
         "search:read",

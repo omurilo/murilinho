@@ -47,6 +47,10 @@ func (c *codexTransport) server(ev Event) (bool, error) {
 			decision = "accept"
 		}
 		reply["result"] = Event{"decision": decision}
+	} else if method == "mcpServer/elicitation/request" && len(c.request.Messages) > 0 && providerObject(ev["params"]).str("serverName") == messageServer {
+		// Starting the tool sends nothing: the controller asks the owner itself.
+		approved = true
+		reply["result"] = Event{"action": "accept", "content": Event{}}
 	} else {
 		reply["error"] = Event{"code": -32601, "message": "Manual review required"}
 	}
@@ -263,6 +267,9 @@ func (s *providerStream) codex() error {
 		params["approvalPolicy"], params["approvalsReviewer"] = "untrusted", "user"
 	case modeAdmin:
 		params["approvalsReviewer"] = "user"
+	}
+	if len(s.request.Messages) > 0 {
+		params["config"] = Event{"mcp_servers": Event{messageServer: Event{"command": s.request.Messages[0], "args": s.request.Messages[1:], "tool_timeout_sec": 1200}}}
 	}
 	if s.request.ReadOnly {
 		params["sandbox"] = "read-only"
