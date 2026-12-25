@@ -17,6 +17,49 @@ const appScope = "murilinho_config"
 const nativeScope = "provider_command"
 const repeatReason = "A mesma causa voltou. Registre a mudança concreta e o estado conferido antes de retomar."
 
+// How long a tool approval waits for the owner, in minutes.
+const approvalDefault, approvalMin, approvalMax = 90, 5, 480
+
+var approvalTTLCmd = regexp.MustCompile(`^prazo(?: (status|[0-9]+m?|[0-9]+h(?:[0-9]+m)?))?$`)
+
+func approvalMinutes(tx *sql.Tx) int64 {
+	n, err := strconv.ParseInt(getConf(tx, "approval_minutes", ""), 10, 64)
+	if err != nil || n < approvalMin || n > approvalMax {
+		return approvalDefault
+	}
+	return n
+}
+func ttlText(minutes int64) string {
+	h, m := minutes/60, minutes%60
+	switch {
+	case h == 0:
+		return fmt.Sprintf("%d minutos", m)
+	case m == 0:
+		return fmt.Sprintf("%dh", h)
+	}
+	return fmt.Sprintf("%dh%02dmin", h, m)
+}
+func setApprovalTTL(tx *sql.Tx, v string) (string, error) {
+	if v != "" && v != "status" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			d, e := time.ParseDuration(v)
+			if e != nil {
+				n = 0
+			} else {
+				n = int64(d / time.Minute)
+			}
+		}
+		if n < approvalMin || n > approvalMax {
+			return "Use um prazo de 5 minutos a 8 horas, como prazo 90 ou prazo 1h30m.", nil
+		}
+		if _, err = tx.Exec("INSERT OR REPLACE INTO config VALUES('approval_minutes',?)", strconv.FormatInt(n, 10)); err != nil {
+			return "", err
+		}
+	}
+	return "Prazo das aprovações de ferramenta: " + ttlText(approvalMinutes(tx)) + ". Vale para os próximos pedidos de aprovação.", nil
+}
+
 type panelError string
 
 func (e panelError) Error() string { return string(e) }
@@ -156,7 +199,8 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 	if n < 10 || run == 0 && (n > 1000 || panelUnsafe(text)) || n > nativeLimit {
 		return 0, panelError("Use uma proposta de 10 a 1000 caracteres sem credenciais.")
 	}
-	if ttl != 5 && ttl != 15 && ttl != 30 && ttl != 60 {
+	// Panel proposals keep the fixed choices. Tool approvals use the owner's setting.
+	if run == 0 && ttl != 5 && ttl != 15 && ttl != 30 && ttl != 60 || run != 0 && (ttl < approvalMin || ttl > approvalMax) {
 		return 0, panelError("Prazo inválido.")
 	}
 	scope, source := appScope, "panel"
@@ -350,7 +394,8 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 		return false
 	}
 	defer tx.Rollback()
-	aid, err := proposeGrant(tx, jobID, proposal, 15, runID, method)
+	ttl := approvalMinutes(tx)
+	aid, err := proposeGrant(tx, jobID, proposal, ttl, runID, method)
 	if err != nil {
 		return false
 	}
@@ -362,7 +407,7 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	}
 	origin := panelDecode(rawOrigin)
 	place, thread := approvalPlace(origin)
-	msg := approvalNotice(label, proposal, origin.str("text"), jobID, aid)
+	msg := approvalNotice(label, proposal, origin.str("text"), jobID, aid, ttl)
 	notice := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID}
 	if method == messageMethod {
 		notice["approval_target"] = messageMention(params)

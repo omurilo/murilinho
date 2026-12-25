@@ -62,6 +62,11 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		return setPermission(tx, m[1])
+	case "approval_ttl":
+		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
+		}
+		return setApprovalTTL(tx, m[1])
 	case "access":
 		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil

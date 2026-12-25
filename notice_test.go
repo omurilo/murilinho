@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,8 +46,8 @@ func TestEverydayReads(t *testing.T) {
 func TestApprovalNotice(t *testing.T) {
 	secret := strings.Repeat("aB3", 8)
 	label, raw := nativeDetails(claudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": "deploy --token " + secret, "description": "Publicar\n a versão"}})
-	msg := approvalNotice(label, raw, "<@UBOT> sobe a versão nova", 7, 9)
-	for _, want := range []string{"Pedido #7", "Aprovação #9", "Pedido: sobe a versão nova", "Motivo, segundo o motor: Publicar a versão", "deploy", "ocultos", "autorizar #7 #9"} {
+	msg := approvalNotice(label, raw, "<@UBOT> sobe a versão nova", 7, 9, 90)
+	for _, want := range []string{"Pedido #7", "Aprovação #9", "Pedido: sobe a versão nova", "Motivo, segundo o motor: Publicar a versão", "deploy", "ocultos", "autorizar #7 #9", "Expira em 1h30min."} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("missing %q in %q", want, msg)
 		}
@@ -55,12 +56,47 @@ func TestApprovalNotice(t *testing.T) {
 		t.Fatal("leaked secret")
 	}
 	label, raw = nativeDetails(claudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": strings.Repeat("echo um; ", 400)}})
-	if msg = approvalNotice(label, raw, "", 1, 2); len([]rune(msg)) > 2900 || !strings.Contains(msg, "caracteres, veja no painel") {
+	if msg = approvalNotice(label, raw, "", 1, 2, 15); len([]rune(msg)) > 2900 || !strings.Contains(msg, "caracteres, veja no painel") {
 		t.Fatal("long action must be cut visibly")
 	}
 	label, raw = nativeDetails(claudeTool, Event{"tool_name": "mcp__x__send", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"text": "oi"}})
-	if msg = approvalNotice(label, raw, "x", 1, 2); !strings.Contains(msg, `{"text":"oi"}`) {
+	if msg = approvalNotice(label, raw, "x", 1, 2, 120); !strings.Contains(msg, `{"text":"oi"}`) || !strings.Contains(msg, "Expira em 2h.") {
 		t.Fatal(msg)
+	}
+}
+
+func TestApprovalTTL(t *testing.T) {
+	db := fixture(t)
+	set := func(v string) (reply string, minutes int64) {
+		if err := transaction(db, func(tx *sql.Tx) (err error) {
+			reply, err = setApprovalTTL(tx, v)
+			minutes = approvalMinutes(tx)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if reply, n := set("status"); n != 90 || !strings.Contains(reply, "1h30min") {
+		t.Fatal(reply, n)
+	}
+	for v, want := range map[string]int64{"45": 45, "2h": 120, "1h15m": 75, "30m": 30} {
+		if reply, n := set(v); n != want {
+			t.Fatal(v, reply, n)
+		}
+	}
+	for _, v := range []string{"4", "481", "9h", "abc"} {
+		if reply, n := set(v); n != 30 || !strings.Contains(reply, "Use um prazo") {
+			t.Fatal(v, reply, n)
+		}
+	}
+	for text, want := range map[string]string{"prazo": "", "prazo status": "status", "prazo 90": "90", "prazo 1h30m": "1h30m"} {
+		if m := approvalTTLCmd.FindStringSubmatch(text); m == nil || m[1] != want {
+			t.Fatal(text, m)
+		}
+	}
+	if approvalTTLCmd.MatchString("prazo de entrega") {
+		t.Fatal("texto comum tratado como comando")
 	}
 }
 

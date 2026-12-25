@@ -30,6 +30,7 @@ Execute na pasta privada do seu perfil.
   monitor                endereço do painel
   motor codex|claude     motor dos próximos pedidos
   permissao perguntar|perigoso|admin   aprovação de ferramentas
+  approval-ttl status|90|1h30m   prazo das aprovações de ferramenta
   parallel N             limite de tarefas
   quota | economy        cotas e uso
   remoto status|start|stop|access
@@ -299,8 +300,19 @@ func cli(args []string) error {
 			fmt.Println(body)
 		}
 		return err
-	case "motor", "economy", "parallel", "steering", "permissao", "permissão":
+	case "motor", "economy", "parallel", "steering", "permissao", "permissão", "approval-ttl":
 		return transaction(db, func(tx *sql.Tx) error {
+			if action == "approval-ttl" {
+				m := approvalTTLCmd.FindStringSubmatch("prazo " + strings.ToLower(arg))
+				if m == nil {
+					return errors.New("use status, minutos ou um intervalo, como 90 ou 1h30m")
+				}
+				reply, err := setApprovalTTL(tx, m[1])
+				if err == nil {
+					fmt.Println(reply)
+				}
+				return err
+			}
 			if action == "motor" {
 				if arg != "status" {
 					if arg != "codex" && arg != "claude" {
