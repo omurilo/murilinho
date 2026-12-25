@@ -1,0 +1,64 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strconv"
+	"time"
+)
+
+func approvalBlocks(text string, aid int64) []Event {
+	plain := func(s string) Event { return Event{"type": "plain_text", "text": s, "emoji": false} }
+	value := strconv.FormatInt(aid, 10)
+	button := func(action, label, style string) Event {
+		return Event{"type": "button", "action_id": "approval_" + action, "text": plain(label), "value": value, "style": style}
+	}
+	grant := button("grant", "Liberar uma vez", "primary")
+	grant["confirm"] = Event{"title": plain("Confirmar aprovação"), "text": plain("Conferiu no painel a ação #" + value + "? A permissão vale só para esta execução."), "confirm": plain("Liberar"), "deny": plain("Voltar")}
+	return []Event{{"type": "section", "text": plain(text)}, {"type": "actions", "block_id": "approval_" + value, "elements": []Event{grant, button("deny", "Bloquear", "danger")}}}
+}
+
+// Receives only interactive envelopes from the authenticated Socket Mode
+// connection. Never persist the payload, trigger_id or response_url.
+func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
+	user, team, channel := slackMap(p["user"]), slackMap(p["team"]), slackMap(p["channel"])
+	box, msg := slackMap(p["container"]), slackMap(p["message"])
+	ts := box.str("message_ts")
+	actions := slackItems(p["actions"])
+	if db == nil || owner == "" || botDM == "" || botAppID == "" || slackTeam == "" || botUser == "" ||
+		p.str("type") != "block_actions" || p.str("api_app_id") != botAppID || team.str("id") != slackTeam || user.str("id") != owner ||
+		channel.str("id") != botDM || box.str("channel_id") != botDM || box.str("type") != "message" || ts == "" || msg.str("ts") != ts || msg.str("user") != botUser ||
+		len(actions) != 1 || actions[0].str("type") != "button" {
+		return nil
+	}
+	a := actions[0]
+	action := map[string]string{"approval_grant": "grant", "approval_deny": "deny"}[a.str("action_id")]
+	v := a.str("value")
+	aid, err := strconv.ParseInt(v, 10, 64)
+	age := panelNow() - slackTime(a["action_ts"])
+	if err != nil || aid <= 0 || strconv.FormatInt(aid, 10) != v || action == "" || a.str("block_id") != "approval_"+v || !(age >= -30 && age <= 120) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil
+	}
+	defer tx.Rollback()
+	var job, run int64
+	err = tx.QueryRowContext(ctx, `SELECT a.job_id,a.provider_run_id FROM task_authorizations a JOIN jobs n
+ ON n.event_key='notice:approval:'||a.id AND n.kind='system_notice' AND n.status='done'
+ WHERE a.id=? AND a.scope=? AND a.status='pending' AND a.expires_at>?
+ AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.approval_job')=a.job_id
+ AND json_extract(n.event,'$.channel')=?`, aid, nativeScope, panelNow(), ts, botDM).Scan(&job, &run)
+	if err != nil || !activeGrant(tx, job, run) {
+		return nil
+	}
+	if _, err = decideGrant(tx, job, aid, action, "slack", "button:"+v+":"+ts); err != nil || tx.Commit() != nil {
+		return nil
+	}
+	decision := map[string]string{"grant": "Permissão de uso único registrada", "deny": "Ação bloqueada"}[action]
+	return Event{"channel": botDM, "ts": ts, "text": fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", decision, job, aid), "blocks": []Event{}}
+}

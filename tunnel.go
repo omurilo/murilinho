@@ -79,9 +79,16 @@ func ephemeralAccess(ctx context.Context, s Slack, call func(context.Context, st
 	if err != nil || data["ready"] != true || !data.has("password") || tunnelHost.FindString(data.str("url")) != data.str("url") || data.str("url") == "" {
 		return false
 	}
-	msg := "Painel do Murilinho · acesso desta execução\n" + data.str("url") + "\nSenha temporária `" + data.str("password") + "`\nAo fechar o túnel, esse acesso expira."
-	reply, err := call(ctx, "chat.postEphemeral", Event{"channel": botDM, "user": owner, "text": msg, "unfurl_links": false, "unfurl_media": false})
-	return err == nil && reply["ok"] == true
+	checked, err := rpc(s.Root, Event{"action": "verify", "candidate": data["password"]})
+	if err != nil || checked["verified"] != true {
+		return false
+	}
+	msg := "Painel do Murilinho · acesso desta execução\n" + data.str("url") + "\nCopie a próxima mensagem inteira. Ela contém só a senha temporária. Fechar o túnel encerra este acesso."
+	post := func(body string, markup bool) bool {
+		reply, err := call(ctx, "chat.postEphemeral", Event{"channel": botDM, "user": owner, "text": body, "mrkdwn": markup, "unfurl_links": false, "unfurl_media": false})
+		return err == nil && reply["ok"] == true
+	}
+	return post(msg, true) && post(data.str("password"), false)
 }
 
 func controlTunnel(ctx context.Context, root, op string) string {
@@ -111,7 +118,7 @@ func controlTunnel(ctx context.Context, root, op string) string {
 	}
 	s := Slack{Root: root}
 	if ephemeralAccess(ctx, s, s.Call, remoteRPC) {
-		return "Túnel ligado. O Slack aceitou o acesso em mensagem efêmera na sua DM."
+		return "Túnel ligado. O Slack aceitou o acesso em duas mensagens efêmeras na sua DM."
 	}
 	return "Túnel ligado. Entrega privada não confirmada. Use ./murilinho remoto acesso no Terminal."
 }

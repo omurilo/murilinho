@@ -184,7 +184,7 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 	s := Slack{Root: r.Root}
 	launch(func() error { return servePanel(ctx, r.Root, r.DB, l) })
 	if watch {
-		launch(func() error { return s.Watch(ctx) })
+		launch(func() error { return s.Watch(ctx, r.DB) })
 	}
 	tick := func(delay time.Duration, fn func() error) error {
 		for ctx.Err() == nil {

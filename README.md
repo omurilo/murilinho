@@ -27,7 +27,7 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 | `fila status` | Mostra a fila local sem chamar IA. |
 | `cota status` | Na DM do dono, mostra o saldo e a renovação das janelas informadas pelo motor ativo. |
 | `economia status` | Mostra o consumo de tokens registrado localmente. |
-| `túnel abrir` | Liga o acesso remoto e envia link e senha apenas ao dono em mensagem efêmera. |
+| `túnel abrir` | Liga o acesso remoto e envia link e senha ao dono em duas mensagens efêmeras. |
 | `túnel status` | Consulta o processo sem abrir um túnel nem enviar a senha. |
 | `túnel fechar` | Encerra o acesso remoto e mantém o painel local. |
 | `motor claude` ou `motor codex` | Seleciona o motor dos próximos pedidos. Cada motor tem sua sessão por thread. |
@@ -44,7 +44,7 @@ O comando `cota status` consulta o Codex em segundo plano, sem abrir uma convers
 
 ## Operar no Terminal
 
-O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura pelo Slack é reservada à DM do dono, sem anexos ou edições. O bot testa a página externa de login antes de entregar o acesso. Se a mensagem efêmera não aparecer, envie `túnel abrir` novamente ou use `./murilinho remoto acesso` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
+O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura pelo Slack é reservada à DM do dono, sem anexos ou edições. O bot testa a página externa de login antes de entregar o acesso. Se uma das mensagens efêmeras não aparecer, envie `túnel abrir` novamente ou use `./murilinho remoto acesso` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
 
 ```sh
 cd "$HOME/Library/Application Support/Murilinho"
@@ -71,3 +71,13 @@ O [guia de publicação](RELEASE.md) descreve os controles de segurança, os pac
 O código do Murilinho está sob a [Mozilla Public License 2.0](LICENSE). Quando distribuir uma versão modificada, disponibilize o código dos arquivos cobertos pela MPL-2.0 sob a mesma licença. Arquivos novos e independentes podem usar outras licenças. Consulte os [avisos das dependências](NOTICE).
 
 O arquivo `Murilinho-Go.zip` de cada release contém o código correspondente ao instalador e ao executável daquela versão.
+
+## Aprovação de ferramentas
+
+Quando o motor solicita uma decisão humana, a DM do proprietário mostra o pedido e a ação. Abra **Detalhes** no painel e confira a proposta completa. Para decidir, use **Liberar uma vez** ou **Bloquear** na DM, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
+
+A decisão vale por até 15 minutos e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
+
+- O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência. O controlador mantém a revisão automática do provedor.
+- O [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) pode pedir acesso a Bash, Read, Edit e Write. A autorização devolve os argumentos originais da ferramenta.
+- Solicitações incompletas, dados potencialmente sensíveis e propostas com mais de 1.000 caracteres ficam fora da aprovação remota. Modos de leitura e investigação permanecem restritos. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.

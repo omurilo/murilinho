@@ -266,6 +266,8 @@ func providerArgs(r ProviderRequest) []string {
 			args = append(args, "--tools", "", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--disallowedTools", "mcp__*", "--no-chrome", "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk", "--permission-prompts", "none")
 		} else if r.ReadOnly {
 			args = append(args, "--permission-mode", "plan")
+		} else if r.Approve != nil {
+			args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
 		}
 		return args
 	}

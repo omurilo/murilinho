@@ -47,3 +47,9 @@ Na DM do bot, envie `ajuda` para abrir o menu. Teste `fila status` para ver os p
 - Se o setup recusar a identidade, confira se a conta do usuário e o bot pertencem ao mesmo workspace e se o diretório não foi usado por outro perfil.
 - Se apenas o polling funcionar, confira o token de app, o escopo de conexão, a identidade do app e os eventos inscritos. Um socket em outro computador pode dividir os eventos da mesma instalação.
 - Se a DM responder, mas as menções não aparecerem, confira a participação do app no canal e as permissões de busca. As opções estão descritas na [referência de manifestos](https://docs.slack.dev/reference/app-manifest/).
+
+## Botões de aprovação
+
+Em apps existentes, confira **Interactivity & Shortcuts** e ative **Interactivity** com **Socket Mode**. O manifesto já inclui as duas opções. O fluxo usa a conexão autenticada do app, sem URL pública para callbacks. Os cliques só valem na mensagem original da DM do proprietário, no workspace e app configurados. Sem conexão interativa, use os comandos de autorização da DM ou o painel.
+
+O botão de liberação pede confirmação. Confira os detalhes da operação no painel antes de confirmar. A mensagem do Slack contém apenas o tipo da operação e seus identificadores.

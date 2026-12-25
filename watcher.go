@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -181,6 +182,8 @@ func watchCursor(root, name, def string) (string, error) {
 }
 
 type slackWatcher struct {
+	db                          *sql.DB
+	decisions                   chan Event
 	root                        string
 	api                         slackRequest
 	state, mirror               Event
@@ -303,6 +306,8 @@ func (w *slackWatcher) ackLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case update := <-w.decisions:
+			_, _ = w.api(ctx, "bot_token", "chat.update", update)
 		case e := <-w.ack:
 			_ = slackReaction(ctx, w.api, e, "eyes")
 			if a, _ := e.decision(); a != "ignore" {
@@ -311,7 +316,7 @@ func (w *slackWatcher) ackLoop(ctx context.Context) {
 		}
 	}
 }
-func (s Slack) Watch(ctx context.Context) error {
+func (s Slack) Watch(ctx context.Context, db *sql.DB) error {
 	if owner == "" || botDM == "" || botUser == "" {
 		return errors.New("perfil Slack incompleto")
 	}
@@ -327,6 +332,8 @@ func (s Slack) Watch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	w.db = db
+	w.decisions = make(chan Event, 32)
 	ctx, stop := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer func() { stop(); wg.Wait() }()

@@ -105,7 +105,7 @@ func TestEphemeralOwnerOnly(t *testing.T) {
 				return Event{"channel": Event{"id": botDM}}, nil
 			case "chat.postEphemeral":
 				posts++
-				if p["channel"] != botDM || p["user"] != owner || !strings.Contains(p["text"].(string), "fixture-only") {
+				if p["channel"] != botDM || p["user"] != owner || (posts == 1 && strings.Contains(p["text"].(string), "fixture-only")) || (posts == 2 && (p["text"] != "fixture-only" || p["mrkdwn"] != false)) {
 					t.Fatal("incorrect audience")
 				}
 				return Event{"ok": mode == "success"}, nil
@@ -115,9 +115,12 @@ func TestEphemeralOwnerOnly(t *testing.T) {
 			}
 		}, func(_ string, e Event) (Event, error) {
 			reads++
+			if e["action"] == "verify" {
+				return Event{"verified": e["candidate"] == "fixture-only"}, nil
+			}
 			return Event{"ready": true, "url": "https://test.trycloudflare.com", "password": "fixture-only"}, nil
 		})
-		if ok != (mode == "success") || posts != reads || posts > 1 || strings.HasPrefix(mode, "wrong") && reads > 0 {
+		if ok != (mode == "success") || (ok && posts != 2) || (mode == "rejected" && posts != 1) || posts > 2 || strings.HasPrefix(mode, "wrong") && reads > 0 {
 			t.Fatal(mode)
 		}
 	}

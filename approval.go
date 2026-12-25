@@ -158,7 +158,7 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 	scope, source := appScope, "panel"
 	var rid, callback any
 	if run != 0 {
-		if method != "item/commandExecution/requestApproval" || !activeGrant(tx, id, run) {
+		if !panelIn(method, codexCommand, codexFile, claudeTool) || !activeGrant(tx, id, run) {
 			return 0, panelError("Execução inválida.")
 		}
 		scope, source, rid, callback = nativeScope, "provider", run, method
@@ -313,11 +313,8 @@ func consumeExact(tx *sql.Tx, id, run, aid int64, scope string) error {
 	return authAudit(tx, id, aid, "consume", "controller")
 }
 func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method string, params Event) bool {
-	if ctx.Err() != nil || method != "item/commandExecution/requestApproval" || strings.TrimSpace(params.str("command")) == "" || params.str("cwd") == "" {
-		return false
-	}
-	proposal := panelJSON(Event{"command": params["command"], "cwd": params["cwd"], "reason": params["reason"], "network": params["networkApprovalContext"], "additional_permissions": params["additionalPermissions"]})
-	if sensitiveCommand.MatchString(proposal) {
+	label, proposal := nativeDetails(method, params)
+	if ctx.Err() != nil || label == "" {
 		return false
 	}
 	tx, err := db.Begin()
@@ -331,8 +328,8 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	}
 	now := panelNow()
 	key := fmt.Sprintf("approval:%d", aid)
-	msg := fmt.Sprintf("O pedido #%d aguarda sua aprovação. Confira o comando no painel antes de decidir. Use autorizar #%d #%d ou negar #%d #%d na DM do bot. Expira em 15 minutos.", jobID, jobID, aid, jobID, aid)
-	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(Event{"channel": botDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": ""}), msg, now, now, "system:"+key) != nil || tx.Commit() != nil {
+	msg := fmt.Sprintf("%s · Pedido #%d · Aprovação #%d\nConfira a ação no painel antes de decidir. Vale uma vez e expira em 15 minutos.\nNa DM, use autorizar #%d #%d ou negar #%d #%d.", label, jobID, aid, jobID, aid, jobID, aid)
+	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(Event{"channel": botDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID}), msg, now, now, "system:"+key) != nil || tx.Commit() != nil {
 		return false
 	}
 	defer func() {
