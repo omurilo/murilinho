@@ -49,6 +49,7 @@ Na DM do bot, envie `ajuda` para abrir o menu. Teste `fila status` para ver os p
 ## Entender os acessos
 
 - A identidade do bot usa `im:write` para [abrir a DM](https://docs.slack.dev/reference/methods/conversations.open/), `im:read` para descobrir DMs, `users:read` para [identificar o app](https://docs.slack.dev/reference/methods/bots.info/), `app_mentions:read` para menções, `reactions:write` para reações e `chat:write` para respostas e [estado da thread](https://docs.slack.dev/reference/methods/assistant.threads.setStatus/). A visualização de assistente utiliza `assistant:write`.
+- `files:read` e `files:write` permitem baixar os anexos dos pedidos e enviar arquivos na resposta. O token do bot só é enviado para `files.slack.com`.
 - Os escopos de histórico dão acesso a [respostas de threads](https://docs.slack.dev/reference/methods/conversations.replies/) nos tipos de conversa correspondentes. O usuário usa `im:read` e `mpim:read` para descobrir conversas e confirmar participação, `users:read` para nomes de exibição e `search:read` para [pesquisar menções](https://docs.slack.dev/reference/methods/search.messages/). A falta de uma permissão opcional reduz a cobertura do polling.
 - Mensagens de terceiros na DM do bot são espelhadas para a pessoa proprietária. O histórico local pode conter mensagens pessoais. Restrinja o acesso ao perfil e trate backups com a mesma proteção.
 

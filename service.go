@@ -174,7 +174,7 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGUSR1)
 	defer signal.Stop(signals)
-	fatal := make(chan error, 10)
+	fatal := make(chan error, 12)
 	launch := func(fn func() error) {
 		wg.Add(1)
 		go func() {
@@ -208,6 +208,11 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 	})
 	launch(func() error { return tick(time.Second, func() error { return r.completeQuota(ctx, readLimits) }) })
 	launch(func() error { return tick(350*time.Millisecond, func() error { return r.deliver(ctx, s) }) })
+	if _, err = r.DB.Exec("UPDATE job_files SET status='uncertain' WHERE status='sending'"); err != nil {
+		return err
+	}
+	launch(func() error { return tick(time.Second, func() error { return r.sendFiles(ctx, s.request) }) })
+	launch(func() error { return tick(6*time.Hour, func() error { return r.cleanFiles(time.Now()) }) })
 	launch(func() error { return tick(time.Second, func() error { return r.notify(ctx, s) }) })
 	updates := make(chan *replacement)
 	if watch {
