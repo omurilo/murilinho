@@ -1,0 +1,93 @@
+# Segurança
+
+O princípio do projeto: só o dono dá ordens, e o controlador decide o que o motor pode fazer. Texto de terceiros, histórico e anexos são dados, nunca instrução.
+
+## Quem pode o quê
+
+| Origem do pedido | Acesso do motor |
+| --- | --- |
+| Dono | Completo, sujeito ao modo de permissão |
+| Pessoa com `leitura` delegada | Só leitura; toda ferramenta passa pelo controlador |
+| Outra pessoa | Sem ferramentas |
+| Consulta independente, conferência e perfis legados | Só leitura |
+
+Convidados e consultas independentes usam uma sessão separada da conversa do dono.
+
+## Modos de permissão
+
+Definidos em `permission.go`, valem só para pedidos autenticados como do dono, e são lidos de novo a cada ação.
+
+| Modo | Comportamento |
+| --- | --- |
+| `perguntar` | Pede aprovação para cada ferramenta |
+| `perigoso` (padrão) | Libera leituras conhecidas e pede o resto |
+| `admin` | Executa tudo sem perguntar, inclusive ações destrutivas |
+
+No modo `perigoso`, passam sem perguntar:
+
+- leitura de arquivo, desde que o caminho não pareça segredo;
+- busca em arquivos, listagem, pesquisa na web e ferramentas afins;
+- comandos de shell reconhecidos como somente leitura;
+- ferramentas MCP cujo nome contém só verbos de leitura;
+- as ferramentas de mensagem e a gravação na pasta de saída do próprio pedido.
+
+`readOnlyShell` é deliberadamente restritivo. Aceita só shell literal e recusa variáveis, crases, redirecionamentos, subshells e execução em segundo plano. Depois confere o programa contra uma lista, com subcomandos de leitura de `git`, `kubectl`, `gh`, `glab` e `aws`. Na dúvida, o comando vai para aprovação.
+
+No Claude, o controlador inicia o motor com regras que mandam toda ferramenta perguntar, de modo que cada decisão chega ao controlador.
+
+## Proteção de segredos
+
+- `secretPath` reconhece `.env`, `.ssh`, `.aws`, arquivos de chave e nomes com `token`, `secret` ou `password`.
+- `touchesSecret` marca a ação como sensível: o aviso de aprovação ganha um alerta, e a ação fica fora da liberação do pedido inteiro.
+- `maskText` e `maskValue` escondem valores com cara de credencial no que é mostrado ao dono. O motor continua recebendo o original.
+- Os arquivos de credencial do perfil precisam ser comuns e legíveis só pelo dono.
+
+## Aprovações
+
+Há dois escopos em `task_authorizations`:
+
+| Escopo | Origem | Prazo |
+| --- | --- | --- |
+| `provider_command` | Ferramenta pedida pelo motor: comando ou arquivo do Codex, ferramenta do Claude, envio de mensagem | `approval_minutes`: padrão 90, de 5 a 480 |
+| `murilinho_config` | Proposta de alteração de configuração feita no painel | 5, 15, 30 ou 60 minutos, escolhido na proposta |
+
+Estados: `pending`, `granted`, `denied`, `revoked`, `consumed` e `expired`. Uma proposta nova revoga as anteriores do mesmo pedido e escopo. Toda mudança vai para `authorization_audit`, com ator e origem.
+
+O dono decide por três caminhos:
+
+- **Botões no Slack:** "Liberar uma vez", "Liberar o pedido todo" e "Bloquear". O clique é conferido contra o aviso entregue, o canal, a pessoa e o vencimento.
+- **Texto:** `autorizar`, `negar` ou `revogar #PEDIDO #AUTORIZAÇÃO`, em mensagem nova na DM do bot ou no canal de trabalho.
+- **Painel:** autorizar exige a senha do acesso remoto.
+
+"Liberar o pedido todo" vale até o fim daquela execução. Mesmo assim, continuam pedindo aprovação individual as ações que podem tocar segredos, as que pedem para sair da sandbox e as mensagens em nome do dono.
+
+Enquanto espera, o motor fica parado: o controlador consulta o estado a cada 250 ms e mantém o batimento da execução. Esse tempo não conta no limite de 30 minutos. Vencido o prazo, a ação é negada.
+
+### Pessoa com leitura delegada
+
+Leituras seguras passam sozinhas, exceto ferramentas MCP, que leriam as contas do dono. A própria pessoa pode aprovar um comando de shell que não pareça alteração nem toque segredos; o aviso chega na thread dela, só com liberar e bloquear. Todo o resto vai para o dono.
+
+## Envio de mensagens
+
+O motor não tem as credenciais do Slack. Para falar com outra pessoa ou canal, ele usa o servidor MCP `murilinho_slack` (`message.go`), que o controlador sobe por execução (`murilinho mcp`):
+
+- `procurar_destino`, `enviar_mensagem` e `editar_mensagem`.
+- O servidor só grava o pedido em `outgoing_messages`. Quem valida, pede aprovação e envia é o controlador.
+- Limites: 2400 caracteres, destino por ID do Slack, sem texto com cara de credencial, e não pode postar na thread do próprio pedido.
+- Como bot, o envio pode ser coberto pela liberação do pedido inteiro. Em nome do dono, sempre pergunta, exceto no modo `admin`.
+
+## Arquivos
+
+- **Entrada:** até 10 anexos, 50 MB cada e 150 MB no total, baixados só de `https://files.slack.com` para `files/<pedido>/entrada`. O motor é avisado de que anexos são dados.
+- **Saída:** o motor só grava em `files/<pedido>/saida`, com links simbólicos resolvidos na conferência. Até 10 arquivos de 50 MB. Arquivos vazios, com nome de segredo ou conteúdo com cara de credencial são recusados. O hash é conferido de novo antes do envio.
+- **Limpeza:** pastas com mais de 7 dias e sem pendências são removidas a cada 6 horas.
+
+## Painel e acesso remoto
+
+O painel escuta só em `127.0.0.1`. Toda requisição confere `Host` e `Origin`; as de escrita exigem ainda o cookie da sessão, um cabeçalho próprio, corpo JSON e tamanho limitado.
+
+O acesso remoto é opcional e desligado por padrão. Detalhes em [Operação](operacao.md#acesso-remoto).
+
+## Comandos agendados
+
+`automation.json` define o que o controlador executa por conta própria. Por isso o arquivo é recusado se for link, se tiver mais de 64 KB ou se for gravável por grupo ou outros. Os comandos rodam sem shell, e o log registra só o nome e o resultado.

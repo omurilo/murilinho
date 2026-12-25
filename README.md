@@ -126,7 +126,7 @@ A RC.1 não contém o atualizador. Para atualizar, drene a fila, confira a parad
 
 ## Compilar a partir do código
 
-Use Go 1.26 ou posterior. O driver modernc.org/sqlite usa o mesmo arquivo SQLite, sem CGO. Em Linux ou macOS, `./package.sh` testa o programa e gera os três ZIPs para macOS Apple Silicon em `dist/`. Para compilar apenas o executável local, use `CGO_ENABLED=0 go build -trimpath -o murilinho .`. O detector de corridas roda separadamente com `CGO_ENABLED=1 go test -race ./...`. Configure o perfil em uma pasta separada conforme o guia do Slack.
+A [documentação técnica](docs/README.md) explica a arquitetura, a fila, as permissões e o fluxo de desenvolvimento. Use Go 1.26 ou posterior. O driver modernc.org/sqlite usa o mesmo arquivo SQLite, sem CGO. Em Linux ou macOS, `./package.sh` testa o programa e gera os três ZIPs para macOS Apple Silicon em `dist/`. Para compilar apenas o executável local, use `CGO_ENABLED=0 go build -trimpath -o murilinho .`. O detector de corridas roda separadamente com `CGO_ENABLED=1 go test -race ./...`. Configure o perfil em uma pasta separada conforme o guia do Slack.
 
 ## Releases
 

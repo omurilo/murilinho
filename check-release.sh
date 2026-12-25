@@ -12,7 +12,7 @@ while IFS= read -r -d '' entry; do
   case "${entry%% *}" in 100644|100755) ;; *) echo "Link ou submódulo bloqueado."; exit 1 ;; esac
   case "$path" in
     .github/workflows/release.yml|.githooks/pre-commit|.gitignore|LICENSE|NOTICE|README.md|RELEASE.md|SLACK.md|PERSONA.example.md|slack-manifest.json|Instalar.command|package.sh|check-release.sh|schema.sql|go.mod|go.sum|monitor.html) ;;
-    *) [[ "$path" =~ ^[a-z][a-z0-9_]*\.go$ && "$path" != migration_test.go ]] || { echo "Arquivo fora da lista permitida no índice."; exit 1; } ;;
+    *) [[ "$path" =~ ^[a-z][a-z0-9_]*\.go$ && "$path" != migration_test.go || "$path" =~ ^docs/[A-Za-z][A-Za-z0-9_-]*\.md$ ]] || { echo "Arquivo fora da lista permitida no índice."; exit 1; } ;;
   esac
 done < "$tmp/index"
 mkdir "$tmp/source"

@@ -1,0 +1,84 @@
+# Operação
+
+## Pasta do perfil
+
+O programa trata o diretório atual como a pasta do perfil. Ela é privada, separada do código, e nunca deve ser compartilhada.
+
+| Arquivo | Conteúdo |
+| --- | --- |
+| `murilinho` | Executável em uso |
+| `murilinho.previous` | Executável anterior, para rollback |
+| `identity.json` | Dono, bot, DM do bot, workspace e app |
+| `engine.sqlite3` | Fila, sessões, etapas, autorizações e configuração |
+| `PERSONA.md` | Estilo de resposta, lido a cada execução |
+| `automation.json` | Opcional: comandos agendados e manter acordado |
+| `bot_token`, `token`, `app_token` | Credenciais do Slack |
+| `events.log` | Eventos recebidos |
+| `go-engine.log` | Saída do controlador |
+| `go-engine.pid`, `consumer.lock`, `update.lock`, `watcher.lock` | PID e bloqueios |
+| `supervision.disabled` | Criado por `stop` e `drain`; impede o `supervise` de religar |
+| `remote.enabled` | Habilita o acesso remoto |
+| `all_state.json`, `mirror_threads.json`, `last_ts`, `bot_last_ts` | Cursores do watcher |
+| `STATUS.md` | Relatório gerado por `report` e `supervise` |
+| `work/` | Diretório de trabalho dos motores, com `files/<pedido>/entrada` e `saida` |
+
+## Comandos de terminal
+
+Rode dentro da pasta do perfil. `./murilinho help` mostra a lista.
+
+| Comando | Efeito |
+| --- | --- |
+| `version` | Versão e formato do perfil |
+| `setup` | Conecta o Slack e cria o perfil |
+| `start`, `serve`, `supervise` | Inicia em segundo plano, neste terminal, ou confere e religa |
+| `drain`, `stop` | Encerra depois dos trabalhos atuais, ou interrompe |
+| `status`, `audit` | Fila e consistência do histórico |
+| `report`, `live` | Gera `STATUS.md` ou acompanha no terminal |
+| `monitor` | Endereço do painel |
+| `motor codex\|claude\|status` | Motor dos próximos pedidos |
+| `permissao perguntar\|perigoso\|admin\|status` | Modo de aprovação |
+| `approval-ttl status\|90\|1h30m` | Prazo das aprovações de ferramenta |
+| `parallel N` | Limite de tarefas |
+| `quota`, `economy` | Cotas e uso |
+| `remoto status\|start\|stop\|access` | Acesso remoto |
+| `automation` | Valida `automation.json` |
+| `atualização …`, `atualizar`, `rollback` | Atualizações |
+
+Para manutenção sem cortar trabalho: `drain`, esperar `status` mostrar o controlador inativo, e `start`. `stop` interrompe as execuções, que voltam como pedidos em revisão.
+
+## Painel
+
+Local, em `http://127.0.0.1:8765` por padrão (a porta fica em `config`). Mostra a fila, as execuções, a capacidade, as atualizações e a atividade recente. No detalhe de um pedido ficam as etapas, as autorizações, o diagnóstico e o formulário de revisão.
+
+Ações de revisão: retomar, conferir, salvar, concluir, validar a leitura do contexto e registrar a resolução. Se a mesma causa de falha se repete depois de uma retomada, a próxima fica bloqueada até alguém registrar o que mudou.
+
+## Acesso remoto
+
+Exige o arquivo `remote.enabled`. `remoto start`, ou `túnel abrir` na DM, sobe uma porta local protegida por senha e a expõe por um túnel rápido da Cloudflare, usando `cloudflared` se estiver instalado.
+
+- A senha é aleatória, gerada a cada início e mantida só em memória.
+- Pelo Slack, link e senha saem em duas mensagens efêmeras, só para o dono, na DM do bot. No terminal, `remoto access`.
+- O acesso só é dado como pronto depois de a página de login responder pelo túnel.
+- Sessões duram 12 horas. Tentativas erradas são limitadas por minuto.
+- O túnel fecha quando o controlador para.
+
+## Comandos agendados e manter acordado
+
+`automation.json` é opcional e lido no início do controlador. Formato e campos estão no [README](../README.md#comandos-agendados-e-manter-o-computador-acordado).
+
+- Cada agendamento roda em sua própria rotina, sem sobreposição consigo mesmo. A primeira execução acontece depois de `every`, ou no início com `run_at_start`.
+- Com `check`, o comando só roda se a verificação falhar. Serve para renovar um acesso apenas quando ele caiu.
+- Os comandos herdam o ambiente do controlador e rodam na pasta pessoal do usuário. Se o controlador for iniciado fora de um terminal, o `PATH` pode ser mínimo: prefira caminhos completos.
+- O resultado vai para `go-engine.log`, só com o nome e o desfecho.
+- `keep_awake` sobe um processo auxiliar preso ao PID do controlador: `caffeinate` no macOS, `systemd-inhibit` no Linux e uma chamada de `SetThreadExecutionState` pelo PowerShell no Windows. Se o auxiliar cair, o controlador tenta de novo a cada minuto.
+
+O binário distribuído hoje é só para macOS em Apple Silicon. O código compila em Linux; em Windows ainda não, porque outras partes usam chamadas próprias de Unix.
+
+## Atualizações
+
+Só valem para a instalação local padrão: macOS em Apple Silicon, executável em `./murilinho` dentro do perfil com permissão 700, e versão de release. Instalações pelo Homebrew recebem a orientação de usar o `brew upgrade`.
+
+- Modos: `manual` (padrão) e `auto`. Canais: `estável` e `beta`, que inclui as prévias `-rc`. A consulta ao GitHub acontece a cada 6 horas.
+- O pacote é verificado por assinatura Ed25519 sobre a tag, o nome do arquivo e o SHA-256. A chave pública está em `release_key.go`.
+- A troca espera os trabalhos ativos, substitui o executável e sobe o processo novo. Se a subida falhar, o anterior volta e o modo passa para `manual`.
+- `rollback` restaura `murilinho.previous` e também passa para `manual`. O banco não é restaurado.
