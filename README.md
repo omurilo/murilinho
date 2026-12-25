@@ -81,3 +81,5 @@ A decisão vale por até 15 minutos e fica vinculada à execução que aguarda a
 - O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência. O controlador mantém a revisão automática do provedor.
 - O [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) pode pedir acesso a Bash, Read, Edit e Write. A autorização devolve os argumentos originais da ferramenta.
 - Solicitações incompletas, dados potencialmente sensíveis e propostas com mais de 1.000 caracteres ficam fora da aprovação remota. Modos de leitura e investigação permanecem restritos. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.
+
+Ao registrar uma proposta de configuração pelo painel, o bot envia à DM do proprietário o número do pedido, o número da autorização e o vencimento com fuso horário. Cada comando de aprovação ou recusa fica em uma linha separada para copiar. Confira a proposta no painel antes de responder. O bot descarta avisos que perderam a validade enquanto aguardavam envio.

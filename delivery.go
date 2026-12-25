@@ -62,6 +62,20 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		return false, fmt.Errorf("entrega inválida #%d", id)
 	}
 	channel, thread := event.destination()
+	configNotice := strings.HasPrefix(key, "notice:config:")
+	if configNotice {
+		aid := panelNum(event["config_authorization"])
+		var pending bool
+		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM task_authorizations WHERE id=? AND scope=? AND status='pending' AND expires_at>?)", aid, appScope, clock().Unix()).Scan(&pending); err != nil {
+			return false, err
+		}
+		if !pending || event.str("kind") != "system_notice" || event.str("channel") != botDM || key != fmt.Sprintf("notice:config:%d", aid) {
+			if _, err = tx.Exec("UPDATE jobs SET status='ignored',error='authorization:inactive',updated=? WHERE id=?", clock().Unix(), id); err != nil {
+				return false, err
+			}
+			return false, tx.Commit()
+		}
+	}
 	private := event.str("kind") == "request" && (strings.HasPrefix(channel, "D") || event.has("_personal_dm")) && channel != botDM
 	if private {
 		channel, thread = botDM, ""
@@ -74,6 +88,12 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		body = string(chars[:11900])
 	}
 	post := SlackPost{jobID: id, Channel: channel, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []Event{{"type": "markdown", "text": body}}}
+	if configNotice {
+		post.Blocks = nil
+		for _, line := range strings.Split(body, "\n\n") {
+			post.Blocks = append(post.Blocks, Event{"type": "section", "text": Event{"type": "plain_text", "text": line}})
+		}
+	}
 	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.str("kind") == "system_notice" && channel == botDM {
 		post.Blocks = approvalBlocks(body, aid)
 	}

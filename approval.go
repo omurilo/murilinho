@@ -192,6 +192,20 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 			return 0, err
 		}
 	}
+	if scope == appScope {
+		// Store only identifiers and the deadline in the delivery queue.
+		// The proposal itself stays in the authenticated review panel.
+		if botDM == "" {
+			return 0, panelError("DM do proprietário indisponível.")
+		}
+		until := time.Unix(int64(now)+ttl*60, 0).Format("02/01/2006 15:04:05 MST (-07:00)")
+		body := fmt.Sprintf("Configuração do Murilinho · Pedido #%d · Autorização #%d\nConfira a proposta em Detalhes no painel. Válida até %s.\nEnvie apenas um dos comandos nesta DM.\n\nautorizar #%d #%d\n\nnegar #%d #%d", id, aid, until, id, aid, id, aid)
+		key := fmt.Sprintf("config:%d", aid)
+		event := Event{"channel": botDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "config_authorization": aid}
+		if err = panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(event), body, now, now, "system:"+key); err != nil {
+			return 0, err
+		}
+	}
 	return aid, authAudit(tx, id, aid, "propose", source)
 }
 func decideGrant(tx *sql.Tx, id, aid int64, action, source, key string) (string, error) {
