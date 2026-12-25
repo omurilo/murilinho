@@ -28,6 +28,7 @@ Execute na pasta privada do seu perfil.
   report | live          gerar STATUS.md ou acompanhar no terminal
   monitor                endereço do painel
   motor codex|claude     motor dos próximos pedidos
+  permissao perguntar|perigoso|admin   aprovação de ferramentas
   parallel N             limite de tarefas
   quota | economy        cotas e uso
   remoto status|start|stop|access
@@ -283,7 +284,7 @@ func cli(args []string) error {
 			fmt.Println(body)
 		}
 		return err
-	case "motor", "economy", "parallel", "steering":
+	case "motor", "economy", "parallel", "steering", "permissao", "permissão":
 		return transaction(db, func(tx *sql.Tx) error {
 			if action == "motor" {
 				if arg != "status" {
@@ -296,6 +297,17 @@ func cli(args []string) error {
 				}
 				fmt.Println("Motor ativo:", getConf(tx, "motor", "codex"))
 				return nil
+			}
+			if action == "permissao" || action == "permissão" {
+				m := permissionCmd.FindStringSubmatch(strings.TrimSpace("permissao " + arg))
+				if m == nil {
+					return errors.New("use perguntar, perigoso, admin ou status")
+				}
+				reply, err := setPermission(tx, m[1])
+				if err == nil {
+					fmt.Println(reply)
+				}
+				return err
 			}
 			if action == "parallel" {
 				v, err := strconv.Atoi(arg)

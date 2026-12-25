@@ -119,7 +119,7 @@ func (s *providerStream) claude() error {
 			if ev.has("is_error") || ev.str("subtype") != "success" {
 				return s.fail(ev, "")
 			}
-			if ev.has("permission_denials") {
+			if denials, _ := ev["permission_denials"].([]any); len(denials) > s.refused {
 				return providerFailure("permission_denied")
 			}
 			if s.usage == nil {

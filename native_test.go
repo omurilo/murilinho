@@ -50,10 +50,10 @@ func TestClaudeNativeFlow(t *testing.T) {
 				if err != nil || p.answer != "continued" || !reflect.DeepEqual(res, Event{"behavior": "allow", "updatedInput": input}) {
 					t.Fatal("failed continuation", err)
 				}
-			} else if err == nil || res["behavior"] != "deny" {
+			} else if (err == nil) != (mode == "unknown" || mode == "malformed") || res["behavior"] != "deny" {
 				t.Fatal("expected denial")
 			}
-			if (calls == 1) != panelIn(mode, "allow", "deny", "panic") {
+			if (calls == 1) != panelIn(mode, "allow", "deny", "panic", "sensitive") {
 				t.Fatal("unexpected approval")
 			}
 		})

@@ -3,12 +3,14 @@ package main
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
 	codexCommand = "item/commandExecution/requestApproval"
 	codexFile    = "item/fileChange/requestApproval"
 	claudeTool   = "can_use_tool"
+	maxRefusals  = 8
 )
 
 // Only prompts with a concrete, inspectable one-shot action reach the owner.
@@ -16,6 +18,7 @@ const (
 func nativeDetails(method string, p Event) (string, string) {
 	var label string
 	var detail Event
+	limit := 0
 	switch method {
 	case codexCommand:
 		if strings.TrimSpace(p.str("command")) == "" || p.str("cwd") == "" {
@@ -33,61 +36,88 @@ func nativeDetails(method string, p Event) (string, string) {
 				return "", ""
 			}
 		}
-		label = "Codex · alteração de arquivo"
+		label, limit = "Codex · alteração de arquivo", nativePreview
 		detail = Event{"changes": changes, "reason": p["reason"]}
 	case claudeTool:
-		name := p.str("tool_name")
-		input := providerObject(p["input"])
-		if p.str("tool_use_id") == "" || len(input) == 0 || p.str("cwd") == "" {
+		if !claudeRequest(p) {
+			return "", ""
+		}
+		name, input := p.str("tool_name"), providerObject(p["input"])
+		if input.has("dangerouslyDisableSandbox") {
 			return "", ""
 		}
 		switch name {
 		case "Bash":
-			if strings.TrimSpace(input.str("command")) == "" || input.has("dangerouslyDisableSandbox") {
+			// Never truncated: the owner must see the whole command.
+			if strings.TrimSpace(input.str("command")) == "" {
 				return "", ""
 			}
 		case "Read", "Edit", "Write":
 			if input.str("file_path") == "" {
 				return "", ""
 			}
+			limit = nativePreview
 		default:
-			return "", ""
+			limit = nativePreview
 		}
-		label = "Claude · " + name
+		label = "Claude · " + strings.TrimPrefix(name, "mcp__")
 		detail = Event{"tool": name, "input": input, "cwd": p["cwd"], "blocked_path": p["blocked_path"]}
 	default:
 		return "", ""
 	}
-	raw := panelJSON(detail)
-	if raw == "" || sensitiveCommand.MatchString(raw) || panelUnsafe(raw) {
+	shown, hidden := maskValue("", detail, limit)
+	raw := panelJSON(shown)
+	if raw == "" || utf8.RuneCountInString(raw) > nativeLimit {
 		return "", ""
 	}
+	if touchesSecret(detail) {
+		label += " · ATENÇÃO: pode acessar credenciais"
+	}
+	if hidden {
+		label += " · há trechos ocultos na proposta"
+	}
 	return label, raw
+}
+
+// Interactive tools need an answer from the terminal, not a permission.
+func claudeRequest(p Event) bool {
+	return p.str("tool_use_id") != "" && p.str("cwd") != "" && p.str("tool_name") != "" && providerObject(p["input"]) != nil && !panelIn(p.str("tool_name"), "AskUserQuestion", "ExitPlanMode", "EnterPlanMode")
 }
 
 func (s *providerStream) claudeApproval(ev Event) error {
 	req := providerObject(ev["request"])
 	reply := Event{"subtype": "error", "request_id": ev["request_id"], "error": "Manual review required"}
-	accepted := false
+	accepted, refused := false, false
 	if req.str("subtype") == claudeTool && ev.str("request_id") != "" {
 		reply["subtype"] = "success"
-		reply["response"] = Event{"behavior": "deny", "message": "Manual review required"}
+		delete(reply, "error")
+		message := "Manual review required"
 		if !s.request.ReadOnly && !s.request.Investigation && s.ctx.Err() == nil {
 			p := Event{"tool_name": req["tool_name"], "input": req["input"], "tool_use_id": req["tool_use_id"], "blocked_path": req["blocked_path"], "cwd": s.request.Root}
-			if label, _ := nativeDetails(claudeTool, p); label != "" {
+			if claudeRequest(p) && safeProviderApproval(s.request.Auto, claudeTool, p) {
+				accepted = s.ctx.Err() == nil
+			} else if label, _ := nativeDetails(claudeTool, p); label != "" {
 				start := time.Now()
 				accepted = safeProviderApproval(s.request.Approve, claudeTool, p) && s.ctx.Err() == nil
 				s.deadline = s.deadline.Add(time.Since(start))
+			} else if s.refused < maxRefusals {
+				// Nobody denied this action: it cannot be shown for a decision.
+				// Let the turn continue so the model can explain or split it.
+				refused = true
+				s.refused++
+				message = "Ação não executada: não pode ser exibida para aprovação remota. Não tente contornar. Divida em etapas menores e literais ou explique ao usuário o que falta."
 			}
 		}
 		if accepted {
 			reply["response"] = Event{"behavior": "allow", "updatedInput": req["input"]}
+		} else {
+			reply["response"] = Event{"behavior": "deny", "message": message}
 		}
 	}
 	if err := s.write(Event{"type": "control_response", "response": reply}); err != nil {
 		return err
 	}
-	if !accepted {
+	if !accepted && !refused {
 		return providerFailure("approval_required")
 	}
 	return nil
@@ -115,8 +145,7 @@ func (c *codexTransport) matchesApproval(method string, p Event) bool {
 		}
 		p["changes"] = c.files[p.str("itemId")]
 		delete(c.files, p.str("itemId"))
-		label, _ := nativeDetails(method, p)
-		return label != ""
+		return len(slackItems(p["changes"])) > 0
 	}
 	return true
 }

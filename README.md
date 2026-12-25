@@ -99,7 +99,21 @@ Quando o motor solicita uma decisão humana, a DM do proprietário mostra o pedi
 A decisão vale por até 15 minutos e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
 
 - O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência. O controlador mantém a revisão automática do provedor.
-- O [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) pode pedir acesso a Bash, Read, Edit e Write. A autorização devolve os argumentos originais da ferramenta.
-- Solicitações incompletas, dados potencialmente sensíveis e propostas com mais de 1.000 caracteres ficam fora da aprovação remota. Modos de leitura e investigação permanecem restritos. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.
+- O [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) submete Bash, arquivos, web, skills, subagentes e MCP ao controlador. A autorização devolve os argumentos originais da ferramenta.
+- A proposta oculta valores com aparência de credencial e resume conteúdos longos. O aviso informa quando há trechos ocultos ou possível acesso a credenciais. Comandos Bash aparecem sem cortes por tamanho.
+- Ações do Claude que não podem ser exibidas são recusadas sem encerrar o turno. Uma recusa sua encerra a execução. Modos de leitura e investigação permanecem restritos em qualquer modo de permissão. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.
+
+### Modos de permissão
+
+Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permissao MODO` no terminal.
+
+| Comando | Efeito |
+| --- | --- |
+| permissão status | Mostra o modo atual |
+| permissão perguntar | Pede aprovação para cada ferramenta que o motor submeter |
+| permissão perigoso | Padrão. Leituras conhecidas passam e o restante pede aprovação |
+| permissão admin | Executa tudo sem perguntar, inclusive ações destrutivas. Também aceita god mode |
+
+O modo vale para todos os pedidos do dono e é consultado a cada ação. No Claude, as decisões chegam ao controlador mesmo quando a configuração pessoal do CLI já libera a ferramenta. No Codex, o modo perigoso mantém a revisão automática do provedor, e o modo perguntar ainda pode liberar leituras que o próprio Codex considera seguras. A política de aprovação do Codex vale a partir do próximo pedido.
 
 Ao registrar uma proposta de configuração pelo painel, o bot envia à DM do proprietário o número do pedido, o número da autorização e o vencimento com fuso horário. Cada comando de aprovação ou recusa fica em uma linha separada para copiar. Confira a proposta no painel antes de responder. O bot descarta avisos que perderam a validade enquanto aguardavam envio.

@@ -57,6 +57,11 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 			return "", err
 		}
 		return updateCommand(tx, root, text)
+	case "permission":
+		if !slackOwnerRequest(e) || e.str("channel") != botDM || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+			return "Use uma mensagem nova na DM do bot, sem anexos.", nil
+		}
+		return setPermission(tx, m[1])
 	case "tunnel":
 		return "Use um comando novo na DM do bot, sem anexos.", nil
 	case "help":
