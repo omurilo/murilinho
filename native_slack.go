@@ -31,7 +31,7 @@ func ownerButton(p Event) Event {
 	actions := slackItems(p["actions"])
 	if owner == "" || botDM == "" || botAppID == "" || slackTeam == "" || botUser == "" ||
 		p.str("type") != "block_actions" || p.str("api_app_id") != botAppID || team.str("id") != slackTeam || user.str("id") != owner ||
-		channel.str("id") != botDM || box.str("channel_id") != botDM || box.str("type") != "message" || ts == "" || msg.str("ts") != ts || msg.str("user") != botUser ||
+		!ownerHome(channel.str("id")) || box.str("channel_id") != channel.str("id") || box.str("type") != "message" || ts == "" || msg.str("ts") != ts || msg.str("user") != botUser ||
 		len(actions) != 1 || actions[0].str("type") != "button" {
 		return nil
 	}
@@ -66,7 +66,7 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
  ON n.event_key='notice:approval:'||a.id AND n.kind='system_notice' AND n.status='done'
  WHERE a.id=? AND a.scope=? AND a.status='pending' AND a.expires_at>?
  AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.approval_job')=a.job_id
- AND json_extract(n.event,'$.channel')=?`, aid, nativeScope, panelNow(), ts, botDM).Scan(&job, &run)
+ AND json_extract(n.event,'$.channel')=?`, aid, nativeScope, panelNow(), ts, slackMap(p["channel"]).str("id")).Scan(&job, &run)
 	if err != nil || !activeGrant(tx, job, run) {
 		return nil
 	}
@@ -81,5 +81,5 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 	if source == runSource {
 		decision = "Pedido liberado até terminar"
 	}
-	return Event{"channel": botDM, "ts": ts, "text": fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", decision, job, aid), "blocks": []Event{}}
+	return Event{"channel": slackMap(p["channel"]).str("id"), "ts": ts, "text": fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", decision, job, aid), "blocks": []Event{}}
 }

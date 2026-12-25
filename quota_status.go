@@ -117,7 +117,7 @@ func (r Runtime) completeQuota(ctx context.Context, read limitReader) error {
 		return err
 	}
 	body := "Consulte a cota na DM do bot."
-	if e, ok := parseEvent([]byte(raw)); ok && slackOwnerRequest(e) && e.str("channel") == botDM {
+	if e, ok := parseEvent([]byte(raw)); ok && slackOwnerRequest(e) && ownerHome(e.str("channel")) {
 		body, err = quotaStatus(ctx, r.DB, r.Root, motor, read)
 		if err != nil {
 			return err

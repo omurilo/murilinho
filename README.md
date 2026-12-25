@@ -105,7 +105,13 @@ A decisão vale por até 15 minutos e fica vinculada à execução que aguarda a
 - A proposta oculta valores com aparência de credencial e resume conteúdos longos. O aviso informa quando há trechos ocultos ou possível acesso a credenciais. Comandos Bash aparecem sem cortes por tamanho.
 - Ações do Claude que não podem ser exibidas são recusadas sem encerrar o turno. Uma recusa sua encerra a execução. Modos de leitura e investigação permanecem restritos em qualquer modo de permissão. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.
 
-Fora da DM, o bot reage só às mensagens que vai atender. Na thread em que você o marcou, os comandos exatos do menu funcionam sem nova menção. Texto livre ainda exige menção. Ajuda, cota, túnel, permissão e atualização respondem apenas na DM.
+Fora da DM, o bot reage só às mensagens que vai atender. Na thread em que você o marcou, os comandos exatos do menu funcionam sem nova menção. Texto livre ainda exige menção. Ajuda, cota, túnel, permissão e atualização funcionam só na DM e no canal de trabalho.
+
+### Canal de trabalho
+
+Escolha um canal para usar como a DM, sem mencionar o bot a cada mensagem. Convide o bot e envie `@bot canal aqui` dentro do canal, ou `canal #nome` na DM. Use `canal status` para conferir e `canal desligar` para sair.
+
+No canal escolhido, o bot lê suas mensagens e respostas em threads, aceita os comandos e envia os botões de aprovação na thread do pedido. Aprovações de pedidos feitos em outros canais também vão para ele. O bot só recebe ordens da sua conta. Outras pessoas no canal veem as respostas e as ações enviadas para aprovação, então prefira um canal privado só com você e o bot. A senha do túnel continua sendo enviada só na DM.
 
 ### Modos de permissão
 

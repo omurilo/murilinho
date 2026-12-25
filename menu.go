@@ -25,6 +25,7 @@ var dmCommands = []commandSpec{
 	{"engine", "Motor e modelo", "motor status · motor codex · motor claude", "Consulta ou muda o motor dos próximos pedidos. Também aceita usar.", motorCmd},
 	{"permission", "Motor e modelo", "permissão status · permissão perguntar · permissão perigoso · permissão admin", "Perguntar pede cada ação. Perigoso libera só leituras conhecidas. Admin executa tudo sem perguntar, inclusive ações destrutivas.", permissionCmd},
 	{"model", "Motor e modelo", "modelo status · modelo sol · modelo astra · modelo padrão", "Aplica o modelo Codex só nesta thread.", modelCommand},
+	{"work", "Canal de trabalho", "canal status · canal desligar · canal aqui · canal #nome", "No canal escolhido, leio suas mensagens sem menção. Para escolher, envie  canal aqui dentro dele.", workCmd},
 	{"parallel", "Execução", "paralelo 4", "Escolha o limite de tarefas ou digite paralelo N. O padrão é 8. Valores maiores consomem mais recursos.", parallelCmd},
 	{"steering", "Execução", "steering status · steering on · steering off · steering 30", "Controla os complementos durante o turno. A janela aceita de 1 a 300 segundos.", steerCmd},
 	{"updates", "Atualizações", "atualização status · atualizar · atualização auto · atualização manual · atualização canal beta · atualização canal estável · rollback", "Troca de versão após concluir os pedidos ativos. Rollback pausa a atualização automática.", regexp.MustCompile("^(atualizar|rollback|atualiza(ção|cao) (status|manual|auto|canal (beta|est[aá]vel)))$")},
@@ -85,6 +86,8 @@ func menuActions(job int64, spec commandSpec) []Event {
 		commands = []string{strings.Split(spec.usage, " · ")[0]}
 	case "updates", "tunnel", "model", "engine", "permission", "steering":
 		commands = strings.Split(spec.usage, " · ")
+	case "work":
+		commands = []string{"canal status", "canal desligar"}
 	case "parallel":
 		for _, i := range []int{1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32} {
 			commands = append(commands, fmt.Sprintf("paralelo %d", i))
@@ -158,8 +161,8 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 	}
 	original := panelDecode(raw)
 	ts := slackMap(p["container"]).str("message_ts")
-	if !slackOwnerRequest(original) || original.str("channel") != botDM || original.str("delivery_ts") != ts || original.thread() == "" {
+	if !slackOwnerRequest(original) || original.str("channel") != slackMap(p["channel"]).str("id") || original.str("delivery_ts") != ts || original.thread() == "" {
 		return nil
 	}
-	return Event{"kind": "request", "channel": botDM, "user": owner, "thread_ts": original.thread(), "ts": a.str("action_ts"), "text": cmd, "_menu_click": id}
+	return Event{"kind": "request", "channel": original.str("channel"), "user": owner, "thread_ts": original.thread(), "ts": a.str("action_ts"), "text": cmd, "_menu_click": id}
 }

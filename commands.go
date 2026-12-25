@@ -49,8 +49,8 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 	}
 	switch keyType {
 	case "updates":
-		if !slackOwnerRequest(e) || e.str("channel") != botDM || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
-			return "Use uma mensagem nova na DM do bot, sem anexos.", nil
+		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		root, err := os.Getwd()
 		if err != nil {
@@ -58,20 +58,22 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		}
 		return updateCommand(tx, root, text)
 	case "permission":
-		if !slackOwnerRequest(e) || e.str("channel") != botDM || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
-			return "Use uma mensagem nova na DM do bot, sem anexos.", nil
+		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		return setPermission(tx, m[1])
+	case "work":
+		return workCommand(tx, e, m)
 	case "tunnel":
-		return "O túnel só pode ser controlado na DM do bot. Envie o comando por lá, sem anexos.", nil
+		return "O túnel só pode ser controlado na DM do bot ou no canal de trabalho. Envie o comando por lá, sem anexos.", nil
 	case "help":
-		if e.str("channel") != botDM || e.has("files") || e.has("attachments") {
-			return "Os comandos ficam na DM do bot. Envie ajuda por lá.", nil
+		if !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") {
+			return "Os comandos ficam na DM do bot ou no canal de trabalho. Envie ajuda por lá.", nil
 		}
 		reply, _ := commandMenu(0)
 		return reply, nil
 	case "quota":
-		return "Consulte a cota na DM do bot.", nil
+		return "Consulte a cota na DM do bot ou no canal de trabalho.", nil
 	case "queue":
 		s, err := status(tx)
 		return summaryText(s), err
@@ -143,7 +145,7 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 		_, err := tx.Exec("UPDATE jobs SET status='local_tunnel' WHERE id=? AND status='pending'", id)
 		return err
 	}
-	if key, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))); key == "quota" && slackOwnerRequest(e) && e.str("channel") == botDM {
+	if key, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))); key == "quota" && slackOwnerRequest(e) && ownerHome(e.str("channel")) {
 		_, err := tx.Exec("UPDATE jobs SET status='local_quota' WHERE id=? AND status='pending'", id)
 		return err
 	}

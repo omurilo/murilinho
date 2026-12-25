@@ -17,7 +17,7 @@ func (e Event) independent() bool {
 		return false
 	}
 	text := strings.ToLower(strings.TrimSpace(mention.ReplaceAllString(e.str("text"), "")))
-	return e.str("channel") == botDM && (independentRead.MatchString(text) || (investigation.MatchString(text) && !depends.MatchString(strings.TrimPrefix(text, "independente disso"))))
+	return ownerHome(e.str("channel")) && (independentRead.MatchString(text) || (investigation.MatchString(text) && !depends.MatchString(strings.TrimPrefix(text, "independente disso"))))
 }
 
 var owner = "UOWNER"
@@ -74,6 +74,9 @@ func (e Event) thread() string {
 func (e Event) conversation() string { return e.str("channel") + ":" + e.thread() }
 func (e Event) destination() (string, string) {
 	if e.str("kind") == "system_notice" || e.str("channel") == selfDM {
+		if ch := e.str("channel"); ch != "" && ch != botDM && ch == workChannel() {
+			return ch, e.str("thread_ts")
+		}
 		return botDM, ""
 	}
 	if e.str("kind") == "incoming" || e.str("kind") == "mention" {
@@ -102,7 +105,7 @@ func (e Event) decision() (string, string) {
 	if e.has("bot_id") || e.has("bot") {
 		return "ignore", "automated_message"
 	}
-	if k != "bot_dm" && !(c == botDM && k == "request") && !e.threadCommand() && !(mention.MatchString(t) && (k == "request" || k == "bot_mention")) {
+	if k != "bot_dm" && !(ownerHome(c) && k == "request") && !e.threadCommand() && !(mention.MatchString(t) && (k == "request" || k == "bot_mention")) {
 		return "ignore", "not_addressed_to_bot"
 	}
 	if k == "bot_mention" && (strings.HasPrefix(c, "D") || e.has("_personal_dm")) {

@@ -94,7 +94,7 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 			post.Blocks = append(post.Blocks, Event{"type": "section", "text": Event{"type": "plain_text", "text": line}})
 		}
 	}
-	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.str("kind") == "system_notice" && channel == botDM {
+	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.str("kind") == "system_notice" && ownerHome(channel) {
 		post.Blocks = approvalBlocks(body, aid)
 	}
 	menuPost := false
@@ -103,7 +103,7 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		post.Blocks = []Event{{"type": "markdown", "text": post.Text}}
 	}
 	if cmd, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(event.str("text")), "")))); cmd == "help" && slackOwnerRequest(event) {
-		if menu, blocks := commandMenu(id); menu == body && channel == botDM && event.str("channel") == botDM {
+		if menu, blocks := commandMenu(id); menu == body && ownerHome(channel) && event.str("channel") == channel {
 			menuPost = true
 			post.Blocks = blocks
 		}

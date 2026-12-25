@@ -105,11 +105,11 @@ func watchSocketEvent(payload Event) Event {
 	case "app_mention":
 		e = watchMention(m, ch, m.str("channel_type") == "mpim")
 	case "message":
-		if m.str("channel_type") != "im" {
+		if m.str("channel_type") != "im" && (ch == "" || ch != workChannel()) {
 			return nil
 		}
 		k := "bot_dm"
-		if ch == botDM {
+		if ownerHome(ch) {
 			k = "request"
 		}
 		e = watchEvent(m, ch, "", k)
@@ -312,7 +312,11 @@ func (w *slackWatcher) ackLoop(ctx context.Context) {
 		case update := <-w.decisions:
 			_, _ = w.api(ctx, "bot_token", "chat.update", update)
 		case e := <-w.ack:
-			if a, _ := e.decision(); a != "ignore" {
+			a, why := e.decision()
+			if why == "acknowledgement" && e.str("channel") == workChannel() {
+				_ = slackReaction(ctx, w.api, e, "+1")
+			}
+			if a != "ignore" {
 				_ = slackReaction(ctx, w.api, e, "eyes")
 				_, _ = w.api(ctx, "bot_token", "assistant.threads.setStatus", Event{"channel_id": e.str("channel"), "thread_ts": e.thread(), "status": "está pensando…"})
 			}
@@ -352,6 +356,9 @@ func (s Slack) Watch(ctx context.Context, db *sql.DB) error {
 		wait := 4 * time.Second
 		if w.connected.Load() {
 			wait = 10 * time.Second
+			if workChannel() != "" {
+				wait = 5 * time.Second
+			}
 		}
 		var problem *slackProblem
 		if err != nil {

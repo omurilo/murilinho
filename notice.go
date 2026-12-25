@@ -76,13 +76,19 @@ func (r Runtime) waiting(ctx context.Context, e Event, ask func() bool) bool {
 		defer stop()
 		_, _ = (Slack{Root: r.Root}).Call(c, "assistant.threads.setStatus", Event{"channel_id": e.str("channel"), "thread_ts": e.thread(), "status": status})
 	}
+	where := "na DM"
+	if place, _ := approvalPlace(e); place == e.str("channel") {
+		where = "aqui"
+	} else if place != botDM {
+		where = "no canal de trabalho"
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		tick := time.NewTicker(time.Minute)
 		defer tick.Stop()
 		for {
-			set("aguardando tua aprovação na DM…")
+			set("aguardando tua aprovação " + where + "…")
 			select {
 			case <-ctx.Done():
 				set("está pensando…")

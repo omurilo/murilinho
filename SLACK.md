@@ -48,11 +48,15 @@ Na DM do bot, envie `ajuda` para abrir o menu. Teste `fila status` para ver os p
 - Se apenas o polling funcionar, confira o token de app, o escopo de conexão, a identidade do app e os eventos inscritos. Um socket em outro computador pode dividir os eventos da mesma instalação.
 - Se a DM responder, mas as menções não aparecerem, confira a participação do app no canal e as permissões de busca. As opções estão descritas na [referência de manifestos](https://docs.slack.dev/reference/app-manifest/).
 
+## Canal de trabalho
+
+O canal de trabalho usa os escopos `channels:history` e `groups:history` do manifesto. Sem eventos adicionais, o bot consulta o canal a cada poucos segundos. Para receber as mensagens na hora, inscreva o app em `message.channels` e `message.groups` em **Event Subscriptions** e reinstale se o Slack pedir. Com esses eventos, o Slack entrega ao seu computador as mensagens de todos os canais em que o bot está. O bot descarta as que não são do canal escolhido.
+
 ## Botões de aprovação
 
-Em apps existentes, confira **Interactivity & Shortcuts** e ative **Interactivity** com **Socket Mode**. O manifesto já inclui as duas opções. O fluxo usa a conexão autenticada do app, sem URL pública para callbacks. Os cliques só valem na mensagem original da DM do proprietário, no workspace e app configurados. Sem conexão interativa, use os comandos de autorização da DM ou o painel.
+Em apps existentes, confira **Interactivity & Shortcuts** e ative **Interactivity** com **Socket Mode**. O manifesto já inclui as duas opções. O fluxo usa a conexão autenticada do app, sem URL pública para callbacks. Os cliques só valem para o proprietário, na mensagem original da DM ou do canal de trabalho, no workspace e app configurados. Sem conexão interativa, use os comandos de autorização da DM ou o painel.
 
-O botão de liberação pede confirmação. Confira os detalhes da operação no painel antes de confirmar. A mensagem do Slack contém apenas o tipo da operação e seus identificadores.
+O botão de liberação pede confirmação. A mensagem do Slack mostra o pedido, o motivo e a ação, com valores sensíveis ocultos. Confira no painel quando houver trechos ocultos ou cortados.
 
 ## Menu interativo
 
