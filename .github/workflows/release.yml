@@ -62,6 +62,21 @@ jobs:
         with:
           name: mac-arm64
           path: dist
+      - name: Assinar pacote e conferir a chave pública do cliente
+        working-directory: dist
+        env:
+          RELEASE_KEY: ${{ secrets.MURILINHO_RELEASE_KEY }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test -n "$RELEASE_KEY"
+          sha256sum --check --strict SHA256SUMS
+          asset=murilinho-darwin-arm64.zip
+          printf '%s\n%s\n%s\n' "$TAG" "$asset" "$(sha256sum "$asset" | cut -d' ' -f1)" > message
+          openssl pkeyutl -sign -rawin -inkey <(printf '%s\n' "$RELEASE_KEY") -in message -out "$asset.sig"
+          unset RELEASE_KEY
+          unzip -p Murilinho-Go.zip Murilinho-Go/release_key.go | awk -F'"' '/^const releasePublicKey =/ {print $2}' | base64 -d > public.der
+          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey public.der -in message -sigfile "$asset.sig"
       - name: Publicar a versão verificada
         working-directory: dist
         env:
@@ -75,4 +90,4 @@ jobs:
           if [[ "$TAG" == *-rc.* ]]; then args+=(--prerelease); fi
           sha256sum --check --strict SHA256SUMS
           gh release create "$TAG" --verify-tag --generate-notes --title "Murilinho $TAG" "${args[@]}" \
-            Murilinho-macOS-arm64.zip murilinho-darwin-arm64.zip Murilinho-Go.zip SHA256SUMS
+            Murilinho-macOS-arm64.zip murilinho-darwin-arm64.zip murilinho-darwin-arm64.zip.sig Murilinho-Go.zip SHA256SUMS

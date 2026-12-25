@@ -26,6 +26,7 @@ var dmCommands = []commandSpec{
 	{"model", "Motor e modelo", "modelo status · modelo sol · modelo astra · modelo padrão", "Aplica o modelo Codex só nesta thread.", modelCommand},
 	{"parallel", "Execução", "paralelo 4", "Escolha o limite de tarefas ou digite paralelo N. O padrão é 8. Valores maiores consomem mais recursos.", parallelCmd},
 	{"steering", "Execução", "steering status · steering on · steering off · steering 30", "Controla os complementos durante o turno. A janela aceita de 1 a 300 segundos.", steerCmd},
+	{"updates", "Atualizações", "atualização status · atualizar · atualização auto · atualização manual · atualização canal beta · atualização canal estável · rollback", "Troca de versão após concluir os pedidos ativos. Rollback pausa a atualização automática.", regexp.MustCompile("^(atualizar|rollback|atualiza(ção|cao) (status|manual|auto|canal (beta|est[aá]vel)))$")},
 	{"approval", "Autorizações", "autorizar #PEDIDO #AUTORIZAÇÃO · negar #PEDIDO #AUTORIZAÇÃO · revogar #PEDIDO #AUTORIZAÇÃO", "Substitua os dois números. Use uma mensagem nova na DM, sem anexos. A aprovação retoma o pedido se as verificações estiverem completas.", approvalText},
 }
 
@@ -81,7 +82,7 @@ func menuActions(job int64, spec commandSpec) []Event {
 	switch spec.key {
 	case "queue", "quota", "economy":
 		commands = []string{strings.Split(spec.usage, " · ")[0]}
-	case "tunnel", "model", "engine", "steering":
+	case "updates", "tunnel", "model", "engine", "steering":
 		commands = strings.Split(spec.usage, " · ")
 	case "parallel":
 		for _, i := range []int{1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32} {

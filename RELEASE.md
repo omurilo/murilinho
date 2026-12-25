@@ -20,9 +20,14 @@ O build roda no Ubuntu 24.04 com permissão de leitura, sem credenciais do Slack
 | Murilinho-macOS-arm64.zip | Primeira instalação com assistente, manifesto e documentação |
 | murilinho-darwin-arm64.zip | Executável avulso para atualizar uma instalação |
 | Murilinho-Go.zip | Código selecionado, testes e arquivos de build |
+| murilinho-darwin-arm64.zip.sig | Assinatura Ed25519 do pacote avulso, vinculada à tag |
 | SHA256SUMS | Conferência de integridade dos três ZIPs |
 
-Baixe os quatro arquivos na mesma pasta e execute `shasum -a 256 -c SHA256SUMS`. Os pacotes não têm notarização Apple. O instalador usa um script .command e um executável local. Para atualizar, siga o README e preserve o perfil.
+Baixe os três ZIPs e SHA256SUMS na mesma pasta e execute `shasum -a 256 -c SHA256SUMS`. A assinatura de atualização requer o secret de Actions MURILINHO_RELEASE_KEY (Ed25519 em PEM). O job de publicação confere a assinatura contra a chave pública distribuída em release_key.go antes de publicar. Nunca inclua material privado no repositório ou nos ZIPs. A mensagem assinada contém a tag, o nome do ZIP avulso e seu SHA-256 hexadecimal em minúsculas, cada um seguido de LF. Uma rotação exige uma versão de transição confiável antes da troca. Se perder a chave, distribua uma nova base confiável manualmente. Forks precisam configurar sua própria chave, os endereços do repositório e a distribuição inicial.
+
+O binário inclui a tag via GITHUB_REF_NAME. Para testar o empacotamento local use RELEASE_VERSION com uma tag de teste em um perfil isolado. Builds dev não executam o atualizador. Incremente profileFormat antes de mudanças incompatíveis no banco ou no perfil para exigir migração manual.
+
+Os pacotes não têm notarização Apple. O instalador usa um script .command e um executável local. Para atualizar, siga o README e preserve o perfil.
 
 O GitHub também gera arquivos do código da tag. O histórico e toda a árvore versionada precisam estar livres de dados pessoais. Ao adicionar arquivos, atualize a lista de empacotamento em package.sh, a validação em check-release.sh e o .gitignore.
 

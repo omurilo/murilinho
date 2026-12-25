@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -47,6 +48,15 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		return slackDecision(tx, e, e.key())
 	}
 	switch keyType {
+	case "updates":
+		if !slackOwnerRequest(e) || e.str("channel") != botDM || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+			return "Use uma mensagem nova na DM do bot, sem anexos.", nil
+		}
+		root, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		return updateCommand(tx, root, text)
 	case "tunnel":
 		return "Use um comando novo na DM do bot, sem anexos.", nil
 	case "help":
