@@ -33,7 +33,7 @@ Execute na pasta privada do seu perfil.
   parallel N             limite de tarefas
   quota | economy        cotas e uso
   remoto status|start|stop|access
-  automação              validar automation.json (comandos agendados e manter acordado)
+  automation             validar automation.json (comandos agendados e manter acordado)
   drain | stop           finalizar trabalhos antes de encerrar ou interromper
   supervise              verificar o serviço e reiniciar se necessário`
 
@@ -170,7 +170,7 @@ func cli(args []string) error {
 		}
 		defer db.Close()
 		return serveMessages(ctx, db, run, os.Stdin, os.Stdout)
-	case "automação", "automacao", "automation":
+	case "automation":
 		return automationStatus(root)
 	case "adopt":
 		return enrollLegacy(ctx, root, args[1:])

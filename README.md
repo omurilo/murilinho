@@ -72,7 +72,7 @@ cd "$HOME/Library/Application Support/Murilinho"
 
 ### Comandos agendados e manter o computador acordado
 
-Opcional. Crie `automation.json` na pasta privada do perfil, gravável só por você (`chmod 600`). O controlador lê o arquivo ao iniciar. Use `./murilinho automação` para validar e ver o resumo.
+Opcional. Crie `automation.json` na pasta privada do perfil, gravável só por você (`chmod 600`). O controlador lê o arquivo ao iniciar. Use `./murilinho automation` para validar e ver o resumo.
 
 ```json
 {
