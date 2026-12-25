@@ -290,6 +290,9 @@ func (w *slackWatcher) emit(e Event) error {
 	if len(w.recent) > 1000 {
 		w.recent = w.recent[1:]
 	}
+	if e.has("_menu_click") {
+		return nil
+	}
 	switch e.str("kind") {
 	case "request", "bot_mention", "bot_dm":
 		if e.str("channel") != selfDM {

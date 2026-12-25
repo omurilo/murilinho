@@ -21,23 +21,34 @@ func approvalBlocks(text string, aid int64) []Event {
 
 // Receives only interactive envelopes from the authenticated Socket Mode
 // connection. Never persist the payload, trigger_id or response_url.
-func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
+func ownerButton(p Event) Event {
 	user, team, channel := slackMap(p["user"]), slackMap(p["team"]), slackMap(p["channel"])
 	box, msg := slackMap(p["container"]), slackMap(p["message"])
 	ts := box.str("message_ts")
 	actions := slackItems(p["actions"])
-	if db == nil || owner == "" || botDM == "" || botAppID == "" || slackTeam == "" || botUser == "" ||
+	if owner == "" || botDM == "" || botAppID == "" || slackTeam == "" || botUser == "" ||
 		p.str("type") != "block_actions" || p.str("api_app_id") != botAppID || team.str("id") != slackTeam || user.str("id") != owner ||
 		channel.str("id") != botDM || box.str("channel_id") != botDM || box.str("type") != "message" || ts == "" || msg.str("ts") != ts || msg.str("user") != botUser ||
 		len(actions) != 1 || actions[0].str("type") != "button" {
 		return nil
 	}
 	a := actions[0]
+	age := panelNow() - slackTime(a["action_ts"])
+	if !(age >= -30 && age <= 120) {
+		return nil
+	}
+	return a
+}
+func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
+	a := ownerButton(p)
+	if a == nil || db == nil {
+		return nil
+	}
+	ts := slackMap(p["container"]).str("message_ts")
 	action := map[string]string{"approval_grant": "grant", "approval_deny": "deny"}[a.str("action_id")]
 	v := a.str("value")
 	aid, err := strconv.ParseInt(v, 10, 64)
-	age := panelNow() - slackTime(a["action_ts"])
-	if err != nil || aid <= 0 || strconv.FormatInt(aid, 10) != v || action == "" || a.str("block_id") != "approval_"+v || !(age >= -30 && age <= 120) {
+	if err != nil || aid <= 0 || strconv.FormatInt(aid, 10) != v || action == "" || a.str("block_id") != "approval_"+v {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)

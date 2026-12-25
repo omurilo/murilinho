@@ -23,7 +23,7 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 
 | Mensagem na DM | Efeito |
 | --- | --- |
-| `ajuda`, `help` ou `comandos` | Abre o menu de comandos por categoria, sem chamar a IA. |
+| `ajuda`, `help` ou `comandos` | Abre o menu com botões por categoria. Cada toque executa o comando local na thread do menu, sem chamar a IA. |
 | `fila status` | Mostra a fila local sem chamar IA. |
 | `cota status` | Na DM do dono, mostra o saldo e a renovação das janelas informadas pelo motor ativo. |
 | `economia status` | Mostra o consumo de tokens registrado localmente. |

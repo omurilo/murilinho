@@ -184,7 +184,7 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 	return err
 }
 func (r Runtime) mark(ctx context.Context, s Slack, e Event, warning bool) {
-	if e.str("kind") == "system_notice" {
+	if e.str("kind") == "system_notice" || e.has("_menu_click") {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)

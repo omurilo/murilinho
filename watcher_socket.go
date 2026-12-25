@@ -60,7 +60,12 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 			continue
 		}
 		if envelope.str("type") == "interactive" {
-			if update := nativeClick(ctx, w.db, slackMap(envelope["payload"])); update != nil {
+			payload := slackMap(envelope["payload"])
+			if e := menuClick(ctx, w.db, payload); e != nil {
+				if err := w.emit(e); err != nil {
+					return err
+				}
+			} else if update := nativeClick(ctx, w.db, payload); update != nil {
 				select {
 				case w.decisions <- update:
 				default:

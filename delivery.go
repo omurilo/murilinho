@@ -97,8 +97,14 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.str("kind") == "system_notice" && channel == botDM {
 		post.Blocks = approvalBlocks(body, aid)
 	}
+	menuPost := false
+	if event.has("_menu_click") {
+		post.Text = "*" + event.str("text") + "*\n" + body
+		post.Blocks = []Event{{"type": "markdown", "text": post.Text}}
+	}
 	if cmd, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(event.str("text")), "")))); cmd == "help" && slackOwnerRequest(event) {
-		if menu, blocks := commandMenu(); menu == body {
+		if menu, blocks := commandMenu(id); menu == body && channel == botDM && event.str("channel") == botDM {
+			menuPost = true
 			post.Blocks = blocks
 		}
 	}
@@ -129,7 +135,7 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 			next = "failed"
 		}
 		cause = nil
-		if event.str("kind") == "system_notice" && event.has("approval_id") {
+		if menuPost || (event.str("kind") == "system_notice" && event.has("approval_id")) {
 			_, err = finish.Exec("UPDATE jobs SET event=json_set(event, '$.delivery_ts', ?) WHERE id=?", receipt.TS, id)
 		}
 		if private {

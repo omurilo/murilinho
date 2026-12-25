@@ -50,7 +50,7 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		if e.str("channel") != botDM || e.has("files") || e.has("attachments") {
 			return "", nil
 		}
-		reply, _ := commandMenu()
+		reply, _ := commandMenu(0)
 		return reply, nil
 	case "quota":
 		return "Consulte a cota na DM do bot.", nil

@@ -119,3 +119,87 @@ func TestQuotaIsPrivate(t *testing.T) {
 		return err
 	})
 }
+
+func TestDMMenuClick(t *testing.T) {
+	oldTeam, oldApp := slackTeam, botAppID
+	slackTeam, botAppID = "TTEST", "ATEST"
+	defer func() { slackTeam, botAppID = oldTeam, oldApp }()
+	db, dir, e := panelFixture(t)
+	e["text"] = "ajuda"
+	e["thread_ts"] = "123.456"
+	body, _ := commandMenu(0)
+	_, err := db.Exec("UPDATE jobs SET status='ready',event=?,response=? WHERE id=1", panelJSON(e), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	var menu SlackPost
+	const ts = "1777000000.123456"
+	sent, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) { menu = p; return Receipt{OK: true, TS: ts}, nil }, time.Now)
+	if err != nil || !sent || len(menu.Blocks) > 50 {
+		t.Fatal("invalid menu", err)
+	}
+	var picked Event
+	n := 0
+	for _, row := range menu.Blocks {
+		for _, b := range slackItems(row["elements"]) {
+			n++
+			cmd := b.str("value")
+			if b.has("confirm") == strings.HasSuffix(cmd, " status") {
+				t.Fatal("invalid confirmation", cmd)
+			}
+			b["block_id"] = row["block_id"]
+			b["action_ts"] = slackStamp(time.Now())
+			payload := Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM}, "message": Event{"ts": ts, "user": botUser}, "container": Event{"type": "message", "channel_id": botDM, "message_ts": ts}, "actions": []Event{b}}
+			if click := menuClick(ctx, db, payload); click.str("text") != cmd || click.thread() != e.thread() || click.str("channel") != botDM {
+				t.Fatal("unroutable", cmd)
+			}
+			if cmd == "fila status" {
+				picked = payload
+			}
+		}
+	}
+	if n != 25 || picked == nil {
+		t.Fatal("wrong actions", n)
+	}
+	for _, field := range []string{"user", "channel", "team", "message", "api_app_id", "container"} {
+		bad := panelDecode(panelJSON(picked))
+		delete(bad, field)
+		if menuClick(ctx, db, bad) != nil {
+			t.Fatal("wrong origin", field)
+		}
+	}
+	for key, value := range map[string]string{"value": "autorizar #1 #2", "action_ts": "1000000000.000001", "block_id": "menu:2:queue:0", "action_id": "menu_tunnel_0"} {
+		bad := panelDecode(panelJSON(picked))
+		slackItems(bad["actions"])[0][key] = value
+		if menuClick(ctx, db, bad) != nil {
+			t.Fatal("tampered", key)
+		}
+	}
+	w := slackWatcher{root: dir}
+	if _, err = db.Exec("INSERT OR REPLACE INTO config VALUES('offset','0')"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		w.recent = nil
+		if err = w.emit(menuClick(ctx, db, picked)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = (Runtime{Root: dir, DB: db}).intake(); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err = db.QueryRow("SELECT count(*) FROM jobs WHERE id!=1").Scan(&count); err != nil || count != 1 {
+		t.Fatal("duplicate", count, err)
+	}
+	sent, err = deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
+		if p.Channel != botDM || p.Thread != e.thread() || !strings.Contains(p.Text, "fila status") || !strings.Contains(p.Text, "Em execução") {
+			t.Fatal("wrong reply")
+		}
+		return Receipt{OK: true, TS: "2"}, nil
+	}, time.Now)
+	if err != nil || !sent {
+		t.Fatal("local command missing", err)
+	}
+}

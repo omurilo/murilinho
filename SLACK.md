@@ -53,3 +53,7 @@ Na DM do bot, envie `ajuda` para abrir o menu. Teste `fila status` para ver os p
 Em apps existentes, confira **Interactivity & Shortcuts** e ative **Interactivity** com **Socket Mode**. O manifesto já inclui as duas opções. O fluxo usa a conexão autenticada do app, sem URL pública para callbacks. Os cliques só valem na mensagem original da DM do proprietário, no workspace e app configurados. Sem conexão interativa, use os comandos de autorização da DM ou o painel.
 
 O botão de liberação pede confirmação. Confira os detalhes da operação no painel antes de confirmar. A mensagem do Slack contém apenas o tipo da operação e seus identificadores.
+
+## Menu interativo
+
+Envie `ajuda` na DM do bot após atualizar. Os novos menus usam a mesma conexão de Socket Mode e a opção Interactivity. As consultas são imediatas. Alterações de motor, modelo, paralelismo, janela de complementos e abertura ou fechamento do túnel pedem confirmação. O bot responde na thread do menu e identifica o comando escolhido. Os comandos digitados continuam disponíveis. Autorizações ficam vinculadas ao aviso de cada pedido.
