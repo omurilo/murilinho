@@ -21,6 +21,8 @@ type ProviderRequest struct {
 	Root, Motor, Model, Session, Prompt string
 	ReadOnly                            bool
 	Investigation                       bool // context-only background task, no tools or durable session
+	Permission                          string
+	Auto                                func(string, Event) bool // policy decision, before asking the owner
 	Observe                             func(Event) error
 	Approve                             func(string, Event) bool
 	Controls                            func() []Event
@@ -106,6 +108,7 @@ type providerStream struct {
 	session, answer string
 	usage           map[string]int
 	tracked         map[string]string
+	refused         int
 	deadline, beat  time.Time
 }
 
@@ -216,6 +219,7 @@ func (s *providerStream) execute() (err error) {
 		}
 		s.request.ReadOnly = true
 		s.request.Approve = nil
+		s.request.Auto = nil
 		s.request.Controls = nil
 	}
 	s.tracked = map[string]string{}
@@ -267,7 +271,7 @@ func providerArgs(r ProviderRequest) []string {
 		} else if r.ReadOnly {
 			args = append(args, "--permission-mode", "plan")
 		} else if r.Approve != nil {
-			args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio")
+			args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio", "--settings", claudeAskSettings)
 		}
 		return args
 	}

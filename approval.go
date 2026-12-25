@@ -149,7 +149,7 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 	}
 	text = strings.TrimSpace(text)
 	n := utf8.RuneCountInString(text)
-	if n < 10 || n > 1000 || panelUnsafe(text) {
+	if n < 10 || run == 0 && (n > 1000 || panelUnsafe(text)) || n > nativeLimit {
 		return 0, panelError("Use uma proposta de 10 a 1000 caracteres sem credenciais.")
 	}
 	if ttl != 5 && ttl != 15 && ttl != 30 && ttl != 60 {

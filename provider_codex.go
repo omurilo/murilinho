@@ -39,7 +39,7 @@ func (c *codexTransport) server(ev Event) (bool, error) {
 		params := providerObject(ev["params"])
 		start := time.Now()
 		if !c.request.ReadOnly && !c.request.Investigation && params != nil && c.ctx.Err() == nil && c.matchesApproval(method, params) {
-			approved = safeProviderApproval(c.request.Approve, method, params) && c.ctx.Err() == nil
+			approved = (safeProviderApproval(c.request.Auto, method, params) || safeProviderApproval(c.request.Approve, method, params)) && c.ctx.Err() == nil
 		}
 		c.deadline = c.deadline.Add(time.Since(start))
 		decision := "decline"
@@ -258,6 +258,12 @@ func (s *providerStream) codex() error {
 		return err
 	}
 	params := Event{"cwd": s.request.Root, "approvalPolicy": "on-request", "approvalsReviewer": "auto_review", "sandbox": "workspace-write"}
+	switch s.request.Permission {
+	case modeAsk:
+		params["approvalPolicy"], params["approvalsReviewer"] = "untrusted", "user"
+	case modeAdmin:
+		params["approvalsReviewer"] = "user"
+	}
 	if s.request.ReadOnly {
 		params["sandbox"] = "read-only"
 		params["approvalPolicy"] = "never"

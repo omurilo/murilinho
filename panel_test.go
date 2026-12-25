@@ -193,8 +193,8 @@ func TestPanelNativeApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	method := "item/commandExecution/requestApproval"
-	if nativeApproval(ctx, db, 1, 2, method, Event{"command": "cat .env", "cwd": "/tmp"}) {
-		t.Fatal("origem sensível")
+	if nativeApproval(ctx, db, 1, 2, method, Event{"command": " ", "cwd": "/tmp"}) {
+		t.Fatal("proposta vazia")
 	}
 	done := make(chan bool, 1)
 	go func() { done <- nativeApproval(ctx, db, 1, 2, method, Event{"command": "ls -la", "cwd": "/tmp"}) }()

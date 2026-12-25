@@ -119,6 +119,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: j.Model, Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest}
 		req.Observe = func(v Event) error { return r.observe(j.ID, run, v) }
 		if !readOnly {
+			req.Permission = permissionMode(r.DB)
+			// Read the mode on every action, so tightening it affects running jobs.
+			req.Auto = func(method string, p Event) bool { return autoApproved(permissionMode(r.DB), r.Root, method, p) }
 			req.Approve = func(method string, p Event) bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) }
 			req.Controls = func() []Event { return controls(r.DB, j.ID) }
 			req.Ack = func(id, state string) error {
