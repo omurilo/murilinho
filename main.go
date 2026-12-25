@@ -35,7 +35,7 @@ type Summary struct {
 
 func status(tx *sql.Tx) (Summary, error) {
 	var s Summary
-	err := tx.QueryRow("SELECT (SELECT value FROM config WHERE key='motor'),coalesce((SELECT value FROM config WHERE key='workers'),3)").Scan(&s.Motor, &s.Workers)
+	err := tx.QueryRow("SELECT (SELECT value FROM config WHERE key='motor'),coalesce((SELECT value FROM config WHERE key='workers'),8)").Scan(&s.Motor, &s.Workers)
 	if err != nil {
 		return s, err
 	}

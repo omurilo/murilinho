@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -35,7 +34,7 @@ func claimRead(tx *sql.Tx, now float64) (*Job, error) {
 	err := tx.QueryRow(`SELECT j.id,j.conversation,j.motor,coalesce(j.model,'gpt-6.2-sol'),j.event
  FROM go_background b JOIN jobs j ON j.id=b.job_id
  WHERE j.status='pending' AND j.error IS NULL AND j.not_before<=?1 AND j.parent_id IS NULL
- AND (SELECT count(*) FROM jobs WHERE status='running')<max(1,min(8,coalesce((SELECT CAST(value AS INTEGER) FROM config WHERE key='workers'),3)))
+ AND (SELECT count(*) FROM jobs WHERE status='running')<max(1,coalesce((SELECT CAST(value AS INTEGER) FROM config WHERE key='workers'),8))
  AND NOT EXISTS(SELECT 1 FROM job_leases l WHERE l.job_id=j.id AND l.expires_at>?1)
  AND NOT EXISTS(SELECT 1 FROM engine_pauses p WHERE p.motor=j.motor AND (p.until_at>?1 OR EXISTS(SELECT 1 FROM jobs a WHERE a.status='running' AND a.motor=j.motor)))
  AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.conversation=j.conversation AND a.id<j.id
@@ -131,52 +130,68 @@ func (d Dispatcher) work(ctx context.Context, j Job) (err error) {
 
 // The caller must hold exclusive consumer ownership before serving. Drain stops
 // new claims. In-flight calls keep their context until completion.
-func (d Dispatcher) Serve(ctx context.Context, drain <-chan struct{}, workers int) (err error) {
-	if workers < 1 || workers > 8 || d.Foreground == nil || d.Clock == nil {
+func (d Dispatcher) Serve(ctx context.Context, drain <-chan struct{}) (err error) {
+	if d.Foreground == nil || d.Clock == nil {
 		return fmt.Errorf("configuração inválida")
 	}
 	if err := recoverBackground(d.DB, d.Clock()); err != nil {
 		return err
 	}
-	var wg sync.WaitGroup
-	done := make(chan error, workers)
+
+	// The two reservation queries enforce the live limit inside SQLite.
+	// Allocate slots only for actual jobs, retaining their IDs until completion.
+	type completion struct {
+		slot int
+		err  error
+	}
+	done := make(chan completion)
+	var free []int
 	active := 0
 	defer func() {
-		wg.Wait()
 		for active > 0 {
-			err = errors.Join(err, <-done)
+			err = errors.Join(err, (<-done).err)
 			active--
 		}
 	}()
+	release := func(c completion) error {
+		active--
+		free = append(free, c.slot)
+		return c.err
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-drain:
 			return nil
-		default:
-		}
-		if active < workers {
-			j, err := d.reserve()
-			if err != nil {
+		case result := <-done:
+			if err := release(result); err != nil {
 				return err
 			}
-			if j != nil {
-				active++
-				wg.Add(1)
-				j.Slot = active - 1
-				go func(job Job) { defer wg.Done(); done <- d.work(ctx, job) }(*j)
-				continue
+			continue
+		default:
+		}
+		j, err := d.reserve()
+		if err != nil {
+			return err
+		}
+		if j != nil {
+			j.Slot = active
+			if n := len(free); n != 0 {
+				j.Slot = free[n-1]
+				free = free[:n-1]
 			}
+			active++
+			go func(job Job) { done <- completion{job.Slot, d.work(ctx, job)} }(*j)
+			continue
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-drain:
 			return nil
-		case err := <-done:
-			active--
-			if err != nil {
+		case result := <-done:
+			if err := release(result); err != nil {
 				return err
 			}
 		case <-time.After(100 * time.Millisecond):

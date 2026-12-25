@@ -25,7 +25,7 @@ Execute na pasta privada do seu perfil.
   report | live          gerar STATUS.md ou acompanhar no terminal
   monitor                endereço do painel
   motor codex|claude     motor dos próximos pedidos
-  parallel 1..8          limite de tarefas
+  parallel N             limite de tarefas
   quota | economy        cotas e uso
   remoto status|start|stop|access
   drain | stop           finalizar trabalhos antes de encerrar ou interromper
@@ -262,8 +262,8 @@ func cli(args []string) error {
 			}
 			if action == "parallel" {
 				v, err := strconv.Atoi(arg)
-				if err != nil || v < 1 || v > 8 {
-					return errors.New("use 1 a 8 workers")
+				if err != nil || v < 1 || v > maxWorkers {
+					return errors.New("use um número inteiro positivo de workers")
 				}
 			}
 			text := map[string]string{"economy": "economia status", "parallel": "paralelo " + arg, "steering": "steering " + arg}[action]

@@ -31,7 +31,7 @@ func TestSameThreadParallel(t *testing.T) {
 			return "resultado", nil
 		}}
 	stopped := make(chan error, 1)
-	go func() { stopped <- d.Serve(ctx, drain, 2) }()
+	go func() { stopped <- d.Serve(ctx, drain) }()
 	next := func() Job {
 		select {
 		case j := <-started:
@@ -135,7 +135,7 @@ func TestLimitAndUncertain(t *testing.T) {
 	}
 	stopped := make(chan struct{})
 	close(stopped)
-	if err := d.Serve(context.Background(), stopped, 1); err != nil {
+	if err := d.Serve(context.Background(), stopped); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.QueryRow("SELECT status FROM jobs WHERE id=2").Scan(&status); err != nil || status != "needs_review" {
@@ -172,7 +172,7 @@ func TestBackgroundRespectsOlderPendingAndPreservesReadyOnRestart(t *testing.T) 
 	}
 	stopped := make(chan struct{})
 	close(stopped)
-	if err := d.Serve(context.Background(), stopped, 1); err != nil {
+	if err := d.Serve(context.Background(), stopped); err != nil {
 		t.Fatal(err)
 	}
 	var state, response string

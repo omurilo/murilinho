@@ -143,7 +143,7 @@ func TestPanelSecurity(t *testing.T) {
 		cookie bool
 		want   int
 	}{{"https://other.invalid", true, 403}, {url, false, 403}, {url, true, 200}, {url, true, 409}} {
-		r := httptest.NewRequest("POST", url+"/api/settings/parallelism", strings.NewReader(`{"expected_workers":3,"workers":5}`))
+		r := httptest.NewRequest("POST", url+"/api/settings/parallelism", strings.NewReader(`{"expected_workers":8,"workers":16}`))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", tt.origin)
 		r.Header.Set("X-Murilinho-Review", "1")

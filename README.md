@@ -32,7 +32,7 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 | `túnel fechar` | Encerra o acesso remoto e mantém o painel local. |
 | `motor claude` ou `motor codex` | Seleciona o motor dos próximos pedidos. Cada motor tem sua sessão por thread. |
 | `modelo status` | Consulta o modelo Codex da thread. |
-| `paralelo 4` | Ajusta o limite global entre 1 e 8. O padrão é 3. |
+| `paralelo 4` | O padrão inicial é 8. Use um inteiro positivo, como `paralelo 16`, conforme a memória e a cota disponíveis. Reduzir o limite preserva os trabalhos em andamento. |
 | `em paralelo, analisa o resumo de vendas` | Inicia uma consulta independente. Termos de dependência como “acima” mantêm a ordem. |
 | `em paralelo, consulta a fila do Murilinho` | Consulta as contagens locais em segundo plano. |
 

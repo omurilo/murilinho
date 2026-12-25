@@ -10,7 +10,10 @@ import (
 )
 
 var modelCommand = regexp.MustCompile(`^(?:/?modelo\s+|(?:por favor[, ]+)?(?:agora )?(?:pode |poderia )?(?:usa|use|usar|utiliza|utilize|utilizar)(?: o)?(?: modelo)? )(sol|astra|status|padr[aã]o)(?: (?:pra|para|nessa|nesta|nesse|neste) (?:(?:essa|esta|a|este|esse|o) )?(?:tarefa|pedido|execução|execucao|assunto)(?: atual)?)?(?: por favor)?$`)
-var parallelCmd = regexp.MustCompile("^paralelo [1-8]$")
+
+const maxWorkers = 1<<31 - 1
+
+var parallelCmd = regexp.MustCompile("^paralelo +[+-]?[0-9]+$")
 var steerCmd = regexp.MustCompile("^steering( (status|on|off|[0-9]{1,3}))?$")
 
 func summaryText(s Summary) string {
@@ -63,9 +66,12 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		return fmt.Sprintf("%d ignorados, %d agrupados. Uso em %d execuções: entrada %d, cache %d, saída %d.", ignored, batched, n, in, cached, out), err
 	}
 	if keyType == "parallel" {
-		v := strings.TrimPrefix(text, "paralelo ")
-		_, err := tx.Exec("INSERT OR REPLACE INTO config VALUES('workers',?)", v)
-		return "Paralelismo ajustado para " + v, err
+		v, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(text, "paralelo ")))
+		if err != nil || v < 1 || v > maxWorkers {
+			return "Use um número inteiro positivo, como paralelo 8.", nil
+		}
+		_, err = tx.Exec("INSERT OR REPLACE INTO config VALUES('workers',?)", v)
+		return fmt.Sprintf("Paralelismo ajustado para %d", v), err
 	}
 	if keyType == "steering" {
 		v := m[2]

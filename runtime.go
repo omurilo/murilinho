@@ -56,7 +56,7 @@ func initDB(db *sql.DB) error {
 	if _, err := db.Exec(schema); err != nil {
 		return err
 	}
-	if _, err := db.Exec("INSERT OR IGNORE INTO config VALUES('motor','codex'),('workers','3'),('review_notification_since',?)", unixNow()); err != nil {
+	if _, err := db.Exec("INSERT OR IGNORE INTO config VALUES('motor','codex'),('workers','8'),('review_notification_since',?)", unixNow()); err != nil {
 		return err
 	}
 	return initScheduler(db)

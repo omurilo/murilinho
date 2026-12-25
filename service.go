@@ -208,7 +208,7 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 	launch(func() error { return tick(time.Second, func() error { return r.notify(ctx, s) }) })
 	dispatcher := Dispatcher{DB: r.DB, Clock: time.Now, Foreground: r.perform, Investigation: r.perform}
 	finished := make(chan error, 1)
-	launch(func() error { finished <- dispatcher.Serve(ctx, drain, 8); return nil })
+	launch(func() error { finished <- dispatcher.Serve(ctx, drain); return nil })
 	select {
 	case <-signals:
 		close(drain)

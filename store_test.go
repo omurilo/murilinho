@@ -88,14 +88,14 @@ func TestSQLiteWorkerPool(t *testing.T) {
 }
 
 func TestEightWorkers(t *testing.T) {
-	exerciseWorkers(t, t.TempDir(), 2)
+	exerciseWorkers(t, t.TempDir(), 8, 2)
 }
 
 // Exercise real reservations, sessions, completion and delivery. Only
 // the provider and Slack are simulated. Never run against a live profile.
-func exerciseWorkers(t *testing.T, root string, rounds int) {
+func exerciseWorkers(t *testing.T, root string, limit, rounds int) {
 	t.Helper()
-	const lanes = 16
+	lanes := 2 * limit
 	total := rounds * lanes
 	must := func(err error) {
 		t.Helper()
@@ -117,7 +117,7 @@ func exerciseWorkers(t *testing.T, root string, rounds int) {
 	tx, err := db.Begin()
 	must(err)
 	defer tx.Rollback()
-	_, err = tx.Exec("INSERT OR REPLACE INTO config VALUES('workers','8')")
+	_, err = tx.Exec("INSERT OR REPLACE INTO config VALUES('workers',?)", limit)
 	must(err)
 	for i := 0; i < total; i++ {
 		e := Event{"channel": botDM, "user": owner, "kind": "request", "ts": fmt.Sprint(10000 + i), "thread_ts": fmt.Sprint(1000 + i%lanes), "text": "teste de fila"}
@@ -146,7 +146,7 @@ func exerciseWorkers(t *testing.T, root string, rounds int) {
 		seen[j.ID] = true
 		started++
 		peak = max(peak, len(busy))
-		if started == 8 {
+		if started == limit {
 			close(gate)
 		}
 		mu.Unlock()
@@ -167,7 +167,7 @@ func exerciseWorkers(t *testing.T, root string, rounds int) {
 	drain := make(chan struct{})
 	stopped := make(chan error, 1)
 	start := time.Now()
-	go func() { stopped <- disp.Serve(ctx, drain, 8) }()
+	go func() { stopped <- disp.Serve(ctx, drain) }()
 	joined := false
 	defer func() {
 		if !joined {
@@ -202,7 +202,7 @@ func exerciseWorkers(t *testing.T, root string, rounds int) {
 	joined = true
 	must(err)
 	elapsed := time.Since(start)
-	if peak != 8 || len(seen) != total || len(last) != lanes {
+	if peak != limit || len(seen) != total || len(last) != lanes {
 		t.Fatal("unexpected concurrency", peak, len(seen), len(last))
 	}
 	var done, runs, unique int
@@ -221,4 +221,93 @@ func exerciseWorkers(t *testing.T, root string, rounds int) {
 		t.Fatal("integrity check failed")
 	}
 	t.Logf("peak=%d jobs=%d runs=%d delivered=%d elapsed=%v", peak, done, runs, len(sent), elapsed)
+}
+
+func TestRaisedWorkerLimit(t *testing.T) {
+	exerciseWorkers(t, t.TempDir(), 16, 2)
+	exerciseWorkers(t, t.TempDir(), 32, 2)
+}
+
+func TestWorkerSettings(t *testing.T) {
+	db, _, event := panelFixture(t)
+	check := func(want int) {
+		t.Helper()
+		panelDo(t, db, func(tx *sql.Tx) error {
+			s, err := status(tx)
+			if s.Workers != want {
+				t.Errorf("workers=%d want %d", s.Workers, want)
+			}
+			return err
+		})
+	}
+	check(8)
+	set := func(text string) {
+		event["text"] = text
+		panelDo(t, db, func(tx *sql.Tx) error {
+			msg, err := command(tx, 0, event)
+			if msg == "" {
+				t.Error("not handled locally")
+			}
+			return err
+		})
+	}
+	set("paralelo 32")
+	check(32)
+	for _, invalid := range []string{"paralelo 0", "paralelo -1", "paralelo 999999999999999999999"} {
+		set(invalid)
+		check(32)
+	}
+	if err := initDB(db); err != nil {
+		t.Fatal(err)
+	}
+	check(32)
+	if _, err := panelWorkers(db, Event{"expected_workers": 32, "workers": 3}); err != nil {
+		t.Fatal(err)
+	}
+	if err := initDB(db); err != nil {
+		t.Fatal(err)
+	}
+	check(3)
+}
+
+// Changing the target affects the next reservation, not jobs already owned.
+func TestReduceLiveLimit(t *testing.T) {
+	db := fixture(t)
+	for i := 0; i < 10; i++ {
+		e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": fmt.Sprint(100 + i), "text": "teste"}
+		if _, err := db.Exec("INSERT INTO jobs(event_key,event,kind,conversation,motor,created,updated) VALUES(?,?,'request',?,'codex',1,1)", e.key(), panelJSON(e), e.conversation()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := Dispatcher{DB: db, Clock: time.Now}
+	claimNext := func(want int64) {
+		t.Helper()
+		j, err := d.reserve()
+		if err != nil || (j == nil) != (want == 0) || j != nil && j.ID != want {
+			t.Fatalf("expected job %d, got %v (%v)", want, j, err)
+		}
+	}
+	for id := int64(1); id <= 8; id++ {
+		claimNext(id)
+	}
+	claimNext(0)
+	if _, err := panelWorkers(db, Event{"expected_workers": 8, "workers": 2}); err != nil {
+		t.Fatal(err)
+	}
+	for id := 1; id <= 7; id++ {
+		claimNext(0)
+		result, err := db.Exec("UPDATE jobs SET status='done' WHERE id=? AND status='running'", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := result.RowsAffected(); n != 1 {
+			t.Fatal("in-flight job interrupted")
+		}
+	}
+	claimNext(9)
+	claimNext(0)
+	if _, err := panelWorkers(db, Event{"expected_workers": 2, "workers": 16}); err != nil {
+		t.Fatal(err)
+	}
+	claimNext(10)
 }

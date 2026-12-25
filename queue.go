@@ -106,7 +106,7 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 	err := tx.QueryRow(`SELECT j.id,j.conversation,j.motor,coalesce(j.model,'gpt-6.2-sol'),j.status,coalesce(j.error,''),j.event,j.input_events,j.created
  FROM jobs j WHERE j.status IN ('pending','retry_wait') AND j.not_before<=?1 AND j.created<=?1-1 AND j.kind!='incoming'
  AND NOT EXISTS(SELECT 1 FROM go_background b WHERE b.job_id=j.id AND j.status='pending' AND j.error IS NULL)
- AND (SELECT count(*) FROM jobs WHERE status='running')<max(1,min(8,coalesce((SELECT CAST(value AS INTEGER) FROM config WHERE key='workers'),3)))
+ AND (SELECT count(*) FROM jobs WHERE status='running')<max(1,coalesce((SELECT CAST(value AS INTEGER) FROM config WHERE key='workers'),8))
  AND (j.created<=?1-5 OR NOT EXISTS(SELECT 1 FROM jobs n WHERE n.conversation=j.conversation AND n.status='pending' AND n.created>?1-1.5))
  AND NOT EXISTS(SELECT 1 FROM job_leases l WHERE l.job_id=j.id AND l.expires_at>?1)
  AND NOT EXISTS(SELECT 1 FROM engine_pauses p WHERE p.motor=j.motor AND (p.until_at>?1 OR EXISTS(SELECT 1 FROM jobs a WHERE a.status='running' AND a.motor=j.motor)))
