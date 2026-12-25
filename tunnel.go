@@ -4,10 +4,54 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
 )
+
+func checkLogin(ctx context.Context, client *http.Client, address string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 16384))
+	return err == nil && strings.Contains(string(body), `action="/_login"`) && strings.Contains(string(body), `name="password"`)
+}
+
+func (g *remoteGate) monitorLogin(ctx context.Context) {
+	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for ctx.Err() == nil {
+		delay := time.Second
+		host := g.getHost()
+		if host != "" {
+			ok := checkLogin(ctx, client, "https://"+host+"/")
+			g.mu.Lock()
+			if ok {
+				g.confirmedUntil = time.Now().Add(45 * time.Second)
+				delay = 30 * time.Second
+			} else {
+				g.confirmedUntil = time.Time{}
+				delay = 8 * time.Second
+			}
+			g.mu.Unlock()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+	}
+}
 
 func tunnelRequest(e Event) (string, bool) {
 	if !slackOwnerRequest(e) || e.str("channel") != botDM || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
@@ -60,7 +104,7 @@ func controlTunnel(ctx context.Context, root, op string) string {
 		return "Não consegui verificar o túnel."
 	}
 	if r["ready"] != true {
-		return "Túnel iniciando. Use túnel abrir novamente para receber o acesso."
+		return "O processo iniciou, mas a página de login ainda não foi confirmada. Use túnel abrir para verificar de novo."
 	}
 	if op == "status" {
 		return "Túnel ligado. Use túnel abrir para receber o acesso privado."

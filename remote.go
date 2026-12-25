@@ -27,6 +27,7 @@ var remoteRoute = regexp.MustCompile("^#job-[1-9][0-9]*$")
 var tunnelHost = regexp.MustCompile(`https://([a-z0-9-]+\.trycloudflare\.com)(?:[\s|/]|$)`)
 
 type remoteGate struct {
+	confirmedUntil          time.Time
 	mu                      sync.Mutex
 	host, pass, local       string
 	sessions                map[string]time.Time
@@ -228,7 +229,12 @@ func remoteControl(conn net.Conn, g *remoteGate, stop context.CancelFunc, start 
 	if json.NewDecoder(io.LimitReader(conn, 4096)).Decode(&e) != nil {
 		return
 	}
-	host := g.getHost()
+	g.mu.Lock()
+	host := g.host
+	if !g.confirmedUntil.After(time.Now()) {
+		host = ""
+	}
+	g.mu.Unlock()
 	res := Event{"running": true, "ready": host != "", "pid": os.Getpid(), "started": start, "approval_verification": true}
 	if host != "" {
 		res["url"] = "https://" + host
@@ -335,6 +341,7 @@ func serveRemote(ctx context.Context, root string) error {
 	srv := &http.Server{Handler: g, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 75 * time.Second, IdleTimeout: 60 * time.Second}
 	defer srv.Close()
 	go func() { _ = srv.Serve(l); cancel() }()
+	go g.monitorLogin(ctx)
 	target := "http://" + l.Addr().String()
 	cmd := exec.Command("npx", "--yes", "cf@latest", "tunnels", "quick-start", target)
 	if cloud, err := exec.LookPath("cloudflared"); err == nil {
@@ -444,6 +451,10 @@ func remoteCommand(ctx context.Context, root string, action string) error {
 				return ctx.Err()
 			case <-time.After(200 * time.Millisecond):
 			}
+		}
+		status, _ := remoteRPC(root, Event{"action": "status"})
+		if !status.has("ready") {
+			return errors.New("acesso externo não confirmado")
 		}
 		if action == "start-quiet" {
 			return nil

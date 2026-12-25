@@ -2,12 +2,34 @@ package main
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestVerifyRemoteLogin(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/login" {
+			_, _ = w.Write([]byte(`<form action="/_login"><input name="password"></form>`))
+			return
+		}
+		if r.URL.Path == "/invalid" {
+			_, _ = w.Write([]byte("unknown site"))
+			return
+		}
+		http.Error(w, "unavailable", 502)
+	}))
+	defer server.Close()
+	for _, path := range []string{"/login", "/invalid", "/error"} {
+		if checkLogin(context.Background(), server.Client(), server.URL+path) != (path == "/login") {
+			t.Fatal(path)
+		}
+	}
+}
 
 func TestTunnelCommand(t *testing.T) {
 	root := t.TempDir()

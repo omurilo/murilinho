@@ -44,7 +44,7 @@ O comando `cota status` consulta o Codex em segundo plano, sem abrir uma convers
 
 ## Operar no Terminal
 
-O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura é reservada à DM do dono, sem anexos ou edições. Se a mensagem efêmera não aparecer, envie `túnel abrir` novamente ou use `./murilinho remoto acesso` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
+O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura pelo Slack é reservada à DM do dono, sem anexos ou edições. O bot testa a página externa de login antes de entregar o acesso. Se a mensagem efêmera não aparecer, envie `túnel abrir` novamente ou use `./murilinho remoto acesso` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
 
 ```sh
 cd "$HOME/Library/Application Support/Murilinho"
