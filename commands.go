@@ -10,7 +10,10 @@ import (
 )
 
 var modelCommand = regexp.MustCompile(`^(?:/?modelo\s+|(?:por favor[, ]+)?(?:agora )?(?:pode |poderia )?(?:usa|use|usar|utiliza|utilize|utilizar)(?: o)?(?: modelo)? )(sol|astra|status|padr[aã]o)(?: (?:pra|para|nessa|nesta|nesse|neste) (?:(?:essa|esta|a|este|esse|o) )?(?:tarefa|pedido|execução|execucao|assunto)(?: atual)?)?(?: por favor)?$`)
-var parallelCmd = regexp.MustCompile("^paralelo [1-8]$")
+
+const maxWorkers = 1<<31 - 1
+
+var parallelCmd = regexp.MustCompile("^paralelo +[+-]?[0-9]+$")
 var steerCmd = regexp.MustCompile("^steering( (status|on|off|[0-9]{1,3}))?$")
 
 func summaryText(s Summary) string {
@@ -39,24 +42,38 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		return "", nil
 	}
 	text := strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))
-	if strings.HasPrefix(text, "autorizar ") || strings.HasPrefix(text, "negar ") || strings.HasPrefix(text, "revogar ") {
+	keyType, m := matchCommand(text)
+	if keyType == "approval" {
 		return slackDecision(tx, e, e.key())
 	}
-	switch text {
-	case "fila status", "murilinho status", "cota status":
+	switch keyType {
+	case "tunnel":
+		return "Use um comando novo na DM do bot, sem anexos.", nil
+	case "help":
+		if e.str("channel") != botDM || e.has("files") || e.has("attachments") {
+			return "", nil
+		}
+		reply, _ := commandMenu(0)
+		return reply, nil
+	case "quota":
+		return "Consulte a cota na DM do bot.", nil
+	case "queue":
 		s, err := status(tx)
 		return summaryText(s), err
-	case "economia status":
+	case "economy":
 		var n, in, cached, out, ignored, batched int
 		err := tx.QueryRow(`SELECT count(*),coalesce(sum(json_extract(usage_json,'$.input_tokens')),0),coalesce(sum(json_extract(usage_json,'$.cached_input_tokens')),0),coalesce(sum(json_extract(usage_json,'$.output_tokens')),0),(SELECT count(*) FROM jobs WHERE status='ignored'),(SELECT count(*) FROM jobs WHERE parent_id IS NOT NULL) FROM job_runs WHERE json_valid(usage_json)`).Scan(&n, &in, &cached, &out, &ignored, &batched)
 		return fmt.Sprintf("%d ignorados, %d agrupados. Uso em %d execuções: entrada %d, cache %d, saída %d.", ignored, batched, n, in, cached, out), err
 	}
-	if parallelCmd.MatchString(text) {
-		v := strings.TrimPrefix(text, "paralelo ")
-		_, err := tx.Exec("INSERT OR REPLACE INTO config VALUES('workers',?)", v)
-		return "Paralelismo ajustado para " + v, err
+	if keyType == "parallel" {
+		v, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(text, "paralelo ")))
+		if err != nil || v < 1 || v > maxWorkers {
+			return "Use um número inteiro positivo, como paralelo 8.", nil
+		}
+		_, err = tx.Exec("INSERT OR REPLACE INTO config VALUES('workers',?)", v)
+		return fmt.Sprintf("Paralelismo ajustado para %d", v), err
 	}
-	if m := steerCmd.FindStringSubmatch(text); m != nil {
+	if keyType == "steering" {
 		v := m[2]
 		switch v {
 		case "", "status":
@@ -76,7 +93,7 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		return fmt.Sprintf("Steering %s · janela de %s segundos.", map[string]string{"1": "ligado", "0": "desligado"}[getConf(tx, "steering_enabled", "1")], getConf(tx, "steering_window_seconds", "30")), nil
 	}
 	key := e.conversation()
-	if m := modelCommand.FindStringSubmatch(strings.TrimRight(text, " .!")); m != nil {
+	if keyType == "model" {
 		var err error
 		switch m[1] {
 		case "status":
@@ -107,6 +124,14 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 	return "", nil
 }
 func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
+	if _, ok := tunnelRequest(e); ok {
+		_, err := tx.Exec("UPDATE jobs SET status='local_tunnel' WHERE id=? AND status='pending'", id)
+		return err
+	}
+	if key, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))); key == "quota" && slackOwnerRequest(e) && e.str("channel") == botDM {
+		_, err := tx.Exec("UPDATE jobs SET status='local_quota' WHERE id=? AND status='pending'", id)
+		return err
+	}
 	if reply, err := command(tx, id, e); err != nil {
 		return err
 	} else if reply != "" {

@@ -1,0 +1,163 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type commandSpec struct {
+	key, group, usage, detail string
+	pattern                   *regexp.Regexp
+}
+
+// The same registry drives command routing and the Slack menu.
+var dmCommands = []commandSpec{
+	{"help", "Consulta", "ajuda · help · comandos", "Abre este menu.", regexp.MustCompile("^(ajuda|help|comandos)$")},
+	{"queue", "Consulta", "fila status · murilinho status", "Mostra a fila, o motor e as pausas.", regexp.MustCompile("^(fila|murilinho) status$")},
+	{"quota", "Consulta", "cota status", "Mostra o saldo e a renovação disponíveis na DM.", regexp.MustCompile("^cota status$")},
+	{"economy", "Consulta", "economia status", "Mostra o uso de tokens relatado pelos motores.", regexp.MustCompile("^economia status$")},
+	{"tunnel", "Painel remoto", "túnel abrir · túnel status · túnel fechar", "Abrir envia link e senha em duas mensagens efêmeras somente ao dono.", regexp.MustCompile("^(?:t[uú]nel|tunnel) (abrir|status|fechar)$")},
+	{"engine", "Motor e modelo", "motor status · motor codex · motor claude", "Consulta ou muda o motor dos próximos pedidos. Também aceita usar.", motorCmd},
+	{"model", "Motor e modelo", "modelo status · modelo sol · modelo astra · modelo padrão", "Aplica o modelo Codex só nesta thread.", modelCommand},
+	{"parallel", "Execução", "paralelo 4", "Escolha o limite de tarefas ou digite paralelo N. O padrão é 8. Valores maiores consomem mais recursos.", parallelCmd},
+	{"steering", "Execução", "steering status · steering on · steering off · steering 30", "Controla os complementos durante o turno. A janela aceita de 1 a 300 segundos.", steerCmd},
+	{"approval", "Autorizações", "autorizar #PEDIDO #AUTORIZAÇÃO · negar #PEDIDO #AUTORIZAÇÃO · revogar #PEDIDO #AUTORIZAÇÃO", "Substitua os dois números. Use uma mensagem nova na DM, sem anexos. A aprovação retoma o pedido se as verificações estiverem completas.", approvalText},
+}
+
+func matchCommand(text string) (string, []string) {
+	for _, spec := range dmCommands {
+		candidate := text
+		if spec.key == "model" {
+			candidate = strings.TrimRight(text, " .!")
+		}
+		if m := spec.pattern.FindStringSubmatch(candidate); m != nil {
+			return spec.key, m
+		}
+	}
+	return "", nil
+}
+
+func commandMenu(job int64) (string, []Event) {
+	const title = "Comandos do Murilinho"
+	const intro = "Toque em um botão ou envie o comando na DM. As respostas ficam nesta thread, sem usar IA."
+	blocks := []Event{{"type": "header", "text": Event{"type": "plain_text", "text": title}}}
+	text := title + "\n" + intro
+	section := func(body string) {
+		blocks = append(blocks, Event{"type": "section", "text": Event{"type": "mrkdwn", "text": body}})
+	}
+	section(intro)
+	group := ""
+	for _, spec := range dmCommands {
+		if group != spec.group {
+			group = spec.group
+			text += "\n\n" + group
+			blocks = append(blocks, Event{"type": "divider"})
+			section("*" + group + "*")
+		}
+		text += "\n" + spec.usage + " — " + spec.detail
+		if job == 0 {
+			continue
+		}
+		actions := menuActions(job, spec)
+		if len(actions) == 0 {
+			section("`" + strings.ReplaceAll(spec.usage, " · ", "`\n`") + "`\n" + spec.detail)
+			continue
+		}
+		section(spec.detail)
+		blocks = append(blocks, actions...)
+	}
+	return text, blocks
+}
+
+// Each action is bound to its delivered menu. Never use the interactive
+// payload as a free-form command or as an approval.
+func menuActions(job int64, spec commandSpec) []Event {
+	var commands []string
+	switch spec.key {
+	case "queue", "quota", "economy":
+		commands = []string{strings.Split(spec.usage, " · ")[0]}
+	case "tunnel", "model", "engine", "steering":
+		commands = strings.Split(spec.usage, " · ")
+	case "parallel":
+		for _, i := range []int{1, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24, 32} {
+			commands = append(commands, fmt.Sprintf("paralelo %d", i))
+		}
+	default:
+		return nil
+	}
+	plain := func(s string) Event { return Event{"type": "plain_text", "text": s, "emoji": false} }
+	var blocks []Event
+	for i, cmd := range commands {
+		if i%4 == 0 {
+			blocks = append(blocks, Event{"type": "actions", "block_id": fmt.Sprintf("menu:%d:%s:%d", job, spec.key, i/4), "elements": []Event{}})
+		}
+		label := cmd
+		if spec.key == "parallel" {
+			label = strings.TrimPrefix(cmd, "paralelo ")
+		}
+		b := Event{"type": "button", "text": plain(label), "action_id": fmt.Sprintf("menu_%s_%d", spec.key, i), "value": cmd}
+		if !strings.HasSuffix(cmd, " status") {
+			prompt := "Executar " + cmd + "?"
+			if cmd == "túnel abrir" {
+				prompt = "Abrir o acesso externo ao painel e receber o link e a senha na DM?"
+			}
+			b["confirm"] = Event{"title": plain("Confirmar comando"), "text": plain(prompt), "confirm": plain("Executar"), "deny": plain("Cancelar")}
+		}
+		row := blocks[len(blocks)-1]
+		row["elements"] = append(row["elements"].([]Event), b)
+	}
+	return blocks
+}
+
+var menuStamp = regexp.MustCompile(`^[0-9]{10}\.[0-9]{6}$`)
+
+func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
+	a := ownerButton(p)
+	if a == nil || db == nil || !menuStamp.MatchString(a.str("action_ts")) {
+		return nil
+	}
+	parts := strings.Split(a.str("block_id"), ":")
+	if len(parts) != 4 || parts[0] != "menu" {
+		return nil
+	}
+	id, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || id <= 0 {
+		return nil
+	}
+	cmd := ""
+	for _, spec := range dmCommands {
+		if spec.key != parts[2] {
+			continue
+		}
+		for _, row := range menuActions(id, spec) {
+			if row["block_id"] != a["block_id"] {
+				continue
+			}
+			for _, b := range slackItems(row["elements"]) {
+				if b["action_id"] == a["action_id"] && b["value"] == a["value"] {
+					cmd = b.str("value")
+				}
+			}
+		}
+	}
+	if key, _ := matchCommand(cmd); cmd == "" || key != parts[2] {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	var raw string
+	if db.QueryRowContext(ctx, "SELECT event FROM jobs WHERE id=? AND status='done' AND kind='request'", id).Scan(&raw) != nil {
+		return nil
+	}
+	original := panelDecode(raw)
+	ts := slackMap(p["container"]).str("message_ts")
+	if !slackOwnerRequest(original) || original.str("channel") != botDM || original.str("delivery_ts") != ts || original.thread() == "" {
+		return nil
+	}
+	return Event{"kind": "request", "channel": botDM, "user": owner, "thread_ts": original.thread(), "ts": a.str("action_ts"), "text": cmd, "_menu_click": id}
+}

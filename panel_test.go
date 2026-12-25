@@ -143,7 +143,7 @@ func TestPanelSecurity(t *testing.T) {
 		cookie bool
 		want   int
 	}{{"https://other.invalid", true, 403}, {url, false, 403}, {url, true, 200}, {url, true, 409}} {
-		r := httptest.NewRequest("POST", url+"/api/settings/parallelism", strings.NewReader(`{"expected_workers":3,"workers":5}`))
+		r := httptest.NewRequest("POST", url+"/api/settings/parallelism", strings.NewReader(`{"expected_workers":8,"workers":16}`))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Origin", tt.origin)
 		r.Header.Set("X-Murilinho-Review", "1")
@@ -274,5 +274,71 @@ func TestCustomAuthHeaderIsPrivate(t *testing.T) {
 		if !panelUnsafe(line) || safeText(line, 100) == line {
 			t.Fatal("custom header was not filtered")
 		}
+	}
+}
+
+func TestConfigNotice(t *testing.T) {
+	for _, mode := range []string{"send", "expired", "denied", "superseded", "rollback"} {
+		t.Run(mode, func(t *testing.T) {
+			db, dir, _ := panelFixture(t)
+			ctx := context.Background()
+			const proposal = "Modificar uma regra privada do controlador"
+			if mode == "rollback" {
+				if _, err := db.Exec(`CREATE TRIGGER reject_notice BEFORE INSERT ON jobs WHEN NEW.kind='system_notice' BEGIN SELECT RAISE(ABORT,'test'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := panelMutate(ctx, db, dir, 1, Event{"action": "authorization_propose", "authorization_version": 0, "proposal": proposal, "ttl_minutes": 15})
+			if mode == "rollback" {
+				var count int
+				if err == nil || db.QueryRow("SELECT count(*) FROM task_authorizations").Scan(&count) != nil || count != 0 {
+					t.Fatal("proposta sem aviso")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			aid := 1
+			switch mode {
+			case "expired":
+				_, err = db.Exec("UPDATE task_authorizations SET expires_at=1")
+			case "denied":
+				_, err = panelMutate(ctx, db, dir, 1, Event{"action": "authorization_deny", "authorization_id": 1, "authorization_version": 1})
+			case "superseded":
+				aid = 2
+				_, err = panelMutate(ctx, db, dir, 1, Event{"action": "authorization_propose", "authorization_version": 1, "proposal": proposal, "ttl_minutes": 5})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			sent := 0
+			for i := 0; i < 3; i++ {
+				_, err = deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
+					sent++
+					if p.Channel != botDM || p.Thread != "" || strings.Contains(panelJSON(p), proposal) || !strings.Contains(p.Text, "Válida até") || len(p.Blocks) != 3 {
+						t.Fatal("aviso inesperado")
+					}
+					for i, action := range []string{"autorizar", "negar"} {
+						want := fmt.Sprintf("%s #1 #%d", action, aid)
+						line := slackMap(p.Blocks[i+1]["text"])
+						if line["type"] != "plain_text" || line["text"] != want || !strings.Contains(p.Text, want) {
+							t.Fatal("comando incorreto")
+						}
+					}
+					return Receipt{OK: true, TS: "1.2"}, nil
+				}, time.Now)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := 0
+			if mode == "send" || mode == "superseded" {
+				want = 1
+			}
+			if sent != want {
+				t.Fatal("envios", sent)
+			}
+		})
 	}
 }

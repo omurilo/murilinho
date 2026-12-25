@@ -167,7 +167,7 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 		_, err = s.Call(ctx, "chat.update", Event{"channel": ch, "ts": ts, "text": body})
 		receipt = Receipt{OK: err == nil, TS: ts}
 	} else {
-		receipt, err = s.Send(ctx, SlackPost{Channel: ch, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []map[string]string{{"type": "markdown", "text": body}}})
+		receipt, err = s.Send(ctx, SlackPost{Channel: ch, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []Event{{"type": "markdown", "text": body}}})
 	}
 	if receipt.RateLimited {
 		_, err = r.DB.Exec("UPDATE review_notifications SET status=?,not_before=? WHERE key=?", state, unixNow()+max(1, receipt.RetryAfter.Seconds()), key)
@@ -184,7 +184,7 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 	return err
 }
 func (r Runtime) mark(ctx context.Context, s Slack, e Event, warning bool) {
-	if e.str("kind") == "system_notice" {
+	if e.str("kind") == "system_notice" || e.has("_menu_click") {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)

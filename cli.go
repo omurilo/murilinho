@@ -25,7 +25,7 @@ Execute na pasta privada do seu perfil.
   report | live          gerar STATUS.md ou acompanhar no terminal
   monitor                endereço do painel
   motor codex|claude     motor dos próximos pedidos
-  parallel 1..8          limite de tarefas
+  parallel N             limite de tarefas
   quota | economy        cotas e uso
   remoto status|start|stop|access
   drain | stop           finalizar trabalhos antes de encerrar ou interromper
@@ -77,11 +77,6 @@ func collectCredentials(root string) error {
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 func startDaemon(root string) error {
 	if _, err := livePID(root); err == nil {
-		if remoteEnabled(root) {
-			if _, err := remoteRPC(root, Event{"action": "status"}); err != nil {
-				return remoteCommand(context.Background(), root, "start")
-			}
-		}
 		return nil
 	}
 	var fs syscall.Statfs_t
@@ -116,11 +111,6 @@ func startDaemon(root string) error {
 			return errors.New("falha ao iniciar, confira go-engine.log")
 		case <-time.After(100 * time.Millisecond):
 			if pid, err := livePID(root); err == nil && pid == cmd.Process.Pid {
-				if _, err = remoteRPC(root, Event{"action": "status"}); err != nil && remoteEnabled(root) {
-					if err = remoteCommand(context.Background(), root, "start"); err != nil {
-						fmt.Fprintln(os.Stderr, "Painel remoto indisponível")
-					}
-				}
 				fmt.Println("Controlador Go iniciado")
 				return nil
 			}
@@ -218,8 +208,8 @@ func cli(args []string) error {
 		if err = syscall.Kill(pid, sig); err != nil {
 			return err
 		}
-		if action == "stop" && exists("remote.enabled") {
-			return remoteCommand(ctx, root, "stop-keep")
+		if exists("remote.enabled") {
+			return remoteCommand(ctx, root, "stop")
 		}
 		return nil
 	}
@@ -250,7 +240,13 @@ func cli(args []string) error {
 			fmt.Printf("http://127.0.0.1:%d\n", port)
 		}
 		return err
-	case "motor", "quota", "economy", "parallel", "steering":
+	case "quota":
+		body, err := quotaStatus(ctx, db, root, "", readLimits)
+		if err == nil {
+			fmt.Println(body)
+		}
+		return err
+	case "motor", "economy", "parallel", "steering":
 		return transaction(db, func(tx *sql.Tx) error {
 			if action == "motor" {
 				if arg != "status" {
@@ -266,11 +262,11 @@ func cli(args []string) error {
 			}
 			if action == "parallel" {
 				v, err := strconv.Atoi(arg)
-				if err != nil || v < 1 || v > 8 {
-					return errors.New("use 1 a 8 workers")
+				if err != nil || v < 1 || v > maxWorkers {
+					return errors.New("use um número inteiro positivo de workers")
 				}
 			}
-			text := map[string]string{"quota": "cota status", "economy": "economia status", "parallel": "paralelo " + arg, "steering": "steering " + arg}[action]
+			text := map[string]string{"economy": "economia status", "parallel": "paralelo " + arg, "steering": "steering " + arg}[action]
 			reply, err := command(tx, 0, Event{"kind": "request", "user": owner, "channel": botDM, "text": strings.TrimSpace(text)})
 			if err != nil {
 				return err

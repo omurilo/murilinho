@@ -59,6 +59,19 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 		if envelope.str("envelope_id") == "" {
 			continue
 		}
+		if envelope.str("type") == "interactive" {
+			payload := slackMap(envelope["payload"])
+			if e := menuClick(ctx, w.db, payload); e != nil {
+				if err := w.emit(e); err != nil {
+					return err
+				}
+			} else if update := nativeClick(ctx, w.db, payload); update != nil {
+				select {
+				case w.decisions <- update:
+				default:
+				}
+			}
+		}
 		if envelope.str("type") == "events_api" {
 			e := watchSocketEvent(slackMap(envelope["payload"]))
 			if e != nil && slackTime(e["ts"]) >= floor {

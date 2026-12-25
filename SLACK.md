@@ -34,7 +34,7 @@ O setup confere as duas identidades e o workspace, abre a DM entre a pessoa e o 
 /caminho/murilinho start
 ```
 
-Na DM do bot, envie `fila status`. O comando deve retornar o estado local sem chamar um modelo. Em seguida, envie um pedido simples e um complemento na mesma thread. Para usar menções em canais, adicione o app aos canais necessários.
+Na DM do bot, envie `ajuda` para abrir o menu. Teste `fila status` para ver os pedidos e `cota status` para conferir o saldo disponível. Esses comandos funcionam sem iniciar um turno de IA. Em seguida, envie um pedido simples e um complemento na mesma thread. Para usar menções em canais, adicione o app aos canais necessários.
 
 ## Entender os acessos
 
@@ -47,3 +47,13 @@ Na DM do bot, envie `fila status`. O comando deve retornar o estado local sem ch
 - Se o setup recusar a identidade, confira se a conta do usuário e o bot pertencem ao mesmo workspace e se o diretório não foi usado por outro perfil.
 - Se apenas o polling funcionar, confira o token de app, o escopo de conexão, a identidade do app e os eventos inscritos. Um socket em outro computador pode dividir os eventos da mesma instalação.
 - Se a DM responder, mas as menções não aparecerem, confira a participação do app no canal e as permissões de busca. As opções estão descritas na [referência de manifestos](https://docs.slack.dev/reference/app-manifest/).
+
+## Botões de aprovação
+
+Em apps existentes, confira **Interactivity & Shortcuts** e ative **Interactivity** com **Socket Mode**. O manifesto já inclui as duas opções. O fluxo usa a conexão autenticada do app, sem URL pública para callbacks. Os cliques só valem na mensagem original da DM do proprietário, no workspace e app configurados. Sem conexão interativa, use os comandos de autorização da DM ou o painel.
+
+O botão de liberação pede confirmação. Confira os detalhes da operação no painel antes de confirmar. A mensagem do Slack contém apenas o tipo da operação e seus identificadores.
+
+## Menu interativo
+
+Envie `ajuda` na DM do bot após atualizar. Os novos menus usam a mesma conexão de Socket Mode e a opção Interactivity. As consultas são imediatas. Alterações de motor, modelo, paralelismo, janela de complementos e abertura ou fechamento do túnel pedem confirmação. O bot responde na thread do menu e identifica o comando escolhido. Os comandos digitados continuam disponíveis. Autorizações ficam vinculadas ao aviso de cada pedido.

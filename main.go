@@ -4,12 +4,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	_ "github.com/mattn/go-sqlite3"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
 
 func openReadOnly(path string) (*sql.DB, error) {
@@ -17,8 +18,8 @@ func openReadOnly(path string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	u := url.URL{Scheme: "file", Path: p, RawQuery: "mode=ro&_query_only=1&_busy_timeout=3000"}
-	db, err := sql.Open("sqlite3", u.String())
+	u := url.URL{Scheme: "file", Path: p, RawQuery: "mode=ro&_pragma=busy_timeout(3000)&_pragma=query_only(1)"}
+	db, err := sql.Open("sqlite", u.String())
 	if err == nil {
 		db.SetMaxOpenConns(1)
 	}
@@ -34,7 +35,7 @@ type Summary struct {
 
 func status(tx *sql.Tx) (Summary, error) {
 	var s Summary
-	err := tx.QueryRow("SELECT (SELECT value FROM config WHERE key='motor'),coalesce((SELECT value FROM config WHERE key='workers'),3)").Scan(&s.Motor, &s.Workers)
+	err := tx.QueryRow("SELECT (SELECT value FROM config WHERE key='motor'),coalesce((SELECT value FROM config WHERE key='workers'),8)").Scan(&s.Motor, &s.Workers)
 	if err != nil {
 		return s, err
 	}

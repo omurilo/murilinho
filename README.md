@@ -23,10 +23,16 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 
 | Mensagem na DM | Efeito |
 | --- | --- |
+| `ajuda`, `help` ou `comandos` | Abre o menu com botões por categoria. Cada toque executa o comando local na thread do menu, sem chamar a IA. |
 | `fila status` | Mostra a fila local sem chamar IA. |
+| `cota status` | Na DM do dono, mostra o saldo e a renovação das janelas informadas pelo motor ativo. |
+| `economia status` | Mostra o consumo de tokens registrado localmente. |
+| `túnel abrir` | Liga o acesso remoto e envia link e senha ao dono em duas mensagens efêmeras. |
+| `túnel status` | Consulta o processo sem abrir um túnel nem enviar a senha. |
+| `túnel fechar` | Encerra o acesso remoto e mantém o painel local. |
 | `motor claude` ou `motor codex` | Seleciona o motor dos próximos pedidos. Cada motor tem sua sessão por thread. |
 | `modelo status` | Consulta o modelo Codex da thread. |
-| `paralelo 4` | Ajusta o limite global entre 1 e 8. O padrão é 3. |
+| `paralelo 4` | O padrão inicial é 8. Use um inteiro positivo, como `paralelo 16`, conforme a memória e a cota disponíveis. Reduzir o limite preserva os trabalhos em andamento. |
 | `em paralelo, analisa o resumo de vendas` | Inicia uma consulta independente. Termos de dependência como “acima” mantêm a ordem. |
 | `em paralelo, consulta a fila do Murilinho` | Consulta as contagens locais em segundo plano. |
 
@@ -34,7 +40,11 @@ Um complemento da mesma pessoa e motor pode entrar no turno ativo nos primeiros 
 
 O bot pode responder a terceiros em mensagens diretas ou menções. Essas consultas ficam isoladas, sem ferramentas. As DMs de terceiros com o bot são espelhadas ao dono. Nas conversas pessoais do dono, a leitura de contexto exige pedido dele e começa com uma janela pequena. A credencial pessoal é usada apenas para leitura. Os dados enviados ao motor podem incluir mensagens do Slack. Confira as políticas do seu time antes de conectar o app.
 
+O comando `cota status` consulta o Codex em segundo plano, sem abrir uma conversa ou ocupar uma vaga de execução. O saldo vem dos percentuais do provedor. Se a integração não informar o limite, o bot avisa que o saldo está indisponível. No Claude Code, use `/usage` para conferir o plano.
+
 ## Operar no Terminal
+
+O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura pelo Slack é reservada à DM do dono, sem anexos ou edições. O bot testa a página externa de login antes de entregar o acesso. Se uma das mensagens efêmeras não aparecer, envie `túnel abrir` novamente ou use `./murilinho remoto acesso` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
 
 ```sh
 cd "$HOME/Library/Application Support/Murilinho"
@@ -50,7 +60,7 @@ Para atualizar, drene a fila, confira a parada, faça backup privado consistente
 
 ## Compilar a partir do código
 
-Use Go 1.23 ou posterior com CGO, compilador C e dependências do módulo. No macOS arm64, `./package.sh` compila o código selecionado, testa com o detector de corridas e cria três ZIPs em `dist/`. Os testes usam SQLite temporário, transporte simulado e uma porta local. Para compilar apenas o executável, use `go build -trimpath -o murilinho .`. Para configurar manualmente, siga o guia do Slack em uma pasta de perfil separada.
+Use Go 1.26 ou posterior. O driver modernc.org/sqlite usa o mesmo arquivo SQLite, sem CGO. Em Linux ou macOS, `./package.sh` testa o programa e gera os três ZIPs para macOS Apple Silicon em `dist/`. Para compilar apenas o executável local, use `CGO_ENABLED=0 go build -trimpath -o murilinho .`. O detector de corridas roda separadamente com `CGO_ENABLED=1 go test -race ./...`. Configure o perfil em uma pasta separada conforme o guia do Slack.
 
 ## Releases
 
@@ -61,3 +71,15 @@ O [guia de publicação](RELEASE.md) descreve os controles de segurança, os pac
 O código do Murilinho está sob a [Mozilla Public License 2.0](LICENSE). Quando distribuir uma versão modificada, disponibilize o código dos arquivos cobertos pela MPL-2.0 sob a mesma licença. Arquivos novos e independentes podem usar outras licenças. Consulte os [avisos das dependências](NOTICE).
 
 O arquivo `Murilinho-Go.zip` de cada release contém o código correspondente ao instalador e ao executável daquela versão.
+
+## Aprovação de ferramentas
+
+Quando o motor solicita uma decisão humana, a DM do proprietário mostra o pedido e a ação. Abra **Detalhes** no painel e confira a proposta completa. Para decidir, use **Liberar uma vez** ou **Bloquear** na DM, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
+
+A decisão vale por até 15 minutos e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
+
+- O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência. O controlador mantém a revisão automática do provedor.
+- O [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) pode pedir acesso a Bash, Read, Edit e Write. A autorização devolve os argumentos originais da ferramenta.
+- Solicitações incompletas, dados potencialmente sensíveis e propostas com mais de 1.000 caracteres ficam fora da aprovação remota. Modos de leitura e investigação permanecem restritos. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.
+
+Ao registrar uma proposta de configuração pelo painel, o bot envia à DM do proprietário o número do pedido, o número da autorização e o vencimento com fuso horário. Cada comando de aprovação ou recusa fica em uma linha separada para copiar. Confira a proposta no painel antes de responder. O bot descarta avisos que perderam a validade enquanto aguardavam envio.

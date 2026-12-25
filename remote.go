@@ -24,9 +24,10 @@ import (
 const remoteLogin = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Entrar · %s</title><style>body{background:#100c0e;color:#f4edef;font:16px system-ui;display:grid;place-items:center;min-height:95dvh}main{max-width:380px;padding:32px;background:#1a1416;border-radius:16px}label{display:block;margin-bottom:10px}input,button{font:inherit;padding:12px;width:100%%;box-sizing:border-box;border-radius:10px;border:1px solid #ffffff29;background:#221a1d;color:#fff}button{background:#f33690;color:#100c0e;margin:14px auto;font-weight:700}</style><main><h1>%s</h1><p>Entre com a senha desta execução para acessar o painel.</p><p role="alert">%s</p><form method="post" action="/_login"><input type="hidden" name="next"><label for="password">Senha de acesso</label><input type="password" id="password" name="password" autocomplete="current-password" required maxlength="200" autofocus><button>Entrar no painel</button></form><script nonce="%s">const next=/^#job-[1-9][0-9]*$/.test(location.hash)?location.hash:''; document.querySelector('[name=next]').value=next;document.querySelector('form').action='/_login'+next;</script><p>A sessão dura até 12 horas. Reiniciar o acesso remoto gera uma nova senha.</p></main></html>`
 
 var remoteRoute = regexp.MustCompile("^#job-[1-9][0-9]*$")
-var tunnelHost = regexp.MustCompile(`https://([a-z0-9-]+\.trycloudflare\.com)(?:[\s|/]|$)`)
+var tunnelHost = regexp.MustCompile(`https://([a-z0-9-]+(?:\.z[0-9]+)?\.trycloudflare\.com)(?:[\s|/]|$)`)
 
 type remoteGate struct {
+	confirmedUntil          time.Time
 	mu                      sync.Mutex
 	host, pass, local       string
 	sessions                map[string]time.Time
@@ -228,7 +229,12 @@ func remoteControl(conn net.Conn, g *remoteGate, stop context.CancelFunc, start 
 	if json.NewDecoder(io.LimitReader(conn, 4096)).Decode(&e) != nil {
 		return
 	}
-	host := g.getHost()
+	g.mu.Lock()
+	host := g.host
+	if !g.confirmedUntil.After(time.Now()) {
+		host = ""
+	}
+	g.mu.Unlock()
 	res := Event{"running": true, "ready": host != "", "pid": os.Getpid(), "started": start, "approval_verification": true}
 	if host != "" {
 		res["url"] = "https://" + host
@@ -274,6 +280,25 @@ func serveRemote(ctx context.Context, root string) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	parent, err := livePID(root)
+	if err != nil {
+		return errors.New("controlador indisponível")
+	}
+	go func() {
+		tick := time.NewTicker(time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				if pid, err := livePID(root); err != nil || pid != parent || !remoteEnabled(root) {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
 	g := &remoteGate{pass: panelRandom(), local: "http://127.0.0.1:" + strconv.Itoa(port), sessions: map[string]time.Time{}}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -316,6 +341,7 @@ func serveRemote(ctx context.Context, root string) error {
 	srv := &http.Server{Handler: g, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 75 * time.Second, IdleTimeout: 60 * time.Second}
 	defer srv.Close()
 	go func() { _ = srv.Serve(l); cancel() }()
+	go g.monitorLogin(ctx)
 	target := "http://" + l.Addr().String()
 	cmd := exec.Command("npx", "--yes", "cf@latest", "tunnels", "quick-start", target)
 	if cloud, err := exec.LookPath("cloudflared"); err == nil {
@@ -367,7 +393,7 @@ func remoteCommand(ctx context.Context, root string, action string) error {
 	if action == "serve" {
 		return serveRemote(ctx, root)
 	}
-	if !panelIn(action, "start", "stop", "stop-keep", "status", "access") {
+	if !panelIn(action, "start", "start-quiet", "stop", "stop-keep", "status", "access") {
 		return errors.New("use start, stop, status ou access")
 	}
 	if action == "stop" || action == "stop-keep" {
@@ -387,7 +413,10 @@ func remoteCommand(ctx context.Context, root string, action string) error {
 		}
 		return errors.New("túnel ainda está encerrando")
 	}
-	if action == "start" {
+	if action == "start" || action == "start-quiet" {
+		if _, err := livePID(root); err != nil {
+			return errors.New("controlador indisponível")
+		}
 		lock, err := remoteLock(root, "remote.start.lock")
 		if err != nil {
 			return err
@@ -422,6 +451,13 @@ func remoteCommand(ctx context.Context, root string, action string) error {
 				return ctx.Err()
 			case <-time.After(200 * time.Millisecond):
 			}
+		}
+		status, _ := remoteRPC(root, Event{"action": "status"})
+		if !status.has("ready") {
+			return errors.New("acesso externo não confirmado")
+		}
+		if action == "start-quiet" {
+			return nil
 		}
 		action = "status"
 	}

@@ -10,7 +10,7 @@ import (
 
 func fixture(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "test.db")+"?_txlock=immediate")
+	db, err := openStore(t.TempDir(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestPauseAndLease(t *testing.T) {
 }
 func TestReadOnly(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "queue.db")
-	db, err := sql.Open("sqlite3", p)
+	db, err := sql.Open("sqlite", p)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -56,18 +56,22 @@ func initDB(db *sql.DB) error {
 	if _, err := db.Exec(schema); err != nil {
 		return err
 	}
-	if _, err := db.Exec("INSERT OR IGNORE INTO config VALUES('motor','codex'),('workers','3'),('review_notification_since',?)", unixNow()); err != nil {
+	if _, err := db.Exec("INSERT OR IGNORE INTO config VALUES('motor','codex'),('workers','8'),('review_notification_since',?)", unixNow()); err != nil {
 		return err
 	}
 	return initScheduler(db)
 }
 func openStore(root string, create bool) (*sql.DB, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
 	mode := "rw"
 	if create {
 		mode = "rwc"
 	}
-	u := url.URL{Scheme: "file", Path: filepath.Join(root, "engine.sqlite3"), RawQuery: "mode=" + mode + "&_busy_timeout=15000&_journal_mode=WAL&_txlock=immediate&_synchronous=FULL"}
-	db, err := sql.Open("sqlite3", u.String())
+	u := url.URL{Scheme: "file", Path: filepath.Join(root, "engine.sqlite3"), RawQuery: "mode=" + mode + "&_pragma=busy_timeout(15000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_txlock=immediate"}
+	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, err
 	}
@@ -152,6 +156,12 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 			id.App = obj(result["bot"]).str("app_id")
 		}
 	}
+	if id.App == "" && id.DM != "" {
+		// Some installations expose the app identity only on our own posts.
+		if recent, err := s.Call(ctx, "conversations.history", Event{"channel": id.DM, "limit": 15}); err == nil {
+			id.App = ownPostApp(recent, id.Bot, bot.str("bot_id"))
+		}
+	}
 	path := filepath.Join(root, "identity.json")
 	if data, err := os.ReadFile(path); err == nil {
 		var old identity
@@ -215,4 +225,21 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	}
 	fmt.Println("Perfil conectado. Personalize", filepath.Join(root, "PERSONA.md"))
 	return nil
+}
+
+func ownPostApp(recent Event, user, bot string) string {
+	if user == "" || bot == "" {
+		return ""
+	}
+	for _, m := range slackItems(recent["messages"]) {
+		if m.str("user") != user || m.str("bot_id") != bot {
+			continue
+		}
+		for _, app := range []string{m.str("app_id"), obj(m["bot_profile"]).str("app_id")} {
+			if strings.HasPrefix(app, "A") && slackID.MatchString(app) {
+				return app
+			}
+		}
+	}
+	return ""
 }

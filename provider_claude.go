@@ -86,13 +86,9 @@ func (s *providerStream) claude() error {
 		}
 		switch ev.str("type") {
 		case "control_request":
-			reply := Event{"subtype": "error", "request_id": ev["request_id"], "error": "Manual review required"}
-			if providerObject(ev["request"]).str("subtype") == "can_use_tool" {
-				reply["subtype"] = "success"
-				reply["response"] = Event{"behavior": "deny", "message": "Manual review required"}
+			if err := s.claudeApproval(ev); err != nil {
+				return err
 			}
-			_ = s.write(Event{"type": "control_response", "response": reply})
-			return providerFailure("approval_required")
 		case "system":
 			if ev.str("subtype") == "init" {
 				if s.request.Investigation {

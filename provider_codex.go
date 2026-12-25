@@ -6,6 +6,7 @@ import (
 )
 
 type codexTransport struct {
+	files map[string]any
 	*providerStream
 	id          int
 	pending     []Event
@@ -37,7 +38,7 @@ func (c *codexTransport) server(ev Event) (bool, error) {
 	if method == "item/commandExecution/requestApproval" || method == "item/fileChange/requestApproval" {
 		params := providerObject(ev["params"])
 		start := time.Now()
-		if !c.request.ReadOnly && params != nil && c.ctx.Err() == nil {
+		if !c.request.ReadOnly && !c.request.Investigation && params != nil && c.ctx.Err() == nil && c.matchesApproval(method, params) {
 			approved = safeProviderApproval(c.request.Approve, method, params) && c.ctx.Err() == nil
 		}
 		c.deadline = c.deadline.Add(time.Since(start))
@@ -117,6 +118,7 @@ func (c *codexTransport) start(text string) error {
 		return err
 	}
 	first := c.turn == ""
+	c.files = make(map[string]any)
 	c.turn = providerObject(result["turn"]).str("id")
 	if c.turn == "" {
 		return providerFailure("protocol")
@@ -189,6 +191,13 @@ func (c *codexTransport) finish() (bool, error) {
 }
 
 func (c *codexTransport) item(method string, raw Event) error {
+	if raw.str("type") == "fileChange" && raw.str("id") != "" && c.files != nil {
+		if method == "item/started" {
+			c.files[raw.str("id")] = raw["changes"]
+		} else {
+			delete(c.files, raw.str("id"))
+		}
+	}
 	if c.request.Investigation {
 		switch raw.str("type") {
 		case "userMessage", "agentMessage", "reasoning", "contextCompaction":
