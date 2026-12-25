@@ -67,6 +67,9 @@ func (r Runtime) intake() error {
 	}
 	defer f.Close()
 	return transaction(r.DB, func(tx *sql.Tx) error {
+		if err := refreshWork(tx); err != nil {
+			return err
+		}
 		if err := ingest(tx, f, time.Now()); err != nil {
 			return err
 		}

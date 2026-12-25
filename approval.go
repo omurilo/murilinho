@@ -267,8 +267,8 @@ func slackDecision(tx *sql.Tx, e Event, eventKey string) (string, error) {
 	if m == nil {
 		return "", nil
 	}
-	if !panelOwner(e) || e.str("channel") != botDM || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || eventKey == "" {
-		return "Autorização recusada. Use uma mensagem própria, nova, na DM do bot, sem anexos.", nil
+	if !panelOwner(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || eventKey == "" {
+		return "Autorização recusada. Use uma mensagem própria, nova, na DM do bot ou no canal de trabalho, sem anexos.", nil
 	}
 	id, x := strconv.ParseInt(m[2], 10, 64)
 	aid, y := strconv.ParseInt(m[3], 10, 64)
@@ -342,8 +342,14 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	}
 	now := panelNow()
 	key := fmt.Sprintf("approval:%d", aid)
-	msg := fmt.Sprintf("%s · Pedido #%d · Aprovação #%d\nConfira a ação no painel antes de decidir. Vale uma vez e expira em 15 minutos.\nNa DM, use autorizar #%d #%d ou negar #%d #%d.", label, jobID, aid, jobID, aid, jobID, aid)
-	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(Event{"channel": botDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID}), msg, now, now, "system:"+key) != nil || tx.Commit() != nil {
+	var rawOrigin string
+	if err = tx.QueryRow("SELECT event FROM jobs WHERE id=?", jobID).Scan(&rawOrigin); err != nil {
+		return false
+	}
+	origin := panelDecode(rawOrigin)
+	place, thread := approvalPlace(origin)
+	msg := approvalNotice(label, proposal, origin.str("text"), jobID, aid)
+	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID}), msg, now, now, "system:"+key) != nil || tx.Commit() != nil {
 		return false
 	}
 	defer func() {

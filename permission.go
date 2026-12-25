@@ -167,7 +167,7 @@ func shellCommands(s string) ([][]shellWord, bool) {
 				quote = 0
 				continue
 			}
-			if quote == '"' && strings.ContainsRune("$`\\!", c) {
+			if quote == '"' && (strings.ContainsRune("$`!", c) || c == '\\' && (i+1 == len(r) || strings.ContainsRune("\"\\\n", r[i+1]))) {
 				return nil, false
 			}
 			w.text += string(c)
@@ -226,17 +226,18 @@ func readOnlyShell(root, dir, raw string) bool {
 	for _, cmd := range cmds {
 		name := cmd[0].text
 		args := make([]string, 0, len(cmd))
-		glob := cmd[0].glob
+		if cmd[0].glob {
+			return false
+		}
 		for _, w := range cmd[1:] {
 			// Also inspect values attached to options, such as --file=path.
 			if secretPath.MatchString(w.text) || secretPath.MatchString(w.text[strings.LastIndexAny(w.text, "=:")+1:]) {
 				return false
 			}
-			glob = glob || w.glob
+			if w.glob && !safeGlob(dir, w.text) {
+				return false
+			}
 			args = append(args, w.text)
-		}
-		if glob && !panelIn(name, "ls", "stat", "du") {
-			return false
 		}
 		if name == "cd" {
 			if len(args) != 1 || strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[0], "~") && !strings.HasPrefix(args[0], "~/") {
@@ -246,9 +247,12 @@ func readOnlyShell(root, dir, raw string) bool {
 			continue
 		}
 		if self, err := os.Executable(); err == nil && name == self || name == "./murilinho" && !moved && filepath.Clean(dir) == filepath.Clean(root) {
-			if !panelIn(strings.Join(args, " "), "status", "audit", "version", "remoto status", "permissao status", "motor status") {
+			if !panelIn(strings.Join(args, " "), "status", "audit", "version", "remoto status", "permissao status", "motor status", "--help", "help", "remoto --help") {
 				return false
 			}
+			continue
+		}
+		if name == "./start.sh" && !moved && filepath.Clean(dir) == filepath.Clean(root) && strings.Join(args, " ") == "status" {
 			continue
 		}
 		if !readOnlyProgram(root, dir, name, args) {
@@ -258,6 +262,52 @@ func readOnlyShell(root, dir, raw string) bool {
 	return true
 }
 
+// safeGlob checks what the pattern matches now. A match on a credential asks.
+func safeGlob(dir, pattern string) bool {
+	if strings.HasPrefix(pattern, "-") {
+		return true
+	}
+	matches, err := filepath.Glob(resolve(dir, pattern))
+	if err != nil || len(matches) == 0 {
+		return false
+	}
+	for _, m := range matches {
+		if secretPath.MatchString(m) {
+			return false
+		}
+	}
+	return true
+}
+
+var sedPrint = regexp.MustCompile(`^[0-9]+(,([0-9]+|\$))?p(;[0-9]+(,([0-9]+|\$))?p)*$`)
+var codeOnly = regexp.MustCompile(`^--include=\*\.(go|py|sh|md|ts|tsx|js|jsx|tf|html|css|sql|rs|java|rb)$`)
+
+// searchTargets drops option values, which are not paths.
+func searchTargets(args []string) (out []string, pattern, known bool) {
+	known = true
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case panelIn(a, "-m", "-A", "-B", "-C", "-g", "-t", "-T", "-d"):
+			i++
+		case a == "-e":
+			pattern = true
+			i++
+		case strings.HasPrefix(a, "--regexp="):
+			pattern = true
+		case strings.HasPrefix(a, "--") && !strings.Contains(a, "="):
+			known = known && panelIn(a, "--recursive", "--files-with-matches", "--line-number", "--ignore-case", "--count", "--no-heading", "--hidden", "--color")
+		case strings.HasPrefix(a, "-"):
+			if strings.HasSuffix(a, "e") && !strings.HasPrefix(a, "--") {
+				pattern = true
+				i++
+			}
+		default:
+			out = append(out, a)
+		}
+	}
+	return
+}
 func anyPrefix(args []string, prefixes ...string) bool {
 	for _, a := range args {
 		for _, p := range prefixes {
@@ -299,6 +349,8 @@ func readOnlyProgram(root, dir, name string, args []string) bool {
 	switch name {
 	case "ls", "cat", "head", "tail", "wc", "nl", "pwd", "echo", "basename", "dirname", "realpath", "readlink", "which", "whoami", "id", "uname", "uptime", "cut", "tr", "comm", "diff", "cmp", "md5", "shasum", "stat", "file", "du", "df", "true", "false", "pgrep":
 		return !anyPrefix(args, "--output") && !(name == "file" && shortFlag(args, "C"))
+	case "sed":
+		return len(args) >= 2 && args[0] == "-n" && sedPrint.MatchString(args[1]) && len(positional(args[2:])) == len(args)-2
 	case "date":
 		return len(args) == 0 || len(args) == 1 && (strings.HasPrefix(args[0], "+") || args[0] == "-u")
 	case "ps":
@@ -322,9 +374,26 @@ func readOnlyProgram(root, dir, name string, args []string) bool {
 			return true
 		}
 		// A recursive search from the profile would reach its token files.
-		targets := pos
-		if !shortFlag(args, "e") && !anyPrefix(args, "--regexp") && len(targets) > 0 {
+		targets, hasPattern, known := searchTargets(args)
+		if !hasPattern && len(targets) > 0 {
 			targets = targets[1:]
+		}
+		if !known && holdsProfile(root, dir) {
+			return false
+		}
+		// File names alone, or source files alone, do not expose the tokens.
+		if name != "rg" && known {
+			onlyCode := false
+			for _, a := range args {
+				if strings.HasPrefix(a, "--include") {
+					if onlyCode = codeOnly.MatchString(a); !onlyCode {
+						break
+					}
+				}
+			}
+			if onlyCode || shortFlag(args, "l") {
+				return true
+			}
 		}
 		if len(targets) == 0 {
 			return !holdsProfile(root, dir)
@@ -483,6 +552,11 @@ func maskValue(key string, v any, limit int) (any, bool) {
 
 func touchesSecret(detail Event) bool {
 	in := providerObject(detail["input"])
+	for _, c := range slackItems(detail["changes"]) {
+		if secretPath.MatchString(c.str("path")) {
+			return true
+		}
+	}
 	for _, v := range []string{detail.str("command"), in.str("command")} {
 		if sensitiveCommand.MatchString(v) {
 			return true

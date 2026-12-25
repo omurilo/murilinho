@@ -109,12 +109,11 @@ func (w *slackWatcher) parents(ctx context.Context, ch string, deep bool) ([]Eve
 	}
 	return rows, nil
 }
-func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
-	parents, err := w.parents(ctx, botDM, deep)
+func (w *slackWatcher) replies(ctx context.Context, ch string, deep bool, since string, bt Event) error {
+	parents, err := w.parents(ctx, ch, deep)
 	if err != nil {
-		return watchTransient(err)
+		return err
 	}
-	bt := slackMap(w.state["bt"])
 	cutoff := float64(time.Now().Add(-48 * time.Hour).Unix())
 	for _, parent := range parents {
 		ts := parent.str("ts")
@@ -124,7 +123,7 @@ func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
 		}
 		last := bt.str(ts)
 		if last == "" {
-			last = w.baseline
+			last = since
 			if slackTime(ts) > slackTime(last) {
 				last = ts
 			}
@@ -132,7 +131,7 @@ func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
 		if latest <= slackTime(last) {
 			continue
 		}
-		msgs, err := w.messages(ctx, "bot_token", botDM, ts, last)
+		msgs, err := w.messages(ctx, "bot_token", ch, ts, last)
 		if err != nil {
 			if watchTransient(err) != nil {
 				return err
@@ -140,7 +139,7 @@ func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
 			continue
 		}
 		for _, m := range msgs {
-			if err = w.emit(watchEvent(m, botDM, ts, "request")); err != nil {
+			if err = w.emit(watchEvent(m, ch, ts, "request")); err != nil {
 				return err
 			}
 			bt[ts] = m.str("ts")
@@ -151,6 +150,13 @@ func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
 			delete(bt, ts)
 		}
 	}
+	return nil
+}
+func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
+	if err := watchTransient(w.replies(ctx, botDM, deep, w.baseline, slackMap(w.state["bt"]))); err != nil {
+		return err
+	}
+	cutoff := float64(time.Now().Add(-48 * time.Hour).Unix())
 	mt := slackMap(w.state["mt"])
 	var keys []string
 	for k, v := range mt {
@@ -337,6 +343,9 @@ func (w *slackWatcher) poll(ctx context.Context, cycle int) error {
 		return err
 	}
 	if err := w.direct(ctx, "token", selfDM, &w.selfLast); err != nil {
+		return err
+	}
+	if err := watchTransient(w.work(ctx, cycle%6 == 0)); err != nil {
 		return err
 	}
 	fast := !w.connected.Load()

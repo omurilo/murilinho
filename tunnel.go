@@ -54,7 +54,7 @@ func (g *remoteGate) monitorLogin(ctx context.Context) {
 }
 
 func tunnelRequest(e Event) (string, bool) {
-	if !slackOwnerRequest(e) || e.str("channel") != botDM || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+	if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
 		return "", false
 	}
 	key, m := matchCommand(strings.ToLower(strings.TrimSpace(e.str("text"))))

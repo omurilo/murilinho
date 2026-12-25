@@ -15,8 +15,11 @@ func approvalBlocks(text string, aid int64) []Event {
 		return Event{"type": "button", "action_id": "approval_" + action, "text": plain(label), "value": value, "style": style}
 	}
 	grant := button("grant", "Liberar uma vez", "primary")
-	grant["confirm"] = Event{"title": plain("Confirmar aprovação"), "text": plain("Conferiu no painel a ação #" + value + "? A permissão vale só para esta execução."), "confirm": plain("Liberar"), "deny": plain("Voltar")}
-	return []Event{{"type": "section", "text": plain(text)}, {"type": "actions", "block_id": "approval_" + value, "elements": []Event{grant, button("deny", "Bloquear", "danger")}}}
+	grant["confirm"] = Event{"title": plain("Confirmar aprovação"), "text": plain("Conferiu a ação #" + value + "? A permissão vale só para esta execução."), "confirm": plain("Liberar"), "deny": plain("Voltar")}
+	run := button("run", "Liberar o pedido todo", "")
+	delete(run, "style")
+	run["confirm"] = Event{"title": plain("Liberar o pedido todo"), "text": plain("As próximas ações deste pedido rodam sem perguntar até ele terminar, inclusive gravações. Ações que parecem acessar credenciais continuam perguntando."), "confirm": plain("Liberar tudo"), "deny": plain("Voltar")}
+	return []Event{{"type": "section", "text": plain(text)}, {"type": "actions", "block_id": "approval_" + value, "elements": []Event{grant, run, button("deny", "Bloquear", "danger")}}}
 }
 
 // Receives only interactive envelopes from the authenticated Socket Mode
@@ -28,7 +31,7 @@ func ownerButton(p Event) Event {
 	actions := slackItems(p["actions"])
 	if owner == "" || botDM == "" || botAppID == "" || slackTeam == "" || botUser == "" ||
 		p.str("type") != "block_actions" || p.str("api_app_id") != botAppID || team.str("id") != slackTeam || user.str("id") != owner ||
-		channel.str("id") != botDM || box.str("channel_id") != botDM || box.str("type") != "message" || ts == "" || msg.str("ts") != ts || msg.str("user") != botUser ||
+		!ownerHome(channel.str("id")) || box.str("channel_id") != channel.str("id") || box.str("type") != "message" || ts == "" || msg.str("ts") != ts || msg.str("user") != botUser ||
 		len(actions) != 1 || actions[0].str("type") != "button" {
 		return nil
 	}
@@ -45,7 +48,7 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 		return nil
 	}
 	ts := slackMap(p["container"]).str("message_ts")
-	action := map[string]string{"approval_grant": "grant", "approval_deny": "deny"}[a.str("action_id")]
+	action := map[string]string{"approval_grant": "grant", "approval_run": "grant", "approval_deny": "deny"}[a.str("action_id")]
 	v := a.str("value")
 	aid, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || aid <= 0 || strconv.FormatInt(aid, 10) != v || action == "" || a.str("block_id") != "approval_"+v {
@@ -63,13 +66,20 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
  ON n.event_key='notice:approval:'||a.id AND n.kind='system_notice' AND n.status='done'
  WHERE a.id=? AND a.scope=? AND a.status='pending' AND a.expires_at>?
  AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.approval_job')=a.job_id
- AND json_extract(n.event,'$.channel')=?`, aid, nativeScope, panelNow(), ts, botDM).Scan(&job, &run)
+ AND json_extract(n.event,'$.channel')=?`, aid, nativeScope, panelNow(), ts, slackMap(p["channel"]).str("id")).Scan(&job, &run)
 	if err != nil || !activeGrant(tx, job, run) {
 		return nil
 	}
-	if _, err = decideGrant(tx, job, aid, action, "slack", "button:"+v+":"+ts); err != nil || tx.Commit() != nil {
+	source := "slack"
+	if a.str("action_id") == "approval_run" {
+		source = runSource
+	}
+	if _, err = decideGrant(tx, job, aid, action, source, "button:"+v+":"+ts); err != nil || tx.Commit() != nil {
 		return nil
 	}
 	decision := map[string]string{"grant": "Permissão de uso único registrada", "deny": "Ação bloqueada"}[action]
-	return Event{"channel": botDM, "ts": ts, "text": fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", decision, job, aid), "blocks": []Event{}}
+	if source == runSource {
+		decision = "Pedido liberado até terminar"
+	}
+	return Event{"channel": slackMap(p["channel"]).str("id"), "ts": ts, "text": fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", decision, job, aid), "blocks": []Event{}}
 }
