@@ -1,0 +1,127 @@
+package main
+
+import (
+	"encoding/json"
+	"net/url"
+	"regexp"
+	"strings"
+)
+
+// Independent investigations use a separate, read-only provider session.
+var investigation = regexp.MustCompile(`^(?:em paralelo|em background|outra coisa|independente disso)[ ,:]+(?:investiga|pesquisa|analisa|busca|procura|consulta|confere|verifica|qual|quanto|quem|onde|como)\s+\S`)
+var depends = regexp.MustCompile(`\b(depois|quando|aguarda|terminar|isso|disso|desse|dessa|dele|dela|mesmo|mesma|acima|aprova|autoriza|envia|manda|faz|altera|aplica|deploy|merge|remove|apaga|cria|executa|publica|atualiza|corrige|resolve|edita|roda|revoga|nega)\b`)
+var independentRead = regexp.MustCompile(`^(?:em paralelo|em background|outra coisa|independente disso)[ ,:]+(?:consulta|verifica|confere) (?:a )?fila do murilinho[?.!]?$`)
+
+func (e Event) independent() bool {
+	if e.str("kind") != "request" || e.str("user") != owner || e.has("files") || e.has("attachments") || e.has("_review_resume") || e.has("_auto_resume_authorization_id") {
+		return false
+	}
+	text := strings.ToLower(strings.TrimSpace(mention.ReplaceAllString(e.str("text"), "")))
+	return e.str("channel") == botDM && (independentRead.MatchString(text) || (investigation.MatchString(text) && !depends.MatchString(strings.TrimPrefix(text, "independente disso"))))
+}
+
+var owner = "UOWNER"
+var botDM = "DBOTDM"
+var selfDM = "DSELF"
+
+var mention = regexp.MustCompile("<@UBOT([|][^>]+)?>")
+var prefix = regexp.MustCompile("^<@[^>]+> *")
+var motorCmd = regexp.MustCompile("^/?(motor|usar)[[:space:]]+(codex|claude|status)$")
+
+type Event map[string]any
+
+func (e Event) str(k string) string { v, _ := e[k].(string); return v }
+func (e Event) has(k string) bool {
+	switch v := e[k].(type) {
+	case nil:
+		return false
+	case string:
+		return v != ""
+	case bool:
+		return v
+	case []any:
+		return len(v) > 0
+	case map[string]any:
+		return len(v) > 0
+	case float64:
+		return v != 0
+	}
+	return true
+}
+func parseEvent(b []byte) (Event, bool) {
+	var e Event
+	if json.Unmarshal(b, &e) != nil || e.str("channel") == "" || e.str("ts") == "" {
+		return nil, false
+	}
+	switch e.str("kind") {
+	case "request", "bot_dm", "bot_mention", "mention", "incoming":
+		return e, true
+	}
+	return nil, false
+}
+func (e Event) key() string { return e.str("kind") + ":" + e.str("channel") + ":" + e.str("ts") }
+func (e Event) thread() string {
+	if t := e.str("thread_ts"); t != "" {
+		return t
+	}
+	if u, err := url.Parse(e.str("permalink")); err == nil {
+		if t := u.Query().Get("thread_ts"); t != "" {
+			return t
+		}
+	}
+	return e.str("ts")
+}
+func (e Event) conversation() string { return e.str("channel") + ":" + e.thread() }
+func (e Event) destination() (string, string) {
+	if e.str("kind") == "system_notice" || e.str("channel") == selfDM {
+		return botDM, ""
+	}
+	if e.str("kind") == "incoming" || e.str("kind") == "mention" {
+		return botDM, e.str("mirror_thread_ts")
+	}
+	return e.str("channel"), e.thread()
+}
+func (e Event) decision() (string, string) {
+	k, c, t := e.str("kind"), e.str("channel"), e.str("text")
+	if k == "request" && e.str("user") != owner {
+		return "ignore", "untrusted_request"
+	}
+	if k == "incoming" || k == "mention" {
+		return "ignore", "personal_event"
+	}
+	if e.has("bot_id") || e.has("bot") {
+		return "ignore", "automated_message"
+	}
+	if k != "bot_dm" && !(c == botDM && k == "request") && !(mention.MatchString(t) && (k == "request" || k == "bot_mention")) {
+		return "ignore", "not_addressed_to_bot"
+	}
+	if k == "bot_mention" && (strings.HasPrefix(c, "D") || e.has("_personal_dm")) {
+		return "ignore", "personal_dm_without_owner_request"
+	}
+	if e.has("files") || e.has("attachments") {
+		return "ai", "attachment_request"
+	}
+	clean := strings.TrimSpace(strings.TrimRight(strings.ToLower(strings.TrimSpace(mention.ReplaceAllString(t, ""))), "!.,…"))
+	switch clean {
+	case "obrigado", "obrigada", "valeu", "vlw", "thanks", "👍", "🙏":
+		return "ignore", "acknowledgement"
+	case "oi", "olá", "ola", "opa", "bom dia", "boa tarde", "boa noite":
+		return "local", "greeting"
+	case "":
+		if mention.MatchString(t) {
+			return "local", "mention_only"
+		}
+		return "ignore", "empty"
+	}
+	return "ai", "addressed_request"
+}
+func (e Event) motorChoice() string {
+	if a, _ := e.decision(); a == "ignore" || e.str("kind") != "request" {
+		return ""
+	}
+	m := motorCmd.FindStringSubmatch(strings.TrimSpace(prefix.ReplaceAllString(strings.ToLower(strings.TrimSpace(e.str("text"))), "")))
+	if m != nil {
+		return m[2]
+	}
+	return ""
+}

@@ -1,0 +1,367 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Never advance a watermark past an unread page, even when a response is newest-first.
+func (w *slackWatcher) pages(ctx context.Context, identity, method, key string, p Event, limit int) ([]Event, error) {
+	var rows []Event
+	for i := 0; i < limit; i++ {
+		r, err := w.api(ctx, identity, method, p)
+		if err != nil {
+			return nil, err
+		}
+		page := slackItems(r[key])
+		rows = append(rows, page...)
+		next := slackNext(r)
+		if next == "" {
+			if !r.has("has_more") || key != "messages" {
+				return rows, nil
+			}
+			if len(page) == 0 {
+				break
+			}
+			slackSort(page)
+			if method == "conversations.replies" {
+				latest := page[len(page)-1].str("ts")
+				if slackTime(latest) <= slackTime(p["oldest"]) {
+					break
+				}
+				p["oldest"] = latest
+			} else {
+				earliest := page[0].str("ts")
+				if p.has("latest") && slackTime(earliest) >= slackTime(p["latest"]) {
+					break
+				}
+				p["latest"] = earliest
+			}
+			delete(p, "cursor")
+			continue
+		}
+		if next == p.str("cursor") {
+			break
+		}
+		p["cursor"] = next
+	}
+	return nil, &slackProblem{Code: "incomplete_history"}
+}
+func (w *slackWatcher) messages(ctx context.Context, identity, ch, thread, since string) ([]Event, error) {
+	p := Event{"channel": ch, "oldest": since, "inclusive": false, "limit": 100}
+	method := "conversations.history"
+	if thread != "" {
+		p["ts"] = thread
+		method = "conversations.replies"
+	}
+	rows, err := w.pages(ctx, identity, method, "messages", p, 80)
+	if err != nil {
+		return nil, err
+	}
+	slackSort(rows)
+	return slices.DeleteFunc(rows, func(m Event) bool { return m.str("ts") == thread || slackTime(m["ts"]) <= slackTime(since) }), nil
+}
+func watchTransient(err error) error {
+	var problem *slackProblem
+	if errors.As(err, &problem) && problem.Delay > 0 {
+		return err
+	}
+	return nil
+}
+func (w *slackWatcher) direct(ctx context.Context, identity, ch string, last *string) error {
+	if ch == "" {
+		return nil
+	}
+	rows, err := w.messages(ctx, identity, ch, "", *last)
+	if err != nil {
+		return watchTransient(err)
+	}
+	for _, m := range rows {
+		if err = w.emit(watchEvent(m, ch, "", "request")); err != nil {
+			return err
+		}
+		*last = m.str("ts")
+	}
+	return nil
+}
+func (w *slackWatcher) parents(ctx context.Context, ch string, deep bool) ([]Event, error) {
+	p := Event{"channel": ch, "limit": 100}
+	var rows []Event
+	cutoff := float64(time.Now().Add(-48 * time.Hour).Unix())
+	for page := 0; page < 10; page++ {
+		r, err := w.api(ctx, "bot_token", "conversations.history", p)
+		if err != nil {
+			return nil, err
+		}
+		msgs := slackItems(r["messages"])
+		rows = append(rows, msgs...)
+		next := slackNext(r)
+		if !deep || len(msgs) == 0 || next == "" || next == p.str("cursor") || slackTime(msgs[len(msgs)-1]["ts"]) < cutoff {
+			break
+		}
+		p["cursor"] = next
+	}
+	return rows, nil
+}
+func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
+	parents, err := w.parents(ctx, botDM, deep)
+	if err != nil {
+		return watchTransient(err)
+	}
+	bt := slackMap(w.state["bt"])
+	cutoff := float64(time.Now().Add(-48 * time.Hour).Unix())
+	for _, parent := range parents {
+		ts := parent.str("ts")
+		latest := slackTime(parent["latest_reply"])
+		if latest < cutoff {
+			continue
+		}
+		last := bt.str(ts)
+		if last == "" {
+			last = w.baseline
+			if slackTime(ts) > slackTime(last) {
+				last = ts
+			}
+		}
+		if latest <= slackTime(last) {
+			continue
+		}
+		msgs, err := w.messages(ctx, "bot_token", botDM, ts, last)
+		if err != nil {
+			if watchTransient(err) != nil {
+				return err
+			}
+			continue
+		}
+		for _, m := range msgs {
+			if err = w.emit(watchEvent(m, botDM, ts, "request")); err != nil {
+				return err
+			}
+			bt[ts] = m.str("ts")
+		}
+	}
+	for ts, last := range bt {
+		if slackTime(ts) < cutoff && slackTime(last) < cutoff {
+			delete(bt, ts)
+		}
+	}
+	mt := slackMap(w.state["mt"])
+	var keys []string
+	for k, v := range mt {
+		if slackTime(slackMap(v)["act"]) < cutoff {
+			delete(mt, k)
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		return slackTime(slackMap(mt[keys[i]])["act"]) > slackTime(slackMap(mt[keys[j]])["act"])
+	})
+	for _, key := range keys[:min(len(keys), 6)] {
+		ch, ts, ok := strings.Cut(key, ":")
+		if !ok {
+			continue
+		}
+		item := slackMap(mt[key])
+		msgs, err := w.messages(ctx, "token", ch, ts, item.str("last"))
+		if err != nil {
+			if watchTransient(err) != nil {
+				return err
+			}
+			continue
+		}
+		for _, m := range msgs {
+			e := watchEvent(m, ch, ts, "request")
+			if e != nil && !mention.MatchString(m.str("text")) {
+				e["via"] = "bot_thread"
+				if err = w.emit(e); err != nil {
+					return err
+				}
+			}
+			item["last"] = m.str("ts")
+			item["act"] = slackTime(m["ts"])
+		}
+	}
+	return nil
+}
+func (w *slackWatcher) search(ctx context.Context, target string) error {
+	var seen []string
+	switch data := w.state["mseen"].(type) {
+	case []string:
+		seen = data
+	case []any:
+		for _, x := range data {
+			if v, ok := x.(string); ok {
+				seen = append(seen, v)
+			}
+		}
+	}
+	mt := slackMap(w.state["mt"])
+	var matches []Event
+	for page := 1; page <= 20; page++ {
+		r, err := w.api(ctx, "token", "search.messages", Event{"query": "<@" + target + ">", "sort": "timestamp", "sort_dir": "desc", "count": 50, "page": page})
+		if err != nil {
+			return watchTransient(err)
+		}
+		result := slackMap(r["messages"])
+		items := slackItems(result["matches"])
+		reached := false
+		for _, m := range items {
+			ch := slackMap(m["channel"]).str("id")
+			key := ch + ":" + m.str("ts")
+			if target == botUser {
+				key = "bot:" + key
+			}
+			if slices.Contains(seen, key) || slackTime(m["ts"]) <= slackTime(w.state["start"]) {
+				reached = true
+				continue
+			}
+			matches = append(matches, m)
+		}
+		if reached || len(items) < 50 || slackTime(slackMap(result["paging"])["pages"]) <= float64(page) {
+			break
+		}
+	}
+	slackSort(matches)
+	for _, m := range matches {
+		c := slackMap(m["channel"])
+		ch := c.str("id")
+		personal := c.has("is_im") || c.has("is_mpim")
+		key := ch + ":" + m.str("ts")
+		var e Event
+		if target == botUser {
+			key = "bot:" + key
+			if m.str("user") == owner || slackTime(m["ts"]) > slackTime(w.state["bm_since"]) {
+				e = watchMention(m, ch, personal)
+			}
+			if e != nil && e.str("kind") == "request" && mt[e.conversation()] == nil {
+				mt[e.conversation()] = Event{"last": m.str("ts"), "act": slackTime(m["ts"])}
+			}
+		} else if !personal && m.str("user") != owner {
+			e = watchEvent(m, ch, "", "mention")
+		}
+		if e != nil {
+			e["channel_name"] = c.str("name")
+			if err := w.emit(e); err != nil {
+				return err
+			}
+		}
+		seen = append(seen, key)
+	}
+	w.state["mseen"] = seen[max(0, len(seen)-300):]
+	return nil
+}
+func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
+	if refresh || len(w.ids) == 0 {
+		list, err := w.pages(ctx, "token", "conversations.list", "channels", Event{"types": "im,mpim", "limit": 200, "exclude_archived": true}, 20)
+		if err != nil && watchTransient(err) != nil {
+			return err
+		}
+		if err == nil && len(list) > 0 {
+			var ids []string
+			for _, c := range list {
+				if !c.has("is_user_deleted") && c.str("id") != "" {
+					ids = append(ids, c.str("id"))
+				}
+			}
+			if err = watchSave(filepath.Join(w.root, "dm_ids.txt"), strings.Join(ids, " ")); err != nil {
+				return err
+			}
+			w.ids = ids
+		}
+	}
+	ch := slackMap(w.state["ch"])
+	var hot, cold []string
+	cutoff := float64(time.Now().Add(-72 * time.Hour).Unix())
+	for _, cid := range w.ids {
+		if cid == botDM || cid == selfDM {
+			continue
+		}
+		if slackTime(slackMap(ch[cid])["act"]) > cutoff {
+			hot = append(hot, cid)
+		} else {
+			cold = append(cold, cid)
+		}
+	}
+	sort.Slice(hot, func(i, j int) bool {
+		return slackTime(slackMap(ch[hot[i]])["act"]) > slackTime(slackMap(ch[hot[j]])["act"])
+	})
+	if len(hot) > 12 {
+		cold = append(cold, hot[12:]...)
+		hot = hot[:12]
+	}
+	if len(cold) > 0 {
+		start := int(slackTime(w.state["rr"])) % len(cold)
+		for i := 0; i < min(len(cold), 8); i++ {
+			hot = append(hot, cold[(start+i)%len(cold)])
+		}
+		w.state["rr"] = (start + 8) % len(cold)
+	}
+	for _, cid := range hot {
+		item := slackMap(ch[cid])
+		if item == nil {
+			item = Event{"last": w.state["start"], "act": 0}
+			ch[cid] = item
+		}
+		msgs, err := w.messages(ctx, "token", cid, "", item.str("last"))
+		if err != nil {
+			if watchTransient(err) != nil {
+				return err
+			}
+			continue
+		}
+		for _, m := range msgs {
+			var e Event
+			if m.str("user") == owner {
+				e = watchMention(m, cid, true)
+			} else {
+				e = watchEvent(m, cid, "", "incoming")
+			}
+			if err = w.emit(e); err != nil {
+				return err
+			}
+			item["last"] = m.str("ts")
+			item["act"] = slackTime(m["ts"])
+		}
+	}
+	return nil
+}
+func (w *slackWatcher) poll(ctx context.Context, cycle int) error {
+	if err := w.direct(ctx, "bot_token", botDM, &w.botLast); err != nil {
+		return err
+	}
+	if err := w.direct(ctx, "token", selfDM, &w.selfLast); err != nil {
+		return err
+	}
+	fast := !w.connected.Load()
+	if !fast || cycle%2 == 0 {
+		if err := w.threads(ctx, cycle%6 == 0); err != nil {
+			return err
+		}
+		for _, id := range []string{botUser, owner} {
+			if err := w.search(ctx, id); err != nil {
+				return err
+			}
+		}
+	}
+	if !fast || cycle%3 == 0 {
+		if err := w.mirrors(ctx, cycle); err != nil {
+			return err
+		}
+	}
+	if cycle%6 == 0 {
+		if err := w.otherDM(ctx, cycle%60 == 0); err != nil {
+			return err
+		}
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("watcher: %w", ctx.Err())
+	}
+	return nil
+}

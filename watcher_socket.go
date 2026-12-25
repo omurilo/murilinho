@@ -1,0 +1,76 @@
+package main
+
+import (
+	"context"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+func (w *slackWatcher) sockets(ctx context.Context, failures chan<- error) {
+	if slackTeam == "" || botAppID == "" {
+		return
+	}
+	started := time.Now().Add(-30 * time.Second)
+	floor := max(slackTime(w.baseline), float64(started.Unix()))
+	for ctx.Err() == nil {
+		r, err := w.api(ctx, "app_token", "apps.connections.open", nil)
+		if err == nil {
+			u, err := url.Parse(r.str("url"))
+			if err == nil && u.Scheme == "wss" && u.User == nil && (strings.HasSuffix(u.Hostname(), ".slack.com") || strings.HasSuffix(u.Hostname(), ".slack-msgs.com")) {
+				ws, resp, err := websocket.DefaultDialer.DialContext(ctx, u.String(), nil)
+				if resp != nil && resp.Body != nil {
+					resp.Body.Close()
+				}
+				if err == nil {
+					w.connected.Store(true)
+					err = w.socketLoop(ctx, ws, floor)
+					w.connected.Store(false)
+					if err != nil {
+						failures <- err
+						return
+					}
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Minute):
+		}
+	}
+}
+func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor float64) error {
+	defer ws.Close()
+	stop := context.AfterFunc(ctx, func() { _ = ws.Close() })
+	defer stop()
+	ws.SetReadLimit(16 << 20)
+	reset := func() { _ = ws.SetReadDeadline(time.Now().Add(100 * time.Second)) }
+	ping := ws.PingHandler()
+	ws.SetPingHandler(func(data string) error { reset(); return ping(data) })
+	for ctx.Err() == nil {
+		reset()
+		var envelope Event
+		if err := ws.ReadJSON(&envelope); err != nil || envelope.str("type") == "disconnect" {
+			return nil
+		}
+		if envelope.str("envelope_id") == "" {
+			continue
+		}
+		if envelope.str("type") == "events_api" {
+			e := watchSocketEvent(slackMap(envelope["payload"]))
+			if e != nil && slackTime(e["ts"]) >= floor {
+				if err := w.emit(e); err != nil {
+					return err
+				}
+			}
+		}
+		_ = ws.SetWriteDeadline(time.Now().Add(2500 * time.Millisecond))
+		if err := ws.WriteJSON(Event{"envelope_id": envelope.str("envelope_id")}); err != nil {
+			return nil
+		}
+	}
+	return nil
+}

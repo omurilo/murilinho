@@ -1,0 +1,25 @@
+#!/bin/bash
+# Check the index, including previously tracked files. Never print a finding.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+export PATH="$PWD/.git/bin:$PATH"
+command -v gitleaks >/dev/null || { echo "Instale Gitleaks conforme RELEASE.md."; exit 1; }
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+git ls-files --stage -z > "$tmp/index"
+while IFS= read -r -d '' entry; do
+  path="${entry#*$'\t'}"
+  case "${entry%% *}" in 100644|100755) ;; *) echo "Link ou submódulo bloqueado."; exit 1 ;; esac
+  case "$path" in
+    .github/workflows/release.yml|.githooks/pre-commit|.gitignore|LICENSE|NOTICE|README.md|RELEASE.md|SLACK.md|PERSONA.example.md|slack-manifest.yaml|Instalar.command|package.sh|check-release.sh|schema.sql|go.mod|go.sum|monitor.html) ;;
+    *) [[ "$path" =~ ^[a-z][a-z0-9_]*\.go$ && "$path" != migration_test.go ]] || { echo "Arquivo fora da lista permitida no índice."; exit 1; } ;;
+  esac
+done < "$tmp/index"
+mkdir "$tmp/source"
+git checkout-index --all --prefix="$tmp/source/"
+if grep -rEq '(/[U]sers/[^/]+/|[[:alnum:]._%+-]+@[[:alnum:]-]+(\.[[:alnum:]-]+)*\.[[:alpha:]]{2,}|(^|[^A-Z0-9])[UD][0-9][A-Z0-9]{9,11}([^A-Z0-9]|$))' "$tmp/source"; then
+  echo "Possível identificação pessoal. Revise os arquivos preparados."
+  exit 1
+fi
+gitleaks dir --redact --no-banner --max-decode-depth 2 "$tmp/source"
+echo "Índice verificado."

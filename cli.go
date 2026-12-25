@@ -1,0 +1,286 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"golang.org/x/term"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const usage = `Murilinho · assistente pessoal no Slack
+
+Execute na pasta privada do seu perfil.
+  setup                  conectar Slack e criar PERSONA.md
+  start | serve          iniciar em segundo plano ou neste terminal
+  status | audit         fila e consistência do histórico
+  report | live          gerar STATUS.md ou acompanhar no terminal
+  monitor                endereço do painel
+  motor codex|claude     motor dos próximos pedidos
+  parallel 1..8          limite de tarefas
+  quota | economy        cotas e uso
+  remoto status|start|stop|access
+  drain | stop           finalizar trabalhos antes de encerrar ou interromper
+  supervise              verificar o serviço e reiniciar se necessário`
+
+func collectCredentials(root string) error {
+	for _, item := range []struct{ name, label string }{{"bot_token", "Token do bot"}, {"token", "Token de usuário"}, {"app_token", "Token do app para Socket Mode (Enter para só polling)"}} {
+		path := filepath.Join(root, item.name)
+		if _, err := os.Lstat(path); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
+			if item.name == "app_token" {
+				continue
+			}
+			return errors.New("execute setup em um terminal privado")
+		}
+		fmt.Fprint(os.Stderr, item.label, " > ")
+		b, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			return errors.New("leitura interrompida")
+		}
+		if len(b) == 0 {
+			if item.name == "app_token" {
+				continue
+			}
+			return errors.New("credencial ausente")
+		}
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			clear(b)
+			return err
+		}
+		_, err = f.Write(b)
+		clear(b)
+		closeErr := f.Close()
+		if err != nil {
+			return err
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
+}
+func exists(path string) bool { _, err := os.Stat(path); return err == nil }
+func startDaemon(root string) error {
+	if _, err := livePID(root); err == nil {
+		if remoteEnabled(root) {
+			if _, err := remoteRPC(root, Event{"action": "status"}); err != nil {
+				return remoteCommand(context.Background(), root, "start")
+			}
+		}
+		return nil
+	}
+	var fs syscall.Statfs_t
+	if err := syscall.Statfs(root, &fs); err != nil {
+		return err
+	}
+	if uint64(fs.Bavail)*uint64(fs.Bsize) < 256<<20 {
+		return errors.New("espaço insuficiente para iniciar")
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	log, err := os.OpenFile(filepath.Join(root, "go-engine.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	cmd := exec.Command(bin, "serve")
+	cmd.Dir = root
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Stdout = log
+	cmd.Stderr = log
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	for i := 0; i < 300; i++ {
+		select {
+		case <-done:
+			return errors.New("falha ao iniciar, confira go-engine.log")
+		case <-time.After(100 * time.Millisecond):
+			if pid, err := livePID(root); err == nil && pid == cmd.Process.Pid {
+				if _, err = remoteRPC(root, Event{"action": "status"}); err != nil && remoteEnabled(root) {
+					if err = remoteCommand(context.Background(), root, "start"); err != nil {
+						fmt.Fprintln(os.Stderr, "Painel remoto indisponível")
+					}
+				}
+				fmt.Println("Controlador Go iniciado")
+				return nil
+			}
+		}
+	}
+	return errors.New("inicialização ainda não confirmada, confira status")
+}
+func cli(args []string) error {
+	syscall.Umask(0077)
+	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
+		fmt.Println(usage)
+		return nil
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	action := args[0]
+	arg := "status"
+	if len(args) > 1 {
+		arg = args[1]
+	}
+	path := filepath.Join(root, "engine.sqlite3")
+	switch action {
+	case "adopt":
+		return enrollLegacy(ctx, root, args[1:])
+	case "live", "acompanhar", "report", "relatorio":
+		return operatorReport(ctx, root, action == "live" || action == "acompanhar")
+	case "setup":
+		if exists("go.mod") || exists("AGENTS.md") || (exists("engine.sqlite3") && !exists("identity.json")) {
+			return errors.New("use uma pasta de perfil privada, separada do código e do banco legado")
+		}
+		if exists("engine.enabled") || exists("engine.pid") {
+			return errors.New("perfil legado exige migração auditada")
+		}
+		lock, err := acquireConsumer(root)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+		if err = collectCredentials(root); err != nil {
+			return err
+		}
+		return setup(ctx, root)
+	case "status", "audit":
+		if action == "status" {
+			if _, err = livePID(root); err == nil {
+				fmt.Println("Controlador Go ativo")
+			} else {
+				fmt.Println("Controlador Go inativo")
+			}
+		}
+		return inspect(action, path)
+	case "remoto", "remote":
+		if err = loadIdentity(root); err != nil {
+			return err
+		}
+		if localized := map[string]string{"ligar": "start", "desligar": "stop", "acesso": "access", "senha": "access", "parar": "stop"}[arg]; localized != "" {
+			arg = localized
+		}
+		return remoteCommand(ctx, root, arg)
+	case "start", "supervise":
+		if err = loadIdentity(root); err != nil {
+			return err
+		}
+		if action == "supervise" && exists("supervision.disabled") {
+			return nil
+		}
+		if action == "start" && exists("supervision.disabled") {
+			if err = os.Remove("supervision.disabled"); err != nil {
+				return err
+			}
+		}
+		if err = startDaemon(root); err != nil {
+			return err
+		}
+		if action == "supervise" {
+			return operatorReport(ctx, root, false)
+		}
+		return nil
+	case "stop", "drain":
+		pid, err := livePID(root)
+		if err != nil {
+			return err
+		}
+		if err = os.WriteFile("supervision.disabled", nil, 0600); err != nil {
+			return err
+		}
+		sig := syscall.SIGUSR1
+		if action == "stop" {
+			sig = syscall.SIGTERM
+		}
+		if err = syscall.Kill(pid, sig); err != nil {
+			return err
+		}
+		if action == "stop" && exists("remote.enabled") {
+			return remoteCommand(ctx, root, "stop-keep")
+		}
+		return nil
+	}
+	if err = loadIdentity(root); err != nil {
+		return err
+	}
+	db, err := openStore(root, false)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	s := Slack{Root: root}
+	switch action {
+	case "serve":
+		if exists("engine.enabled") && !exists("go.enabled") {
+			return errors.New("troca do consumidor ainda não ativada")
+		}
+		if err = validateIdentity(ctx, root, db); err != nil {
+			return err
+		}
+		r := Runtime{Root: root, DB: db, History: s.History, Execute: runProvider, Reset: codexReset}
+		return r.serve(ctx, true)
+	case "dm-context":
+		return dmContext(ctx, db, s, args[1:])
+	case "monitor":
+		var port int
+		if err = db.QueryRow("SELECT coalesce((SELECT value FROM config WHERE key='monitor_port'),8765)").Scan(&port); err == nil {
+			fmt.Printf("http://127.0.0.1:%d\n", port)
+		}
+		return err
+	case "motor", "quota", "economy", "parallel", "steering":
+		return transaction(db, func(tx *sql.Tx) error {
+			if action == "motor" {
+				if arg != "status" {
+					if arg != "codex" && arg != "claude" {
+						return errors.New("motor inválido")
+					}
+					if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES('motor',?)", arg); err != nil {
+						return err
+					}
+				}
+				fmt.Println("Motor ativo:", getConf(tx, "motor", "codex"))
+				return nil
+			}
+			if action == "parallel" {
+				v, err := strconv.Atoi(arg)
+				if err != nil || v < 1 || v > 8 {
+					return errors.New("use 1 a 8 workers")
+				}
+			}
+			text := map[string]string{"quota": "cota status", "economy": "economia status", "parallel": "paralelo " + arg, "steering": "steering " + arg}[action]
+			reply, err := command(tx, 0, Event{"kind": "request", "user": owner, "channel": botDM, "text": strings.TrimSpace(text)})
+			if err != nil {
+				return err
+			}
+			if reply == "" {
+				return errors.New("comando inválido")
+			}
+			fmt.Println(reply)
+			return nil
+		})
+	}
+	return errors.New(usage)
+}

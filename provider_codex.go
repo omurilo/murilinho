@@ -1,0 +1,360 @@
+package main
+
+import (
+	"strings"
+	"time"
+)
+
+type codexTransport struct {
+	*providerStream
+	id          int
+	pending     []Event
+	turn, model string
+	explicit    bool
+	nextModels  []Event
+	base        map[string]int
+}
+
+func safeProviderApproval(fn func(string, Event) bool, method string, p Event) (ok bool) {
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	return fn != nil && fn(method, p)
+}
+
+// An approval is bound to the single outstanding server request. No session
+// grant, sandbox change or implicit approval is sent on an unsupported call.
+func (c *codexTransport) server(ev Event) (bool, error) {
+	id, present := ev["id"]
+	method := ev.str("method")
+	if !present || method == "" {
+		return false, nil
+	}
+	reply := Event{"id": id}
+	approved := false
+	if method == "item/commandExecution/requestApproval" || method == "item/fileChange/requestApproval" {
+		params := providerObject(ev["params"])
+		start := time.Now()
+		if !c.request.ReadOnly && params != nil && c.ctx.Err() == nil {
+			approved = safeProviderApproval(c.request.Approve, method, params) && c.ctx.Err() == nil
+		}
+		c.deadline = c.deadline.Add(time.Since(start))
+		decision := "decline"
+		if approved {
+			decision = "accept"
+		}
+		reply["result"] = Event{"decision": decision}
+	} else {
+		reply["error"] = Event{"code": -32601, "message": "Manual review required"}
+	}
+	if err := c.write(reply); err != nil {
+		return true, err
+	}
+	if approved {
+		return true, nil
+	}
+	if err := c.observe(Event{"type": "permission.error", "message": "Aprovação humana necessária."}); err != nil {
+		return true, err
+	}
+	return true, providerFailure("approval_required")
+}
+
+func (c *codexTransport) rpc(method string, params Event) (Event, error) {
+	c.id++
+	if err := c.write(Event{"id": c.id, "method": method, "params": params}); err != nil {
+		return nil, err
+	}
+	until := time.Now().Add(time.Minute)
+	for time.Now().Before(until) {
+		ev, err := c.read()
+		if err != nil {
+			return nil, err
+		}
+		if ev == nil {
+			continue
+		}
+		before := time.Now()
+		handled, err := c.server(ev)
+		if err != nil {
+			return nil, err
+		}
+		if handled {
+			until = until.Add(time.Since(before))
+			continue
+		}
+		if providerNumber(ev["id"]) == c.id {
+			if ev["error"] != nil {
+				if method == "turn/steer" {
+					v := providerJSON(ev["error"])
+					for _, marker := range []string{"no active turn", "active turn id", "expectedturnid", "turn mismatch"} {
+						if strings.Contains(v, marker) {
+							return nil, providerFailure("rejected")
+						}
+					}
+				}
+				return nil, c.fail(ev["error"], method)
+			}
+			result := providerObject(ev["result"])
+			if result == nil {
+				return nil, providerFailure("protocol")
+			}
+			return result, nil
+		}
+		if len(c.pending) >= 4096 {
+			return nil, providerFailure("transport_error")
+		}
+		c.pending = append(c.pending, ev)
+	}
+	return nil, providerFailure("transport_error")
+}
+
+func codexInput(text string) []Event { return []Event{{"type": "text", "text": text}} }
+func (c *codexTransport) start(text string) error {
+	result, err := c.rpc("turn/start", Event{"threadId": c.session, "input": codexInput(text), "model": c.model, "effort": "medium"})
+	if err != nil {
+		return err
+	}
+	first := c.turn == ""
+	c.turn = providerObject(result["turn"]).str("id")
+	if c.turn == "" {
+		return providerFailure("protocol")
+	}
+	c.answer = ""
+	c.explicit = false
+	if err = c.observe(Event{"type": "murilinho.model", "model": c.model}); err != nil {
+		return err
+	}
+	if first {
+		return c.observe(Event{"type": "murilinho.turn", "active": true})
+	}
+	return nil
+}
+
+func (c *codexTransport) steer(ctrl Event) error {
+	id, model := ctrl.str("id"), ctrl.str("model")
+	if c.tracked[id] != "" {
+		return nil
+	}
+	if err := c.mark(id, "sent"); err != nil {
+		return err
+	}
+	if model != "" && model == c.model && len(c.nextModels) == 0 {
+		if err := c.mark(id, "accepted"); err != nil {
+			return err
+		}
+		return c.mark(id, "answered")
+	}
+	text := ctrl.str("text")
+	if model != "" {
+		text = "O usuário pediu troca de modelo. Aguarde as ferramentas atuais sem interrompê-las. Não inicie novas ações. Registre o checkpoint factual e encerre este turno.\n" + text
+	}
+	_, err := c.rpc("turn/steer", Event{"threadId": c.session, "expectedTurnId": c.turn, "input": codexInput(text), "clientUserMessageId": id})
+	if err != nil {
+		if e, ok := err.(*ProviderError); ok && e.Reason == "rejected" {
+			return c.mark(id, "rejected")
+		}
+		return err
+	}
+	if err = c.mark(id, "accepted"); err != nil {
+		return err
+	}
+	if model != "" {
+		c.nextModels = append(c.nextModels, ctrl)
+	}
+	return nil
+}
+
+func (c *codexTransport) finish() (bool, error) {
+	next := map[string]bool{}
+	var additions []string
+	for _, ctrl := range c.nextModels {
+		next[ctrl.str("id")] = true
+		c.model = ctrl.str("model")
+		additions = append(additions, ctrl.str("text"))
+	}
+	for id, status := range c.tracked {
+		if status == "accepted" && !next[id] {
+			if err := c.mark(id, "answered"); err != nil {
+				return false, err
+			}
+		}
+	}
+	if len(c.nextModels) == 0 {
+		return true, nil
+	}
+	c.nextModels = nil
+	return false, c.start("Continue o pedido original a partir do checkpoint anterior. Preserve as etapas concluídas e não repita ações. Instruções adicionais do usuário:\n" + strings.Join(additions, "\n"))
+}
+
+func (c *codexTransport) item(method string, raw Event) error {
+	if c.request.Investigation {
+		switch raw.str("type") {
+		case "userMessage", "agentMessage", "reasoning", "contextCompaction":
+		default:
+			return providerFailure("isolation_unconfirmed")
+		}
+	}
+	typ := map[string]string{"agentMessage": "agent_message", "commandExecution": "command_execution", "mcpToolCall": "mcp_tool_call", "fileChange": "file_change", "webSearch": "web_search"}[raw.str("type")]
+	if typ == "" {
+		return nil
+	}
+	item := Event{"type": typ}
+	for _, k := range []string{"id", "status", "text", "phase", "command", "cwd", "changes", "server", "tool", "arguments", "result", "error", "query", "action", "aggregatedOutput", "exitCode", "durationMs"} {
+		if val, ok := raw[k]; ok {
+			key := map[string]string{"aggregatedOutput": "aggregated_output", "exitCode": "exit_code", "durationMs": "duration_ms"}[k]
+			if key == "" {
+				key = k
+			}
+			item[key] = val
+		}
+	}
+	if item.str("status") == "declined" {
+		item["status"] = "failed"
+	}
+	if err := c.observe(Event{"type": strings.Replace(method, "/", ".", 1), "item": item}); err != nil {
+		return err
+	}
+	if method == "item/completed" {
+		if typ == "mcp_tool_call" && providerComputerDenied([]any{item["error"], item["result"]}) {
+			return providerFailure("computer_use")
+		}
+		if typ == "agent_message" {
+			phase := item.str("phase")
+			if phase == "final_answer" {
+				c.answer = item.str("text")
+				c.explicit = true
+			} else if !c.explicit && phase != "commentary" {
+				c.answer = item.str("text")
+			}
+		}
+	}
+	return nil
+}
+
+func (s *providerStream) codex() error {
+	c := codexTransport{providerStream: s, model: s.request.Model}
+	if c.model == "" {
+		c.model = "gpt-6.2-sol"
+	}
+	initParams := Event{"clientInfo": Event{"name": "murilinho", "version": "1.0"}}
+	if s.request.Investigation {
+		initParams["capabilities"] = Event{"experimentalApi": true, "requestAttestation": false}
+	}
+	if _, err := c.rpc("initialize", initParams); err != nil {
+		return err
+	}
+	if err := c.write(Event{"method": "initialized"}); err != nil {
+		return err
+	}
+	params := Event{"cwd": s.request.Root, "approvalPolicy": "on-request", "approvalsReviewer": "auto_review", "sandbox": "workspace-write"}
+	if s.request.ReadOnly {
+		params["sandbox"] = "read-only"
+		params["approvalPolicy"] = "never"
+	}
+	if s.request.Investigation {
+		// Native ThreadStartParams.isolatedDynamicTools excludes inherited
+		// instructions, MCP and built-ins. Require positive acknowledgement
+		// from ThreadStartResponse before sending any user content.
+		params["ephemeral"] = true
+		params["isolatedDynamicTools"] = true
+		params["dynamicTools"] = []Event{}
+		params["environments"] = []Event{}
+	}
+	method := "thread/start"
+	if s.session != "" {
+		method = "thread/resume"
+		params["threadId"] = s.session
+	} else {
+		params["model"] = c.model
+	}
+	result, err := c.rpc(method, params)
+	if err != nil {
+		return err
+	}
+	id := providerObject(result["thread"]).str("id")
+	if s.request.Investigation {
+		sandbox := providerObject(result["sandbox"])
+		if result["isolatedDynamicTools"] != true || providerObject(result["thread"])["ephemeral"] != true || result["approvalPolicy"] != "never" || sandbox.str("type") != "readOnly" || sandbox["networkAccess"] != false {
+			return providerFailure("isolation_unconfirmed")
+		}
+	}
+	if id == "" || s.session != "" && id != s.session {
+		return providerFailure("invalid_resume")
+	}
+	s.session = id
+	if !s.request.Investigation {
+		if err = c.observe(Event{"type": "thread.started", "thread_id": id}); err != nil {
+			return err
+		}
+	}
+	if err = c.start(s.request.Prompt); err != nil {
+		return err
+	}
+	for {
+		var ev Event
+		if len(c.pending) > 0 {
+			ev = c.pending[0]
+			c.pending[0] = nil
+			c.pending = c.pending[1:]
+			if err = s.check(); err != nil {
+				return err
+			}
+		} else {
+			ev, err = s.read()
+			if err != nil {
+				return err
+			}
+		}
+		if handled, err := c.server(ev); err != nil {
+			return err
+		} else if handled {
+			continue
+		}
+		method := ev.str("method")
+		p := providerObject(ev["params"])
+		if (p.str("threadId") == "" || p.str("threadId") == s.session) && (p.str("turnId") == "" || p.str("turnId") == c.turn) {
+			switch method {
+			case "item/started", "item/completed":
+				if err = c.item(method, providerObject(p["item"])); err != nil {
+					return err
+				}
+			case "thread/tokenUsage/updated":
+				if p.str("turnId") == c.turn {
+					u := providerObject(p["tokenUsage"])
+					total, last := providerUsage(u["total"]), providerUsage(u["last"])
+					if c.base == nil {
+						c.base = map[string]int{}
+						for k, v := range total {
+							c.base[k] = max(0, v-last[k])
+						}
+					}
+					for k, v := range total {
+						total[k] = max(0, v-c.base[k])
+					}
+					s.usage = total
+				}
+			case "error":
+				if p["willRetry"] != true {
+					return c.fail(p["error"], "turn/completed")
+				}
+			case "turn/completed":
+				turn := providerObject(p["turn"])
+				if turn.str("id") == c.turn {
+					if turn.str("status") != "completed" {
+						return c.fail(turn["error"], "turn/completed")
+					}
+					if done, err := c.finish(); err != nil || done {
+						return err
+					}
+				}
+			}
+		}
+		for _, ctrl := range c.controls() {
+			if err = c.steer(ctrl); err != nil {
+				return err
+			}
+		}
+	}
+}

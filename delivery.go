@@ -1,0 +1,127 @@
+package main
+
+import (
+	"context"
+	"crypto/sha1"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Same UUIDv5 URL namespace as the existing Slack sender. This is a message
+// identifier, never evidence that Slack accepted an interrupted request.
+func clientMessageID(key string) string {
+	ns := []byte{0x6b, 0xa7, 0xb8, 0x11, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8}
+	id := sha1.Sum(append(ns, []byte(key)...))
+	id[6] = id[6]&15 | 80
+	id[8] = id[8]&63 | 128
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16])
+}
+
+type SlackPost struct {
+	jobID    int64
+	Channel  string              `json:"channel"`
+	Thread   string              `json:"thread_ts,omitempty"`
+	Text     string              `json:"text"`
+	Blocks   []map[string]string `json:"blocks"`
+	ClientID string              `json:"client_msg_id"`
+	Unfurl   bool                `json:"unfurl_links"`
+}
+type Receipt struct {
+	OK          bool
+	TS          string
+	RateLimited bool
+	RetryAfter  time.Duration
+}
+type Sender func(context.Context, SlackPost) (Receipt, error)
+
+// A network call never holds a SQLite write lock. Only an explicit rate-limit
+// rejection may put the same message back in the outbox.
+func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.Time) (bool, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var id int64
+	var key, state, body string
+	var raw []byte
+	err = tx.QueryRow(`SELECT id,event_key,status,event,response FROM jobs
+ WHERE status IN ('ready','error_ready') AND coalesce((SELECT cast(value AS REAL) FROM config WHERE key='delivery_after'),0)<=?
+ ORDER BY id LIMIT 1`, clock().Unix()).Scan(&id, &key, &state, &raw, &body)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var event Event
+	if json.Unmarshal(raw, &event) != nil || event.str("channel") == "" || event.str("ts") == "" || body == "" {
+		return false, fmt.Errorf("entrega inválida #%d", id)
+	}
+	channel, thread := event.destination()
+	private := event.str("kind") == "request" && (strings.HasPrefix(channel, "D") || event.has("_personal_dm")) && channel != botDM
+	if private {
+		channel, thread = botDM, ""
+		err = tx.QueryRow("SELECT thread_ts FROM thread_routes WHERE conversation=?", event.conversation()).Scan(&thread)
+		if err != nil && err != sql.ErrNoRows {
+			return false, err
+		}
+	}
+	if chars := []rune(body); len(chars) > 11900 {
+		body = string(chars[:11900])
+	}
+	post := SlackPost{jobID: id, Channel: channel, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []map[string]string{{"type": "markdown", "text": body}}}
+	res, err := tx.Exec("UPDATE jobs SET status='sending',updated=? WHERE id=? AND status=?", clock().Unix(), id, state)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return false, fmt.Errorf("reserva de entrega perdida #%d", id)
+	}
+	if err = tx.Commit(); err != nil {
+		return false, err
+	}
+	receipt, sendErr := send(ctx, post)
+	// Finish recording even when cancellation arrived during the request.
+	finish, err := db.Begin()
+	if err != nil {
+		return true, err
+	}
+	defer finish.Rollback()
+	now := clock()
+	next := "delivery_uncertain"
+	var cause any = "slack:unconfirmed"
+	switch {
+	case sendErr == nil && receipt.OK && !receipt.RateLimited && receipt.TS != "":
+		next = "done"
+		if state == "error_ready" {
+			next = "failed"
+		}
+		cause = nil
+		if private {
+			_, err = finish.Exec("INSERT OR IGNORE INTO thread_routes(conversation,thread_ts) VALUES(?,?)", event.conversation(), receipt.TS)
+		}
+	case sendErr == nil && !receipt.OK && receipt.RateLimited:
+		delay := receipt.RetryAfter
+		if delay <= 0 {
+			delay = 30 * time.Second
+		}
+		next = state
+		cause = "slack:ratelimited"
+		_, err = finish.Exec("INSERT OR REPLACE INTO config(key,value) VALUES('delivery_after',?)", float64(now.Add(delay).UnixNano())/1e9)
+	}
+	if err != nil {
+		return true, err
+	}
+	res, err = finish.Exec("UPDATE jobs SET status=?,error=coalesce(?,error),updated=? WHERE id=? AND status='sending'", next, cause, now.Unix(), id)
+	if err != nil {
+		return true, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return true, fmt.Errorf("estado da entrega mudou #%d", id)
+	}
+	return true, finish.Commit()
+}

@@ -1,0 +1,239 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+func slackOwnerRequest(e Event) bool {
+	return owner != "" && e.str("kind") == "request" && e.str("user") == owner && !e.has("bot_id") && !e.has("bot")
+}
+func slackPersonal(e Event) bool {
+	return slackOwnerRequest(e) && (strings.HasPrefix(e.str("channel"), "D") || e["_personal_dm"] == true) && e.str("channel") != botDM
+}
+func slackVerifyDM(ctx context.Context, api slackRequest, ch string) bool {
+	info, err := api(ctx, "token", "conversations.info", Event{"channel": ch})
+	c := slackMap(info["channel"])
+	if err != nil || c.str("id") != ch || (c["is_im"] != true && c["is_mpim"] != true) {
+		return false
+	}
+	params := Event{"channel": ch, "limit": 100}
+	for attempt := 0; attempt < 10; attempt++ {
+		r, err := api(ctx, "token", "conversations.members", params)
+		if err != nil {
+			return false
+		}
+		members, _ := r["members"].([]any)
+		for _, u := range members {
+			if u == owner {
+				return true
+			}
+		}
+		next := slackNext(r)
+		if next == "" || next == params["cursor"] {
+			break
+		}
+		params["cursor"] = next
+	}
+	return false
+}
+
+type slackReader struct {
+	api    slackRequest
+	asUser bool
+}
+
+func (r *slackReader) read(ctx context.Context, e Event, method string, params Event) (Event, error) {
+	if r.asUser {
+		return r.api(ctx, "token", method, params)
+	}
+	out, err := r.api(ctx, "bot_token", method, params)
+	if err != nil && (out.str("error") == "channel_not_found" || out.str("error") == "not_in_channel") && slackPersonal(e) && slackVerifyDM(ctx, r.api, e.str("channel")) {
+		r.asUser = true
+		e["_context_access"] = "user"
+		return r.api(ctx, "token", method, params)
+	}
+	return out, err
+}
+func slackSort(rows []Event) {
+	sort.SliceStable(rows, func(i, j int) bool { return slackTime(rows[i]["ts"]) < slackTime(rows[j]["ts"]) })
+}
+func slackBound(rows []Event) []Event {
+	var out []Event
+	total := 0
+	for i := len(rows) - 1; i >= 0; i-- {
+		m := slackCopy(rows[i], "user", "bot_id", "ts", "thread_ts", "text", "attachments", "files")
+		if m.has("text") {
+			m["text"] = slackClip(m.str("text"), 4000)
+		} else if rows[i].has("blocks") {
+			m["blocks"] = rows[i]["blocks"]
+		}
+		b, err := json.Marshal(m)
+		if err != nil || len(out) >= 12 || total+len(b) > 18000 {
+			continue
+		}
+		total += len(b)
+		out = append(out, m)
+	}
+	slackSort(out)
+	if len(rows) > len(out) {
+		out = append([]Event{{"history_truncated": true, "note": "Contexto limitado. Leia outra página apenas se necessário."}}, out...)
+	}
+	return out
+}
+func slackAttach(e, msg Event) {
+	for _, k := range []string{"attachments", "files"} {
+		if msg.has(k) {
+			e[k] = msg[k]
+		}
+	}
+}
+
+var slackDecimal = regexp.MustCompile("^[0-9]+([.][0-9]+)?$")
+
+func (r *slackReader) dm(ctx context.Context, e Event, exact bool, cursor, boundary string) (Event, error) {
+	if !slackPersonal(e) {
+		return nil, errors.New("slack:personal_dm_request_required")
+	}
+	requestTS := e.str("ts")
+	if !slackDecimal.MatchString(requestTS) || len(cursor) > 4096 || boundary != "" && (!slackDecimal.MatchString(boundary) || slackTime(boundary) >= slackTime(requestTS)) {
+		return nil, errors.New("slack:invalid_page")
+	}
+	flat := e.thread() == requestTS
+	method := "conversations.history"
+	p := Event{"channel": e.str("channel"), "latest": requestTS, "inclusive": false, "limit": 6}
+	if !flat {
+		method = "conversations.replies"
+		p["ts"] = e.thread()
+	}
+	if exact {
+		p["oldest"] = requestTS
+		p["inclusive"] = true
+		p["limit"] = 1
+		if !flat {
+			// Slack can include the parent before the requested reply.
+			p["limit"] = 2
+		}
+	} else {
+		if cursor != "" {
+			p["cursor"] = cursor
+		}
+		if boundary != "" {
+			if flat {
+				p["latest"] = boundary
+			} else {
+				p["oldest"] = boundary
+			}
+		}
+	}
+	result, err := r.read(ctx, e, method, p)
+	if err != nil {
+		return nil, err
+	}
+	rows := slackItems(result["messages"])
+	if exact {
+		for _, m := range rows {
+			if m.str("ts") == requestTS && m.str("user") == owner && !m.has("bot_id") && !m.has("bot") {
+				slackAttach(e, m)
+				return m, nil
+			}
+		}
+		return nil, errors.New("slack:request_message_not_verified")
+	}
+	slackSort(rows)
+	var visible []Event
+	var edge string
+	for _, m := range rows {
+		ts := m.str("ts")
+		if ts == "" || slackTime(ts) >= slackTime(requestTS) {
+			continue
+		}
+		if boundary != "" && ((flat && slackTime(ts) >= slackTime(boundary)) || (!flat && slackTime(ts) <= slackTime(boundary))) {
+			continue
+		}
+		if edge == "" || !flat {
+			edge = ts
+		}
+		if m.str("user") != botUser {
+			visible = append(visible, m)
+		}
+	}
+	var next any
+	if n := slackNext(result); n != "" && n != cursor {
+		next = Event{"cursor": n, "boundary": boundary}
+	} else if n == "" && result["has_more"] == true && edge != "" && edge != boundary {
+		next = Event{"boundary": edge}
+	}
+	return Event{"messages": slackBound(visible), "next_page": next, "access": e.str("_context_access")}, nil
+}
+func (s Slack) DMPage(ctx context.Context, e Event, cursor, boundary string) (Event, error) {
+	e["_context_access"] = "bot"
+	r := slackReader{api: s.request}
+	return r.dm(ctx, e, false, cursor, boundary)
+}
+func (s Slack) History(ctx context.Context, e Event, since string) ([]Event, error) {
+	return slackHistory(ctx, s.request, e, since)
+}
+func slackHistory(ctx context.Context, api slackRequest, e Event, since string) ([]Event, error) {
+	if e.str("kind") == "incoming" || e.str("kind") == "mention" {
+		return nil, errors.New("slack:personal_event_ignored")
+	}
+	r := slackReader{api: api}
+	e["_context_access"] = "bot"
+	e["_context_last_ts"] = e.str("ts")
+	if slackPersonal(e) {
+		if _, err := r.dm(ctx, e, true, "", ""); err != nil {
+			return nil, err
+		}
+		page, err := r.dm(ctx, e, false, "", "")
+		if err != nil {
+			return nil, err
+		}
+		e["_dm_context_next"] = page["next_page"]
+		return slackItems(page["messages"]), nil
+	}
+	until := e.str("ts")
+	if e.has("_review_resume") {
+		until = slackStamp(time.Now())
+	}
+	p := Event{"channel": e.str("channel"), "ts": e.thread(), "latest": until, "inclusive": true, "limit": 100}
+	if since != "" {
+		p["oldest"] = since
+	}
+	var messages []Event
+	for i := 0; i < 10; i++ {
+		resp, err := r.read(ctx, e, "conversations.replies", p)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range slackItems(resp["messages"]) {
+			ts := m.str("ts")
+			if ts == e.str("ts") {
+				slackAttach(e, m)
+				continue
+			}
+			if ts == "" || m.str("user") == botUser || slackTime(ts) <= slackTime(since) {
+				continue
+			}
+			messages = append(messages, m)
+		}
+		n := slackNext(resp)
+		if n == "" {
+			slackSort(messages)
+			if len(messages) > 0 {
+				e["_context_last_ts"] = messages[len(messages)-1].str("ts")
+			}
+			return slackBound(messages), nil
+		}
+		if n == p["cursor"] {
+			break
+		}
+		p["cursor"] = n
+	}
+	return nil, errors.New("slack:thread_too_long")
+}

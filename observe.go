@@ -1,0 +1,203 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+func (r Runtime) observe(job, run int64, v Event) error {
+	kind := v.str("type")
+	return transaction(r.DB, func(tx *sql.Tx) error {
+		now := unixNow()
+		switch kind {
+		case "thread.started", "system":
+			sid := v.str("thread_id")
+			if sid == "" {
+				sid = v.str("session_id")
+			}
+			if sid != "" {
+				_, err := tx.Exec("UPDATE job_runs SET session_id=?,heartbeat=?,stage='Sessão conectada' WHERE id=?", sid, now, run)
+				return err
+			}
+		case "murilinho.turn":
+			_, err := tx.Exec("UPDATE live_turns SET active=? WHERE job_id=?", v.has("active"), job)
+			return err
+		case "item.started", "item.completed":
+			return observeItem(tx, job, run, obj(v["item"]), kind == "item.completed")
+		case "assistant", "user":
+			blocks, _ := obj(v["message"])["content"].([]any)
+			for _, block := range blocks {
+				item := obj(block)
+				if err := observeItem(tx, job, run, item, item.str("type") == "tool_result"); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
+	kind := item.str("type")
+	id := item.str("id")
+	now := unixNow()
+	if kind == "agent_message" || kind == "text" {
+		if !complete && kind != "text" {
+			return nil
+		}
+		msg, _ := splitHandoff(item.str("text"))
+		if msg == "" {
+			return nil
+		}
+		_, err := tx.Exec("INSERT INTO progress(job_id,at,kind,label) VALUES(?,?,'message',?)", job, now, panelClean(msg, 1200))
+		return err
+	}
+	if kind == "tool_result" {
+		id = item.str("tool_use_id")
+	}
+	if id == "" {
+		return nil
+	}
+	state := "running"
+	if complete {
+		state = "completed"
+		if item.str("status") == "failed" || item.has("is_error") || item.has("exit_code") {
+			state = "failed"
+		}
+	}
+	op := map[string]string{"command_execution": "Comando de shell", "file_change": "Alteração de arquivos", "mcp_tool_call": "Ferramenta conectada", "web_search": "Pesquisa", "tool_use": "Ferramenta", "tool_result": "Resultado da ferramenta"}[kind]
+	if op == "" {
+		op = "Ferramenta"
+	}
+	if _, err := tx.Exec(`INSERT INTO execution_steps(job_id,run_id,provider_id,tool,operation,status,exit_code,may_mutate,first_seen,updated)
+ VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,provider_id) DO UPDATE SET status=excluded.status,exit_code=excluded.exit_code,updated=excluded.updated`, job, run, id, kind, op, state, item["exit_code"], kind != "web_search", now, now); err != nil {
+		return err
+	}
+	input, output := item.str("command"), item.str("aggregated_output")
+	for _, k := range []string{"changes", "input", "arguments", "query"} {
+		if item.has(k) {
+			input = jsonText(item[k])
+			break
+		}
+	}
+	for _, k := range []string{"result", "content", "error"} {
+		if item.has(k) {
+			output = jsonText(item[k])
+			break
+		}
+	}
+	redacted := panelUnsafe(input) || panelUnsafe(output) || sensitiveCommand.MatchString(input) || sensitiveText.MatchString(output)
+	if redacted {
+		input = "[dados sensíveis omitidos]"
+		output = ""
+	}
+	if _, err := tx.Exec(`INSERT INTO execution_payloads(run_id,provider_id,job_id,input_text,output_text,cwd,kind,redacted,input_truncated,output_truncated,updated)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,provider_id) DO UPDATE SET output_text=CASE WHEN execution_payloads.redacted THEN '' ELSE excluded.output_text END,redacted=max(execution_payloads.redacted,excluded.redacted),output_truncated=excluded.output_truncated,updated=excluded.updated`, run, id, job, panelClean(input, 12000), panelClean(output, 20000), panelClean(item.str("cwd"), 512), kind, redacted, len(input) > 12000, len(output) > 20000, now); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE job_runs SET tool_seen=1,heartbeat=?,stage=? WHERE id=?", now, op, run); err != nil {
+		return err
+	}
+	_, err := tx.Exec("INSERT INTO progress(job_id,at,kind,label) VALUES(?,?,'tool',?)", job, now, op+" · "+state)
+	return err
+}
+
+func notifyReview(tx *sql.Tx, j Job, cause string) error {
+	var generation int
+	var blocked bool
+	err := tx.QueryRow("SELECT generation,repeat_blocked FROM review_guard WHERE job_id=?", j.ID).Scan(&generation, &blocked)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	msg := "Confira as etapas e os efeitos no painel antes de continuar."
+	switch {
+	case blocked:
+		msg = "A mesma causa reapareceu. Registre a mudança e o estado conferido."
+	case strings.HasPrefix(cause, "context:"):
+		msg = "Valide o acesso à conversa no painel."
+	case cause == "tool_permission:computer_use":
+		msg = "Autorize o aplicativo no desktop antes de retomar."
+	case cause == "reconciled":
+		msg = "Conferência concluída. Revise o resultado antes de continuar."
+	}
+	_, err = tx.Exec("INSERT OR IGNORE INTO review_notifications(key,job_id,reason,message,events,created) VALUES(?,?,?,?,?,?)", fmt.Sprintf("go-%d-%d-%s", j.ID, generation, cause), j.ID, cause, msg, jsonText(j.Events), unixNow())
+	return err
+}
+
+var legacyRefusal = regexp.MustCompile(`(?i)^\s*[*]*(?:não (?:posso|vou|consigo) (?:contornar|burlar|ignorar|executar|fazer|ajudar|acessar|alterar)|não tenho (?:acesso|autorização|permissão))`)
+
+func (r Runtime) notify(ctx context.Context, s Slack) error {
+	var key, reason, msg, raw, state, ts string
+	var id int64
+	err := r.DB.QueryRow("SELECT key,job_id,reason,message,events,status,coalesce(message_ts,'') FROM review_notifications WHERE status IN ('pending','update_pending') AND not_before<=? ORDER BY created LIMIT 1", unixNow()).Scan(&key, &id, &reason, &msg, &raw, &state, &ts)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var events []Event
+	if json.Unmarshal([]byte(raw), &events) != nil || len(events) == 0 {
+		return fmt.Errorf("aviso sem origem")
+	}
+	e := events[0]
+	ch, thread := e.destination()
+	if slackPersonal(e) {
+		ch = botDM
+		thread = ""
+		_ = r.DB.QueryRow("SELECT thread_ts FROM thread_routes WHERE conversation=?", e.conversation()).Scan(&thread)
+	}
+	var port string
+	_ = r.DB.QueryRow("SELECT value FROM config WHERE key='monitor_port'").Scan(&port)
+	base := "http://127.0.0.1:" + port
+	if remote, err := remoteRPC(r.Root, Event{"action": "status"}); err == nil && remote.has("ready") && strings.HasPrefix(remote.str("url"), "https://") {
+		base = strings.TrimSuffix(remote.str("url"), "/")
+	}
+	subject := strings.NewReplacer("<", "", " >", "", ">", "", "@", "", "\n", " ").Replace(panelClean(e.str("text"), 100))
+	body := fmt.Sprintf("⚠️ Pedido #%d em revisão · %s\n%s. %s\n<%s/#job-%d|Abrir detalhes>", id, subject, reason, msg, base, id)
+	if _, err = r.DB.Exec("UPDATE review_notifications SET status='sending' WHERE key=?", key); err != nil {
+		return err
+	}
+	var receipt Receipt
+	if state == "update_pending" && ts != "" {
+		_, err = s.Call(ctx, "chat.update", Event{"channel": ch, "ts": ts, "text": body})
+		receipt = Receipt{OK: err == nil, TS: ts}
+	} else {
+		receipt, err = s.Send(ctx, SlackPost{Channel: ch, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []map[string]string{{"type": "markdown", "text": body}}})
+	}
+	if receipt.RateLimited {
+		_, err = r.DB.Exec("UPDATE review_notifications SET status=?,not_before=? WHERE key=?", state, unixNow()+max(1, receipt.RetryAfter.Seconds()), key)
+		return err
+	}
+	next := "uncertain"
+	if err == nil && receipt.OK {
+		next = "done"
+	}
+	for _, ev := range events {
+		r.mark(ctx, s, ev, true)
+	}
+	_, err = r.DB.Exec("UPDATE review_notifications SET status=?,message_ts=?,reactions_done=1 WHERE key=?", next, receipt.TS, key)
+	return err
+}
+func (r Runtime) mark(ctx context.Context, s Slack, e Event, warning bool) {
+	if e.str("kind") == "system_notice" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	name := "white_check_mark"
+	if warning {
+		name = "warning"
+	}
+	for _, prev := range []string{"eyes", "warning", "white_check_mark"} {
+		if prev != name {
+			_, _ = s.Call(ctx, "reactions.remove", Event{"channel": e.str("channel"), "timestamp": e.str("ts"), "name": prev})
+		}
+	}
+	_ = s.React(ctx, e, name)
+	_, _ = s.Call(ctx, "assistant.threads.setStatus", Event{"channel_id": e.str("channel"), "thread_ts": e.thread(), "status": ""})
+}

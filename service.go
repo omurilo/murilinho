@@ -1,0 +1,267 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+func recoverJobs(db *sql.DB) error {
+	return transaction(db, func(tx *sql.Tx) error {
+		rows, err := panelRows(tx, "SELECT job_id FROM live_turns")
+		if err != nil {
+			return err
+		}
+		for _, v := range rows {
+			if err = finishControls(tx, panelNum(v["job_id"]), false); err != nil {
+				return err
+			}
+		}
+		now := unixNow()
+		if _, err = tx.Exec("UPDATE job_runs SET finished=?,stage='Execução interrompida' WHERE finished IS NULL", now); err != nil {
+			return err
+		}
+		if _, err = tx.Exec("UPDATE review_notifications SET status='uncertain' WHERE status='sending'"); err != nil {
+			return err
+		}
+		if _, err = tx.Exec("UPDATE jobs SET status='pending' WHERE status='held_upgrade'"); err != nil {
+			return err
+		}
+		// Any missing receipt or possible side effect must survive a restart for review.
+		rows, err = panelRows(tx, "SELECT id,event FROM jobs WHERE status='running'")
+		if err != nil {
+			return err
+		}
+		for _, v := range rows {
+			id := panelNum(v["id"])
+			e := panelDecode(v.str("event"))
+			if _, err = tx.Exec("UPDATE jobs SET status='needs_review',error='restart_resume',updated=? WHERE id=?", now, id); err != nil {
+				return err
+			}
+			if err = notifyReview(tx, Job{ID: id, Events: []Event{e}}, "restart_resume"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (r Runtime) intake() error {
+	f, err := os.OpenFile(filepath.Join(r.Root, "events.log"), os.O_CREATE|os.O_RDONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return transaction(r.DB, func(tx *sql.Tx) error {
+		if err := ingest(tx, f, time.Now()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES('heartbeat',?)", unixNow()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE jobs SET status='done',updated=? WHERE status='steering_wait' AND id IN (SELECT m.source_job_id FROM steering_messages m JOIN jobs p ON p.id=m.job_id WHERE m.state='answered' AND p.status='done')", unixNow()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE jobs SET status=(SELECT status FROM jobs p WHERE p.id=jobs.parent_id) WHERE status='batched' AND EXISTS(SELECT 1 FROM jobs p WHERE p.id=jobs.parent_id AND p.status IN ('done','failed','needs_review','uncertain','delivery_uncertain'))"); err != nil {
+			return err
+		}
+		expired, err := panelRows(tx, "SELECT id,job_id FROM task_authorizations WHERE status IN ('pending','granted') AND expires_at<=?", unixNow())
+		if err != nil {
+			return err
+		}
+		for _, a := range expired {
+			if _, err = tx.Exec("UPDATE task_authorizations SET status='expired' WHERE id=?", a["id"]); err != nil {
+				return err
+			}
+			if err = authAudit(tx, panelNum(a["job_id"]), panelNum(a["id"]), "expire", "controller"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+func (r Runtime) deliver(ctx context.Context, s Slack) error {
+	var post SlackPost
+	ok, err := deliverOne(ctx, r.DB, func(ctx context.Context, p SlackPost) (Receipt, error) { post = p; return s.Send(ctx, p) }, time.Now)
+	if err != nil || !ok {
+		return err
+	}
+	var state, outcome, raw, reply string
+	err = r.DB.QueryRow("SELECT j.status,coalesce(o.outcome,''),coalesce(j.input_events,json_array(json(j.event))),j.response FROM jobs j LEFT JOIN review_outcomes o ON o.job_id=j.id WHERE j.id=?", post.jobID).Scan(&state, &outcome, &raw, &reply)
+	if err != nil {
+		return err
+	}
+	if state == "done" {
+		var events []Event
+		if json.Unmarshal([]byte(raw), &events) == nil {
+			for _, e := range events {
+				r.mark(ctx, s, e, outcome == "blocked" || outcome == "needs_review" || legacyRefusal.MatchString(reply))
+			}
+		}
+	}
+	return nil
+}
+func (r Runtime) serve(ctx context.Context, watch bool) error {
+	lock, err := acquireConsumer(r.Root)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err = initDB(r.DB); err != nil {
+		return err
+	}
+	var port int
+	if err = r.DB.QueryRow("SELECT coalesce((SELECT value FROM config WHERE key='monitor_port'),8765)").Scan(&port); err != nil {
+		return err
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+	if err != nil {
+		return err
+	}
+	defer l.Close()
+	port = l.Addr().(*net.TCPAddr).Port
+	if _, err = r.DB.Exec("INSERT OR REPLACE INTO config VALUES('monitor_port',?)", port); err != nil {
+		return err
+	}
+	if err = recoverOutbox(r.DB, time.Now()); err != nil {
+		return err
+	}
+	if err = recoverJobs(r.DB); err != nil {
+		return err
+	}
+	pid := filepath.Join(r.Root, "go-engine.pid")
+	pf, err := os.OpenFile(pid, os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return err
+	}
+	defer pf.Close()
+	if err = syscall.Flock(int(pf.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return err
+	}
+	if err = pf.Truncate(0); err != nil {
+		return err
+	}
+	if _, err = pf.WriteString(strconv.Itoa(os.Getpid())); err != nil {
+		return err
+	}
+	defer os.Remove(pid)
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer func() { cancel(); wg.Wait() }()
+	drain := make(chan struct{})
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGUSR1)
+	defer signal.Stop(signals)
+	fatal := make(chan error, 6)
+	launch := func(fn func() error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if e := fn(); e != nil && ctx.Err() == nil {
+				fatal <- e
+			}
+		}()
+	}
+	s := Slack{Root: r.Root}
+	launch(func() error { return servePanel(ctx, r.Root, r.DB, l) })
+	if watch {
+		launch(func() error { return s.Watch(ctx) })
+	}
+	tick := func(delay time.Duration, fn func() error) error {
+		for ctx.Err() == nil {
+			if err := fn(); err != nil {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+				return nil
+			case <-time.After(delay):
+			}
+		}
+		return nil
+	}
+	launch(func() error { return tick(500*time.Millisecond, r.intake) })
+	launch(func() error { return tick(350*time.Millisecond, func() error { return r.deliver(ctx, s) }) })
+	launch(func() error { return tick(time.Second, func() error { return r.notify(ctx, s) }) })
+	dispatcher := Dispatcher{DB: r.DB, Clock: time.Now, Foreground: r.perform, Investigation: r.perform}
+	finished := make(chan error, 1)
+	launch(func() error { finished <- dispatcher.Serve(ctx, drain, 8); return nil })
+	select {
+	case <-signals:
+		close(drain)
+		return <-finished
+	case err := <-finished:
+		return err
+	case err := <-fatal:
+		close(drain)
+		<-finished
+		return err
+	case <-ctx.Done():
+		return nil
+	}
+}
+func validateIdentity(ctx context.Context, root string, db *sql.DB) error {
+	if err := loadIdentity(root); err != nil {
+		return err
+	}
+	s := Slack{Root: root}
+	bot, err := s.Call(ctx, "auth.test", nil)
+	if err != nil {
+		return errors.New("bot Slack indisponível")
+	}
+	u, err := s.UserRead(ctx, "auth.test", nil)
+	var key string
+	if err != nil || u.has("bot_id") || !bot.has("bot_id") || slackTeam != u.str("team_id") || u.str("user_id") != owner || bot.str("user_id") != botUser || bot.str("team_id") != u.str("team_id") || db.QueryRow("SELECT value FROM config WHERE key='go_identity'").Scan(&key) != nil || key != slackTeam+":"+owner+":"+botUser+":"+botDM {
+		return errors.New("identidade incompatível com a base local")
+	}
+	return nil
+}
+func dmContext(ctx context.Context, db *sql.DB, s Slack, args []string) error {
+	if len(args) != 2 {
+		return errors.New("uso: dm-context PEDIDO PÁGINA")
+	}
+	var raw string
+	if err := db.QueryRow("SELECT event FROM jobs WHERE id=? AND status='running' AND kind='request'", args[0]).Scan(&raw); err != nil {
+		return err
+	}
+	var e, page Event
+	if json.Unmarshal([]byte(raw), &e) != nil || json.Unmarshal([]byte(args[1]), &page) != nil || !slackPersonal(e) {
+		return errors.New("pedido de DM inválido")
+	}
+	result, err := s.DMPage(ctx, e, page.str("cursor"), page.str("boundary"))
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
+}
+func livePID(root string) (int, error) {
+	path := filepath.Join(root, "go-engine.pid")
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != syscall.EWOULDBLOCK {
+		return 0, errors.New("controlador inativo")
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+	if err != nil || pid <= 1 || syscall.Kill(pid, 0) != nil {
+		return 0, fmt.Errorf("controlador indisponível")
+	}
+	return pid, nil
+}

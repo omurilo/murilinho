@@ -1,0 +1,185 @@
+package main
+
+import (
+	"bufio"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"syscall"
+	"time"
+)
+
+// ingest persists the cursor and new jobs together. Only a complete line advances the cursor.
+func ingest(tx *sql.Tx, f *os.File, now time.Time) error {
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	inode := strconv.FormatUint(uint64(info.Sys().(*syscall.Stat_t).Ino), 10)
+	var offset int64
+	var saved, motor string
+	err = tx.QueryRow(`SELECT (SELECT value FROM config WHERE key='offset'),
+ coalesce((SELECT value FROM config WHERE key='log_inode'),?),
+ (SELECT value FROM config WHERE key='motor')`, inode).Scan(&offset, &saved, &motor)
+	if err != nil {
+		return err
+	}
+	if saved != inode || info.Size() < offset {
+		offset = 0
+	}
+	if _, err = f.Seek(offset, io.SeekStart); err != nil {
+		return err
+	}
+	rd := bufio.NewReader(f)
+	stamp := float64(now.UnixNano()) / 1e9
+	for i := 0; i < 1000; i++ {
+		line, err := rd.ReadBytes(10)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		offset += int64(len(line))
+		e, valid := parseEvent(line)
+		if !valid {
+			continue
+		}
+		action, _ := e.decision()
+		state := "pending"
+		var reply any
+		if action == "ignore" {
+			state = "ignored"
+		}
+		choice := e.motorChoice()
+		if choice != "" {
+			state = "ready"
+			selected := choice
+			if selected == "status" {
+				selected = motor
+			}
+			reply = fmt.Sprintf("Motor ativo: *%s*. Vale para os próximos pedidos até você trocar.", selected)
+		}
+		result, err := tx.Exec(`INSERT INTO jobs(event_key,event,motor,created,updated,kind,conversation,status,response) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING`, e.key(), string(line), motor, stamp, stamp, e.str("kind"), e.conversation(), state, reply)
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count == 1 && choice != "" && choice != "status" {
+			motor = choice
+		}
+		if count == 1 && state == "pending" {
+			id, err := result.LastInsertId()
+			if err != nil {
+				return err
+			}
+			if err = classify(tx, id, e, stamp); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = tx.Exec("INSERT OR REPLACE INTO config(key,value) VALUES('offset',?),('log_inode',?),('motor',?)", offset, inode, motor)
+	return err
+}
+
+type Job struct {
+	Reason                                     string
+	Slot                                       int
+	Background                                 bool
+	ID                                         int64
+	Motor, Conversation, Model, Session, Since string
+	Events                                     []Event
+}
+
+// claim runs in a single immediate transaction on the isolated queue.
+func claim(tx *sql.Tx, now float64) (*Job, error) {
+	var j Job
+	var status, reason, raw string
+	var prev sql.NullString
+	var created float64
+	err := tx.QueryRow(`SELECT j.id,j.conversation,j.motor,coalesce(j.model,'gpt-6.2-sol'),j.status,coalesce(j.error,''),j.event,j.input_events,j.created
+ FROM jobs j WHERE j.status IN ('pending','retry_wait') AND j.not_before<=?1 AND j.created<=?1-1 AND j.kind!='incoming'
+ AND NOT EXISTS(SELECT 1 FROM go_background b WHERE b.job_id=j.id AND j.status='pending' AND j.error IS NULL)
+ AND (SELECT count(*) FROM jobs WHERE status='running')<max(1,min(8,coalesce((SELECT CAST(value AS INTEGER) FROM config WHERE key='workers'),3)))
+ AND (j.created<=?1-5 OR NOT EXISTS(SELECT 1 FROM jobs n WHERE n.conversation=j.conversation AND n.status='pending' AND n.created>?1-1.5))
+ AND NOT EXISTS(SELECT 1 FROM job_leases l WHERE l.job_id=j.id AND l.expires_at>?1)
+ AND NOT EXISTS(SELECT 1 FROM engine_pauses p WHERE p.motor=j.motor AND (p.until_at>?1 OR EXISTS(SELECT 1 FROM jobs a WHERE a.status='running' AND a.motor=j.motor)))
+ AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.conversation=j.conversation AND a.id!=j.id AND (a.status IN ('running','ready','error_ready','sending') OR (a.id<j.id AND a.status IN ('pending','retry_wait'))))
+ ORDER BY CASE j.kind WHEN 'request' THEN 0 ELSE 1 END,j.id LIMIT 1`, now).Scan(&j.ID, &j.Conversation, &j.Motor, &j.Model, &status, &reason, &raw, &prev, &created)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	j.Reason = reason
+	if reason != "" {
+		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM go_background WHERE job_id=?)", j.ID).Scan(&j.Background); err != nil {
+			return nil, err
+		}
+	}
+	if prev.Valid {
+		if err = json.Unmarshal([]byte(prev.String), &j.Events); err != nil {
+			return nil, err
+		}
+	}
+	if len(j.Events) == 0 {
+		evt, ok := parseEvent([]byte(raw))
+		if !ok {
+			return nil, fmt.Errorf("evento inválido #%d", j.ID)
+		}
+		j.Events = []Event{evt}
+	}
+	if status == "pending" && reason != "review_resume" {
+		rows, err := tx.Query(`SELECT id,event,coalesce(error,'') FROM jobs WHERE status='pending' AND conversation=? AND motor=? AND coalesce(model,'gpt-6.2-sol')=? AND created<=? AND id>? AND NOT EXISTS(SELECT 1 FROM job_leases l WHERE l.job_id=jobs.id AND l.expires_at>?) AND NOT EXISTS(SELECT 1 FROM go_background b WHERE b.job_id=jobs.id) ORDER BY id LIMIT 7`, j.Conversation, j.Motor, j.Model, created+5, j.ID, now)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var ids []int64
+		for rows.Next() {
+			var id int64
+			var b []byte
+			var cause string
+			if err = rows.Scan(&id, &b, &cause); err != nil {
+				return nil, err
+			}
+			e, ok := parseEvent(b)
+			if !ok || e.str("user") != j.Events[0].str("user") || e.str("kind") != j.Events[0].str("kind") || cause == "review_resume" || e.has("_auto_resume_authorization_id") {
+				break
+			}
+			ids = append(ids, id)
+			j.Events = append(j.Events, e)
+		}
+		if err = rows.Err(); err != nil {
+			return nil, err
+		}
+		rows.Close()
+		for _, id := range ids {
+			if _, err = tx.Exec("UPDATE jobs SET status='batched',parent_id=? WHERE id=?", j.ID, id); err != nil {
+				return nil, err
+			}
+		}
+	}
+	err = tx.QueryRow(`SELECT coalesce((SELECT session_id FROM job_runs WHERE job_id=?1 AND session_id IS NOT NULL ORDER BY id DESC LIMIT 1),(SELECT session_id FROM sessions WHERE conversation=?2 AND motor=?3),''),
+ coalesce((SELECT last_ts FROM sessions WHERE conversation=?2 AND motor=?3),'')`, j.ID, j.Conversation, j.Motor).Scan(&j.Session, &j.Since)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(j.Events)
+	if j.Background {
+		j.Session = ""
+		j.Since = ""
+	}
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.Exec("UPDATE jobs SET status='running',updated=?,input_events=? WHERE id=?", now, string(data), j.ID)
+	return &j, err
+}
