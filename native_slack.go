@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func approvalBlocks(text string, aid int64) []Event {
+func approvalBlocks(text, target string, aid int64) []Event {
 	plain := func(s string) Event { return Event{"type": "plain_text", "text": s, "emoji": false} }
 	value := strconv.FormatInt(aid, 10)
 	button := func(action, label, style string) Event {
@@ -18,8 +18,12 @@ func approvalBlocks(text string, aid int64) []Event {
 	grant["confirm"] = Event{"title": plain("Confirmar aprovação"), "text": plain("Conferiu a ação #" + value + "? A permissão vale só para esta execução."), "confirm": plain("Liberar"), "deny": plain("Voltar")}
 	run := button("run", "Liberar o pedido todo", "")
 	delete(run, "style")
-	run["confirm"] = Event{"title": plain("Liberar o pedido todo"), "text": plain("As próximas ações deste pedido rodam sem perguntar até ele terminar, inclusive gravações. Ações que parecem acessar credenciais continuam perguntando."), "confirm": plain("Liberar tudo"), "deny": plain("Voltar")}
-	return []Event{{"type": "section", "text": plain(text)}, {"type": "actions", "block_id": "approval_" + value, "elements": []Event{grant, run, button("deny", "Bloquear", "danger")}}}
+	run["confirm"] = Event{"title": plain("Liberar o pedido todo"), "text": plain("As próximas ações deste pedido rodam sem perguntar até ele terminar, inclusive gravações. Mensagens em seu nome e ações que parecem acessar credenciais continuam perguntando."), "confirm": plain("Liberar tudo"), "deny": plain("Voltar")}
+	out := []Event{{"type": "section", "text": plain(text)}}
+	if target != "" {
+		out = append(out, Event{"type": "section", "text": Event{"type": "mrkdwn", "text": target}})
+	}
+	return append(out, Event{"type": "actions", "block_id": "approval_" + value, "elements": []Event{grant, run, button("deny", "Bloquear", "danger")}})
 }
 
 // Receives only interactive envelopes from the authenticated Socket Mode

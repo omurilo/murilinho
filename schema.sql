@@ -52,4 +52,6 @@ CREATE TABLE IF NOT EXISTS review_notifications(
       not_before REAL NOT NULL DEFAULT 0,reactions_done INTEGER NOT NULL DEFAULT 0,created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS review_outcomes(job_id INTEGER PRIMARY KEY,outcome TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS panel_audit(id INTEGER PRIMARY KEY,at REAL NOT NULL,action TEXT NOT NULL,before_value INTEGER,after_value INTEGER);
+CREATE TABLE IF NOT EXISTS outgoing_messages(id INTEGER PRIMARY KEY,job_id INTEGER NOT NULL,run_id INTEGER NOT NULL,request TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',result TEXT,created REAL NOT NULL,updated REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS outgoing_run ON outgoing_messages(run_id,status);
 CREATE TABLE IF NOT EXISTS job_files(id INTEGER PRIMARY KEY,job_id INTEGER NOT NULL,path TEXT NOT NULL,name TEXT NOT NULL,size INTEGER NOT NULL,digest TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',not_before REAL NOT NULL DEFAULT 0,error TEXT,file_id TEXT,updated REAL NOT NULL,UNIQUE(job_id,name,digest));
