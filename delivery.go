@@ -22,12 +22,12 @@ func clientMessageID(key string) string {
 
 type SlackPost struct {
 	jobID    int64
-	Channel  string              `json:"channel"`
-	Thread   string              `json:"thread_ts,omitempty"`
-	Text     string              `json:"text"`
-	Blocks   []map[string]string `json:"blocks"`
-	ClientID string              `json:"client_msg_id"`
-	Unfurl   bool                `json:"unfurl_links"`
+	Channel  string  `json:"channel"`
+	Thread   string  `json:"thread_ts,omitempty"`
+	Text     string  `json:"text"`
+	Blocks   []Event `json:"blocks"`
+	ClientID string  `json:"client_msg_id"`
+	Unfurl   bool    `json:"unfurl_links"`
 }
 type Receipt struct {
 	OK          bool
@@ -73,7 +73,12 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	if chars := []rune(body); len(chars) > 11900 {
 		body = string(chars[:11900])
 	}
-	post := SlackPost{jobID: id, Channel: channel, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []map[string]string{{"type": "markdown", "text": body}}}
+	post := SlackPost{jobID: id, Channel: channel, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []Event{{"type": "markdown", "text": body}}}
+	if cmd, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(event.str("text")), "")))); cmd == "help" && slackOwnerRequest(event) {
+		if menu, blocks := commandMenu(); menu == body {
+			post.Blocks = blocks
+		}
+	}
 	res, err := tx.Exec("UPDATE jobs SET status='sending',updated=? WHERE id=? AND status=?", clock().Unix(), id, state)
 	if err != nil {
 		return false, err

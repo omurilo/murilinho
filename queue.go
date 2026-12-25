@@ -110,7 +110,7 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
  AND (j.created<=?1-5 OR NOT EXISTS(SELECT 1 FROM jobs n WHERE n.conversation=j.conversation AND n.status='pending' AND n.created>?1-1.5))
  AND NOT EXISTS(SELECT 1 FROM job_leases l WHERE l.job_id=j.id AND l.expires_at>?1)
  AND NOT EXISTS(SELECT 1 FROM engine_pauses p WHERE p.motor=j.motor AND (p.until_at>?1 OR EXISTS(SELECT 1 FROM jobs a WHERE a.status='running' AND a.motor=j.motor)))
- AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.conversation=j.conversation AND a.id!=j.id AND (a.status IN ('running','ready','error_ready','sending') OR (a.id<j.id AND a.status IN ('pending','retry_wait'))))
+ AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.conversation=j.conversation AND a.id!=j.id AND (a.status IN ('running','ready','error_ready','sending') OR (a.id<j.id AND a.status IN ('pending','retry_wait','local_quota'))))
  ORDER BY CASE j.kind WHEN 'request' THEN 0 ELSE 1 END,j.id LIMIT 1`, now).Scan(&j.ID, &j.Conversation, &j.Motor, &j.Model, &status, &reason, &raw, &prev, &created)
 	if err == sql.ErrNoRows {
 		return nil, nil

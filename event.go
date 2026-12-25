@@ -119,8 +119,8 @@ func (e Event) motorChoice() string {
 	if a, _ := e.decision(); a == "ignore" || e.str("kind") != "request" {
 		return ""
 	}
-	m := motorCmd.FindStringSubmatch(strings.TrimSpace(prefix.ReplaceAllString(strings.ToLower(strings.TrimSpace(e.str("text"))), "")))
-	if m != nil {
+	key, m := matchCommand(strings.TrimSpace(prefix.ReplaceAllString(strings.ToLower(strings.TrimSpace(e.str("text"))), "")))
+	if key == "engine" {
 		return m[2]
 	}
 	return ""

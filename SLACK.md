@@ -34,7 +34,7 @@ O setup confere as duas identidades e o workspace, abre a DM entre a pessoa e o 
 /caminho/murilinho start
 ```
 
-Na DM do bot, envie `fila status`. O comando deve retornar o estado local sem chamar um modelo. Em seguida, envie um pedido simples e um complemento na mesma thread. Para usar menções em canais, adicione o app aos canais necessários.
+Na DM do bot, envie `ajuda` para abrir o menu. Teste `fila status` para ver os pedidos e `cota status` para conferir o saldo disponível. Esses comandos funcionam sem iniciar um turno de IA. Em seguida, envie um pedido simples e um complemento na mesma thread. Para usar menções em canais, adicione o app aos canais necessários.
 
 ## Entender os acessos
 

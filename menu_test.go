@@ -1,0 +1,121 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestDMHelpAndQuota(t *testing.T) {
+	root := t.TempDir()
+	db, err := openStore(root, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(initDB(db))
+	_, err = db.Exec("INSERT INTO config VALUES('offset','0')")
+	must(err)
+	runtime := Runtime{Root: root, DB: db}
+	var log strings.Builder
+	for i, text := range []string{"ajuda", "HELP", "comandos", "cota status", "fila status"} {
+		log.WriteString(jsonText(Event{"kind": "request", "user": owner, "channel": botDM, "thread_ts": "1", "ts": string(rune('2' + i)), "text": text}) + "\n")
+	}
+	must(os.WriteFile(filepath.Join(root, "events.log"), []byte(log.String()), 0600))
+	must(runtime.intake())
+	must(runtime.intake())
+	ctx := context.Background()
+	sent := 0
+	send := func(ctx context.Context, p SlackPost) (Receipt, error) {
+		if p.Channel != botDM || p.Thread != "1" {
+			t.Fatal("wrong destination")
+		}
+		if sent < 3 {
+			if len(p.Blocks) < 5 || p.Blocks[0].str("type") != "header" {
+				t.Fatal("missing native menu")
+			}
+			for _, spec := range dmCommands {
+				if !strings.Contains(p.Text, spec.usage) {
+					t.Fatal(spec.key)
+				}
+			}
+		} else if sent == 3 {
+			if !strings.Contains(p.Text, "Em execução") || strings.Contains(p.Text, "restantes") {
+				t.Fatal("queue")
+			}
+		} else if !strings.Contains(p.Text, "11% restantes") || strings.Contains(p.Text, "Em execução") {
+			t.Fatal("quota")
+		}
+		sent++
+		return Receipt{OK: true, TS: "12"}, nil
+	}
+	deliver := func() {
+		ok, err := deliverOne(ctx, db, send, time.Now)
+		must(err)
+		if !ok {
+			t.Fatal("missing receipt")
+		}
+	}
+	for range 4 {
+		deliver()
+	}
+	reads := 0
+	read := func(context.Context, string, []string) Event {
+		reads++
+		must(transaction(db, func(tx *sql.Tx) error {
+			_, err := tx.Exec("UPDATE config SET value=value WHERE key='motor'")
+			return err
+		}))
+		return Event{"rateLimits": Event{"primary": Event{"windowDurationMins": 10080, "usedPercent": 89}}}
+	}
+	must(runtime.completeQuota(ctx, read))
+	must(runtime.completeQuota(ctx, read))
+	deliver()
+	var n int
+	must(db.QueryRow("SELECT count(*) FROM job_runs").Scan(&n))
+	if n != 0 || reads != 1 || sent != 5 {
+		t.Fatal(n, reads, sent)
+	}
+}
+func TestQuotaFallbacks(t *testing.T) {
+	now := time.Unix(100, 0).UTC()
+	windows := Event{"primary": Event{"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 3600}, "secondary": Event{"usedPercent": 12.5, "windowDurationMins": 10080, "resetsAt": 86400}}
+	report := quotaText("codex", Event{"rateLimitsByLimitId": Event{"codex": windows}}, []string{"claude: pausa", "codex: pausa"}, now)
+	for _, s := range []string{"5 h · 0%", "Semanal · 87,5%", "01/01 às 01h00", "02/01 às 00h00", "codex: pausa"} {
+		if !strings.Contains(report, s) {
+			t.Fatal(report)
+		}
+	}
+	if strings.Contains(report, "claude") {
+		t.Fatal("cross provider")
+	}
+	for _, data := range []Event{nil, {"usedPercent": "0"}, {"usedPercent": -2}, {"usedPercent": 10, "resetsAt": 20}} {
+		got := quotaText("codex", Event{"rateLimits": Event{"primary": data}}, nil, now)
+		if !strings.Contains(got, "indisponível") || strings.Contains(got, "%") {
+			t.Fatal(got)
+		}
+	}
+	if strings.Contains(quotaText("claude", Event{"rateLimits": windows}, nil, now), "%") {
+		t.Fatal("wrong provider")
+	}
+}
+func TestQuotaIsPrivate(t *testing.T) {
+	db, _, _ := panelFixture(t)
+	panelDo(t, db, func(tx *sql.Tx) error {
+		answer, err := command(tx, 1, Event{"kind": "request", "user": owner, "channel": "COTHER", "text": "<@UBOT> cota status"})
+		if err != nil || !strings.Contains(answer, "DM") {
+			t.Fatal(answer, err)
+		}
+		return err
+	})
+}

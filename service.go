@@ -192,6 +192,7 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 		return nil
 	}
 	launch(func() error { return tick(500*time.Millisecond, r.intake) })
+	launch(func() error { return tick(time.Second, func() error { return r.completeQuota(ctx, readLimits) }) })
 	launch(func() error { return tick(350*time.Millisecond, func() error { return r.deliver(ctx, s) }) })
 	launch(func() error { return tick(time.Second, func() error { return r.notify(ctx, s) }) })
 	dispatcher := Dispatcher{DB: r.DB, Clock: time.Now, Foreground: r.perform, Investigation: r.perform}

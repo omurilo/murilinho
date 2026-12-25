@@ -23,7 +23,10 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 
 | Mensagem na DM | Efeito |
 | --- | --- |
+| `ajuda`, `help` ou `comandos` | Abre o menu de comandos por categoria, sem chamar a IA. |
 | `fila status` | Mostra a fila local sem chamar IA. |
+| `cota status` | Na DM do dono, mostra o saldo e a renovação das janelas informadas pelo motor ativo. |
+| `economia status` | Mostra o consumo de tokens registrado localmente. |
 | `motor claude` ou `motor codex` | Seleciona o motor dos próximos pedidos. Cada motor tem sua sessão por thread. |
 | `modelo status` | Consulta o modelo Codex da thread. |
 | `paralelo 4` | Ajusta o limite global entre 1 e 8. O padrão é 3. |
@@ -33,6 +36,8 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 Um complemento da mesma pessoa e motor pode entrar no turno ativo nos primeiros 30 segundos. Os demais pedidos comuns aguardam a vez. Consultas independentes explícitas na DM podem terminar antes da tarefa principal. Usam somente o contexto fornecido, sem ferramentas, e não gravam na sessão principal. Se o provedor não confirmar o isolamento, a consulta vai para revisão.
 
 O bot pode responder a terceiros em mensagens diretas ou menções. Essas consultas ficam isoladas, sem ferramentas. As DMs de terceiros com o bot são espelhadas ao dono. Nas conversas pessoais do dono, a leitura de contexto exige pedido dele e começa com uma janela pequena. A credencial pessoal é usada apenas para leitura. Os dados enviados ao motor podem incluir mensagens do Slack. Confira as políticas do seu time antes de conectar o app.
+
+O comando `cota status` consulta o Codex em segundo plano, sem abrir uma conversa ou ocupar uma vaga de execução. O saldo vem dos percentuais do provedor. Se a integração não informar o limite, o bot avisa que o saldo está indisponível. No Claude Code, use `/usage` para conferir o plano.
 
 ## Operar no Terminal
 

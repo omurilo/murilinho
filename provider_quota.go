@@ -14,22 +14,25 @@ func codexReset(ctx context.Context, root string) float64 {
 }
 
 func readCodexReset(ctx context.Context, root string, args []string) float64 {
+	return quotaWindows(readLimits(ctx, root, args), unixNow())
+}
+func readLimits(ctx context.Context, root string, args []string) Event {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = root
 	input, err := cmd.StdinPipe()
 	if err != nil {
-		return -1
+		return nil
 	}
 	defer input.Close()
 	output, err := cmd.StdoutPipe()
 	if err != nil {
-		return -1
+		return nil
 	}
 	defer output.Close()
 	if cmd.Start() != nil {
-		return -1
+		return nil
 	}
 	defer func() { input.Close(); cancel(); _ = cmd.Wait() }()
 	events := make(chan Event, 16)
@@ -37,23 +40,27 @@ func readCodexReset(ctx context.Context, root string, args []string) float64 {
 	s := providerStream{ctx: ctx, request: ProviderRequest{ReadOnly: true}, events: events, deadline: time.Now().Add(8 * time.Second), beat: time.Now(), write: func(e Event) error { return json.NewEncoder(input).Encode(e) }}
 	client := codexTransport{providerStream: &s}
 	if _, err = client.rpc("initialize", Event{"clientInfo": Event{"name": "murilinho-quota", "version": "1.0"}}); err != nil {
-		return -1
+		return nil
 	}
 	if err = s.write(Event{"method": "initialized", "params": Event{}}); err != nil {
-		return -1
+		return nil
 	}
 	result, err := client.rpc("account/rateLimits/read", Event{})
 	if err != nil {
-		return -1
+		return nil
 	}
-	return quotaWindows(result, float64(time.Now().Unix()))
+	return result
 }
 
-func quotaWindows(result Event, now float64) float64 {
+func codexWindows(result Event) Event {
 	selected := providerObject(providerObject(result["rateLimitsByLimitId"])["codex"])
 	if len(selected) == 0 {
 		selected = providerObject(result["rateLimits"])
 	}
+	return selected
+}
+func quotaWindows(result Event, now float64) float64 {
+	selected := codexWindows(result)
 	if len(selected) == 0 {
 		return -1
 	}

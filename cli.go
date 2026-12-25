@@ -250,7 +250,13 @@ func cli(args []string) error {
 			fmt.Printf("http://127.0.0.1:%d\n", port)
 		}
 		return err
-	case "motor", "quota", "economy", "parallel", "steering":
+	case "quota":
+		body, err := quotaStatus(ctx, db, root, "", readLimits)
+		if err == nil {
+			fmt.Println(body)
+		}
+		return err
+	case "motor", "economy", "parallel", "steering":
 		return transaction(db, func(tx *sql.Tx) error {
 			if action == "motor" {
 				if arg != "status" {
@@ -270,7 +276,7 @@ func cli(args []string) error {
 					return errors.New("use 1 a 8 workers")
 				}
 			}
-			text := map[string]string{"quota": "cota status", "economy": "economia status", "parallel": "paralelo " + arg, "steering": "steering " + arg}[action]
+			text := map[string]string{"economy": "economia status", "parallel": "paralelo " + arg, "steering": "steering " + arg}[action]
 			reply, err := command(tx, 0, Event{"kind": "request", "user": owner, "channel": botDM, "text": strings.TrimSpace(text)})
 			if err != nil {
 				return err
