@@ -341,7 +341,7 @@ func (r Runtime) sendFiles(ctx context.Context, api slackRequest) error {
 		}
 		hint := safeText(err.Error(), 100)
 		if problem != nil && problem.Code == "missing_scope" {
-			hint = "falta o escopo files:write. Use app atualizar no terminal"
+			hint = "falta o escopo files:write. Use app update no terminal"
 		}
 		_, _ = api(ctx, "bot_token", "chat.postMessage", Event{"channel": ch, "thread_ts": thread, "text": "Não consegui enviar o arquivo " + name + ": " + hint + "."})
 		return nil

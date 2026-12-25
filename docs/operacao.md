@@ -35,14 +35,18 @@ Rode dentro da pasta do perfil. `./murilinho help` mostra a lista.
 | `status`, `audit` | Fila e consistência do histórico |
 | `report`, `live` | Gera `STATUS.md` ou acompanha no terminal |
 | `monitor` | Endereço do painel |
-| `motor codex\|claude\|status` | Motor dos próximos pedidos |
-| `permissao perguntar\|perigoso\|admin\|status` | Modo de aprovação |
+| `engine codex\|claude\|status` | Motor dos próximos pedidos |
+| `permission ask\|dangerous\|admin\|status` | Modo de aprovação |
 | `approval-ttl status\|90\|1h30m` | Prazo das aprovações de ferramenta |
 | `parallel N` | Limite de tarefas |
 | `quota`, `economy` | Cotas e uso |
-| `remoto status\|start\|stop\|access` | Acesso remoto |
+| `remote status\|start\|stop\|access` | Acesso remoto |
 | `automation` | Valida `automation.json` |
-| `atualização …`, `atualizar`, `rollback` | Atualizações |
+| `update status\|auto\|manual`, `update channel beta\|stable` | Modo e canal de atualização |
+| `upgrade`, `rollback` | Agenda a troca de versão ou a volta à anterior |
+| `app status\|update` | Escopos do app do Slack |
+
+Os comandos de terminal são em inglês. Os nomes antigos em português (`motor`, `permissao`, `remoto`, `atualização`, `atualizar`) continuam aceitos, para não quebrar scripts existentes. Os comandos enviados pelo Slack seguem em português.
 
 Para manutenção sem cortar trabalho: `drain`, esperar `status` mostrar o controlador inativo, e `start`. `stop` interrompe as execuções, que voltam como pedidos em revisão.
 
@@ -54,10 +58,10 @@ Ações de revisão: retomar, conferir, salvar, concluir, validar a leitura do c
 
 ## Acesso remoto
 
-Exige o arquivo `remote.enabled`. `remoto start`, ou `túnel abrir` na DM, sobe uma porta local protegida por senha e a expõe por um túnel rápido da Cloudflare, usando `cloudflared` se estiver instalado.
+Exige o arquivo `remote.enabled`. `remote start`, ou `túnel abrir` na DM, sobe uma porta local protegida por senha e a expõe por um túnel rápido da Cloudflare, usando `cloudflared` se estiver instalado.
 
 - A senha é aleatória, gerada a cada início e mantida só em memória.
-- Pelo Slack, link e senha saem em duas mensagens efêmeras, só para o dono, na DM do bot. No terminal, `remoto access`.
+- Pelo Slack, link e senha saem em duas mensagens efêmeras, só para o dono, na DM do bot. No terminal, `remote access`.
 - O acesso só é dado como pronto depois de a página de login responder pelo túnel.
 - Sessões duram 12 horas. Tentativas erradas são limitadas por minuto.
 - O túnel fecha quando o controlador para.

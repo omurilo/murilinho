@@ -85,7 +85,7 @@ func TestApprovalTTL(t *testing.T) {
 			t.Fatal(v, reply, n)
 		}
 	}
-	set("30") // map order is random, so fix the value that must survive
+	set("30")
 	for _, v := range []string{"4", "481", "9h", "abc"} {
 		if reply, n := set(v); n != 30 || !strings.Contains(reply, "Use um prazo") {
 			t.Fatal(v, reply, n)

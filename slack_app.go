@@ -84,7 +84,7 @@ func createApp(ctx context.Context, root, name string, credential []byte) (strin
 		return "", false, err
 	}
 	if exists(filepath.Join(root, "app_token")) || exists(filepath.Join(root, "slack-app.json")) {
-		return "", false, errors.New("este perfil já tem um app. Use app atualizar")
+		return "", false, errors.New("este perfil já tem um app. Use app update")
 	}
 	r, err := configCall(ctx, credential, "apps.manifest.create", url.Values{"manifest": {jsonText(m)}, "generate_app_token": {"true"}})
 	if err != nil {
@@ -336,9 +336,9 @@ func appCommand(ctx context.Context, root, action string) error {
 			fmt.Println("O app tem todos os escopos usados.")
 			return nil
 		}
-		fmt.Println("Faltam:\n- " + strings.Join(missing, "\n- ") + "\nUse app atualizar e reinstale o app.")
+		fmt.Println("Faltam:\n- " + strings.Join(missing, "\n- ") + "\nUse app update e reinstale o app.")
 		return nil
-	case "atualizar":
+	case "update", "atualizar":
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
 			return errors.New("execute em um terminal privado")
 		}
@@ -374,5 +374,5 @@ func appCommand(ctx context.Context, root, action string) error {
 		fmt.Println("App atualizado. Reinstale para valer. Se o Slack emitir tokens novos, substitua os arquivos do perfil. Depois confira com app status.")
 		return nil
 	}
-	return errors.New("use app status ou app atualizar")
+	return errors.New("use app status ou app update")
 }
