@@ -62,12 +62,16 @@ func initDB(db *sql.DB) error {
 	return initScheduler(db)
 }
 func openStore(root string, create bool) (*sql.DB, error) {
+	root, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
 	mode := "rw"
 	if create {
 		mode = "rwc"
 	}
-	u := url.URL{Scheme: "file", Path: filepath.Join(root, "engine.sqlite3"), RawQuery: "mode=" + mode + "&_busy_timeout=15000&_journal_mode=WAL&_txlock=immediate&_synchronous=FULL"}
-	db, err := sql.Open("sqlite3", u.String())
+	u := url.URL{Scheme: "file", Path: filepath.Join(root, "engine.sqlite3"), RawQuery: "mode=" + mode + "&_pragma=busy_timeout(15000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_txlock=immediate"}
+	db, err := sql.Open("sqlite", u.String())
 	if err != nil {
 		return nil, err
 	}

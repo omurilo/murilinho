@@ -60,7 +60,7 @@ Para atualizar, drene a fila, confira a parada, faça backup privado consistente
 
 ## Compilar a partir do código
 
-Use Go 1.23 ou posterior com CGO, compilador C e dependências do módulo. No macOS arm64, `./package.sh` compila o código selecionado, testa com o detector de corridas e cria três ZIPs em `dist/`. Os testes usam SQLite temporário, transporte simulado e uma porta local. Para compilar apenas o executável, use `go build -trimpath -o murilinho .`. Para configurar manualmente, siga o guia do Slack em uma pasta de perfil separada.
+Use Go 1.26 ou posterior. O driver modernc.org/sqlite usa o mesmo arquivo SQLite, sem CGO. Em Linux ou macOS, `./package.sh` testa o programa e gera os três ZIPs para macOS Apple Silicon em `dist/`. Para compilar apenas o executável local, use `CGO_ENABLED=0 go build -trimpath -o murilinho .`. O detector de corridas roda separadamente com `CGO_ENABLED=1 go test -race ./...`. Configure o perfil em uma pasta separada conforme o guia do Slack.
 
 ## Releases
 

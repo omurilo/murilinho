@@ -3,7 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 export COPYFILE_DISABLE=1
-[[ "$(go env GOOS)/$(go env GOARCH)" == darwin/arm64 ]] || { echo "Compile no macOS arm64"; exit 1; }
+export CGO_ENABLED=0
+host="$(go env GOHOSTOS)/$(go env GOHOSTARCH)"
+export GOOS="${host%/*}" GOARCH="${host#*/}"
 for entry in identity.json engine.sqlite3 bot_token token app_token events.log; do
   [[ ! -e "$entry" ]] || { echo "Perfil detectado na pasta de código. Distribuição interrompida."; exit 1; }
 done
@@ -14,7 +16,7 @@ src=Murilinho-Go
 mkdir "$stage/$kit" "$stage/$src"
 files=(LICENSE NOTICE README.md SLACK.md slack-manifest.yaml Instalar.command)
 [[ -x Instalar.command ]] || exit 1
-code=(adopt.go adopt_test.go approval.go native.go native_slack.go native_test.go cli.go commands.go consumer.go consumer_test.go daemon_test.go delivery.go delivery_test.go event.go integration_test.go menu.go menu_test.go main.go observe.go panel.go panel_review.go panel_test.go provider.go provider_claude.go provider_codex.go provider_isolation_test.go provider_quota.go quota_status.go provider_test.go queue.go queue_test.go remote.go report.go runtime.go scheduler.go scheduler_test.go service.go slack.go slack_context.go slack_test.go thread_delivery_test.go tunnel.go tunnel_test.go watcher.go watcher_mirror.go watcher_poll.go watcher_socket.go watcher_test.go worker.go)
+code=(adopt.go adopt_test.go approval.go native.go native_slack.go native_test.go cli.go commands.go consumer.go consumer_test.go daemon_test.go delivery.go delivery_test.go event.go integration_test.go menu.go menu_test.go main.go observe.go panel.go panel_review.go panel_test.go provider.go provider_claude.go provider_codex.go provider_isolation_test.go provider_quota.go quota_status.go provider_test.go queue.go queue_test.go remote.go report.go runtime.go scheduler.go scheduler_test.go service.go store_test.go slack.go slack_context.go slack_test.go thread_delivery_test.go tunnel.go tunnel_test.go watcher.go watcher_mirror.go watcher_poll.go watcher_socket.go watcher_test.go worker.go)
 for name in "${files[@]}" "${code[@]}" go.mod go.sum schema.sql monitor.html PERSONA.example.md .gitignore package.sh RELEASE.md check-release.sh; do
   [[ -f "$name" && ! -L "$name" ]] || exit 1
   cp "$name" "$stage/$src/"
@@ -24,11 +26,26 @@ cp .github/workflows/release.yml "$stage/$src/.github/workflows/"
 cp .githooks/pre-commit "$stage/$src/.githooks/"
 cp "${files[@]}" "$stage/$kit/"
 cd "$stage/$src"
+sqlite_dir="$(go list -m -f '{{.Dir}}' modernc.org/sqlite)"
+[[ -n "$sqlite_dir" ]]
+for license in LICENSE LICENSE-SQLITE LICENSE-3RD-PARTY.md; do
+  printf '\nmodernc.org/sqlite · %s\n\n' "$license" >> NOTICE
+  cat "$sqlite_dir/$license" >> NOTICE
+done
+cp NOTICE "$stage/$kit/NOTICE"
 go vet ./...
-go test -race ./...
-go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/$kit/murilinho" .
+go test ./...
+if [[ "$host" != darwin/arm64 ]]; then
+  go build -trimpath -buildvcs=false -o "$stage/smoke" .
+  "$stage/smoke" --help >/dev/null
+fi
+GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/$kit/murilinho" .
 cd "$stage"
-"$kit/murilinho" --help >/dev/null
+go version -m "$kit/murilinho" > build-info
+for setting in CGO_ENABLED=0 GOOS=darwin GOARCH=arm64; do
+  grep -Eq "build[[:space:]]+$setting$" build-info
+done
+file "$kit/murilinho" | grep -E 'Mach-O.*arm64'
 bash -n "$kit/Instalar.command"
 zip -Xqr Murilinho-macOS-arm64.zip "$kit"
 zip -Xqr Murilinho-Go.zip "$src"
@@ -40,7 +57,9 @@ unzip -q murilinho-darwin-arm64.zip -d verify
 unzip -q Murilinho-macOS-arm64.zip -d verify
 cmp verify/murilinho "verify/$kit/murilinho"
 test -x "verify/$kit/Instalar.command"
-verify/murilinho --help >/dev/null
+if [[ "$host" == darwin/arm64 ]]; then
+  verify/murilinho --help >/dev/null
+fi
 for z in *.zip; do
   unzip -tq "$z"
   mv "$z" ../
