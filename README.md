@@ -70,6 +70,38 @@ cd "$HOME/Library/Application Support/Murilinho"
 
 `drain` deixa os trabalhos atuais terminarem antes de sair. Confira `status` até o controlador ficar inativo. Use `start` para voltar. `stop` interrompe o serviço e pode exigir revisão. O painel fica em loopback e permite conferir etapas, aprovações e retomadas. A aprovação válida retoma o pedido elegível. Uma entrega incerta ou etapa pendente de conferência pode exigir revisão. O acesso remoto é opcional e fica desligado por padrão.
 
+### Comandos agendados e manter o computador acordado
+
+Opcional. Crie `automation.json` na pasta privada do perfil, gravável só por você (`chmod 600`). O controlador lê o arquivo ao iniciar. Use `./murilinho automação` para validar e ver o resumo.
+
+```json
+{
+  "keep_awake": { "enabled": true },
+  "schedules": [
+    {
+      "name": "renovar-acesso",
+      "check": ["minha-ferramenta", "status"],
+      "command": ["minha-ferramenta", "login"],
+      "every": "6h",
+      "run_at_start": true
+    }
+  ]
+}
+```
+
+| Campo | Efeito |
+| --- | --- |
+| `command` | Lista de argumentos, executada sem shell. Prefira o caminho completo do programa. |
+| `check` | Opcional. Se terminar com sucesso, o acesso continua válido e `command` não roda. |
+| `every` | Intervalo de 1m ou mais, como `20m` ou `6h`. |
+| `timeout` | Limite da execução. O padrão é `10m`. |
+| `run_at_start` | Executa também quando o controlador inicia. |
+| `os` | Restringe a `darwin`, `linux` ou `windows`. |
+
+`keep_awake` impede a suspensão enquanto o controlador estiver ativo. O padrão usa `caffeinate` no macOS, `systemd-inhibit` no Linux e `SetThreadExecutionState` pelo PowerShell no Windows. `display` mantém também a tela ligada. Para outro programa, defina `keep_awake.command` por sistema, com `{pid}` no lugar do processo do controlador, por exemplo `{"linux": ["meu-inibidor", "--pid={pid}"]}`.
+
+O log local registra o nome do agendamento e o resultado, sem argumentos nem saída. Deixe senhas e tokens fora do arquivo. Uma falha de comando não interrompe o controlador.
+
 ## Atualizações
 
 Nas versões com atualizador, o binário de release deve ficar em `./murilinho` na pasta privada do perfil (permissões 700, macOS Apple Silicon). O assistente pergunta se deve instalar automaticamente. Por padrão o bot consulta o GitHub a cada seis horas enquanto estiver ativo e só avisa o dono sobre versões estáveis novas. O link da DM abre as notas da versão.
