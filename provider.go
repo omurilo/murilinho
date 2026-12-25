@@ -311,10 +311,7 @@ func runProviderCommand(ctx context.Context, r ProviderRequest, args []string) (
 		return r.Session, "", nil, providerFailure("transport_error")
 	}
 	cmd := exec.Command(args[0], args[1:]...)
-	cmd.Dir = r.Root
-	if exists(filepath.Join(r.Root, "work")) && !exists(filepath.Join(r.Root, "engine.enabled")) {
-		cmd.Dir = filepath.Join(r.Root, "work")
-	}
+	cmd.Dir = engineDir(r.Root)
 	cmd.Env = append(os.Environ(), "MURILINHO_ENGINE="+r.Motor)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	in, e := cmd.StdinPipe()

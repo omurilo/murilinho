@@ -116,13 +116,26 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	}
 	if err == nil {
 		prompt := r.prompt(j, history, shared, notes, permission, readOnly) + grant
+		if !readOnly {
+			found := collectFiles(e, history)
+			if len(found) > 0 {
+				_, _ = r.DB.Exec("UPDATE job_runs SET stage='Baixando anexos' WHERE id=?", run)
+			}
+			s := Slack{Root: r.Root}
+			files, fileErr := s.downloadFiles(ctx, s.request, j.ID, found)
+			if fileErr != nil {
+				files = []Event{{"error": "não foi possível preparar a pasta de anexos"}}
+			}
+			prompt += filesPrompt(r.Root, j.ID, files)
+		}
 		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: j.Model, Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest}
 		req.Observe = func(v Event) error { return r.observe(j.ID, run, v) }
 		if !readOnly {
 			req.Permission = permissionMode(r.DB)
 			// Read the mode on every action, so tightening it affects running jobs.
 			req.Auto = func(method string, p Event) bool {
-				return autoApproved(permissionMode(r.DB), r.Root, method, p) || runApproved(r.DB, run, method, p)
+				mode := permissionMode(r.DB)
+				return autoApproved(mode, r.Root, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) || runApproved(r.DB, run, method, p)
 			}
 			req.Approve = func(method string, p Event) bool {
 				return r.waiting(ctx, e, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
@@ -140,6 +153,17 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		}
 	}
 	public, handoff := splitHandoff(answer)
+	var outbox []outgoing
+	if err == nil && !readOnly {
+		var held []string
+		outbox, held = scanOutbox(r.Root, j.ID)
+		if len(held) > 0 {
+			public = strings.TrimSpace(public + "\n\n" + strings.Join(held, "\n"))
+		}
+		if public == "" && len(outbox) > 0 {
+			public = "Segue o arquivo."
+		}
+	}
 	if err == nil && public == "" {
 		cause = "transport:empty_response"
 	}
@@ -231,6 +255,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			return err
 		}
 		if _, err := tx.Exec("INSERT OR REPLACE INTO review_outcomes VALUES(?,?)", j.ID, outcome); err != nil {
+			return err
+		}
+		if err := queueFiles(tx, j.ID, outbox); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("UPDATE jobs SET status='ready',response=?,error=NULL,updated=? WHERE id=? AND status='running'", public, now, j.ID); err != nil {

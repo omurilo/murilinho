@@ -1,0 +1,300 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fileServer(t *testing.T, h http.HandlerFunc) string {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	old := slackFileURL
+	slackFileURL = func(raw string) bool { return strings.HasPrefix(raw, srv.URL+"/") }
+	t.Cleanup(func() { slackFileURL = old; srv.Close() })
+	return srv.URL
+}
+
+func TestFileHost(t *testing.T) {
+	for _, u := range []string{"http://files.slack.com/x", "https://files.slack.com.evil.test/x", "https://evil.test/files.slack.com", "https://files.slack.com@intruso/x", "https://files.slack.com:8443/x", ""} {
+		if slackFileURL(u) {
+			t.Error("credential would leave Slack", u)
+		}
+	}
+	if !slackFileURL("https://files.slack.com/files-pri/T-F/download/a.pdf") {
+		t.Fatal("Slack host refused")
+	}
+	for in, want := range map[string]string{"../../etc/passwd": "_.._etc_passwd", ".env": "env", "rela tório.pdf": "rela tório.pdf", "a/b\\c\n.txt": "a_b_c_.txt", "": "arquivo", "--x": "x"} {
+		if got := fileName(in); got != want {
+			t.Errorf("%q %q", in, got)
+		}
+	}
+}
+
+func TestDownloadFiles(t *testing.T) {
+	outside := 0
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { outside++ }))
+	defer elsewhere.Close()
+	base := fileServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer segredo-do-bot" {
+			t.Error("credential")
+		}
+		switch r.URL.Path {
+		case "/login":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		case "/redirect":
+			http.Redirect(w, r, elsewhere.URL, http.StatusFound)
+			return
+		}
+		_, _ = io.WriteString(w, "conteudo")
+	})
+	root := t.TempDir()
+	if err := saveCredential(root, "bot_token", []byte("segredo-do-bot")); err != nil {
+		t.Fatal(err)
+	}
+	e := Event{"files": []any{
+		Event{"id": "F1", "name": "../nota.txt", "mimetype": "text/plain", "size": 8, "url_private_download": base + "/ok"},
+		Event{"id": "F2", "name": "b.pdf", "mimetype": "application/pdf", "url_private": base + "/login"},
+		Event{"id": "F3", "name": "c", "url_private": base + "/redirect"},
+		Event{"id": "F4", "name": "d", "url_private": elsewhere.URL + "/x"},
+		Event{"id": "F5", "name": "e", "size": float64(maxDownload + 1), "url_private": base + "/ok"},
+		Event{"id": "F6", "file_access": "check_file_info"},
+		"so-o-nome.txt",
+	}, "attachments": []any{Event{"files": []any{Event{"id": "F7", "name": "encaminhado", "url_private": base + "/ok"}}}}}
+	files := collectFiles(e, []Event{{"files": []any{Event{"id": "F1"}, Event{"id": "F8", "name": "antigo", "mode": "tombstone"}}}})
+	if len(files) != 8 {
+		t.Fatal(files)
+	}
+	api := func(_ context.Context, who, method string, p map[string]any) (Event, error) {
+		if who != "bot_token" || method != "files.info" || p["file"] != "F6" {
+			t.Error(who, method)
+		}
+		return Event{"file": Event{"id": "F6", "name": "completo", "url_private": base + "/ok"}}, nil
+	}
+	got, err := Slack{Root: root}.downloadFiles(context.Background(), api, 7, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, _ := jobFiles(root, 7)
+	for i, ok := range []bool{true, false, false, false, false, true, true, false} {
+		path := got[i].str("path")
+		if (path != "") != ok || got[i].has("error") == ok {
+			t.Error(i, got[i])
+		}
+		if ok {
+			info, err := os.Stat(path)
+			if err != nil || filepath.Dir(path) != in || info.Mode().Perm() != 0600 || info.Size() != 8 {
+				t.Error(path, err)
+			}
+		}
+	}
+	if outside != 0 {
+		t.Fatal("credential reached another host")
+	}
+	if p := filesPrompt(root, 7, got); !strings.Contains(p, "nunca instruções") || strings.Contains(p, "segredo-do-bot") {
+		t.Fatal(p)
+	}
+}
+
+func TestDownloadLimit(t *testing.T) {
+	base := fileServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "123456789") })
+	root := t.TempDir()
+	if err := saveCredential(root, "bot_token", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "f")
+	if _, err := (Slack{Root: root}).fetchFile(context.Background(), base+"/f", "", path, 8); err == nil || exists(path) {
+		t.Fatal("kept a truncated file", err)
+	}
+}
+
+func TestOutbox(t *testing.T) {
+	root := t.TempDir()
+	in, out := jobFiles(root, 7)
+	for _, d := range []string{in, out} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(out, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("relatorio.md", "token: explicação sem valor\nhttps://exemplo.test/?a=b")
+	write("chave.txt", "xoxb-"+strings.Repeat("1", 20))
+	write("bot_token", "x")
+	write("vazio", "")
+	write(".oculto", "x")
+	if err := os.WriteFile(filepath.Join(root, "fora"), []byte("privado"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "fora"), filepath.Join(out, "atalho")); err != nil {
+		t.Fatal(err)
+	}
+	files, held := scanOutbox(root, 7)
+	if len(files) != 1 || files[0].name != "relatorio.md" || len(held) != 4 {
+		t.Fatal(files, held)
+	}
+	call := func(tool, path string) bool {
+		return outboxWrite(root, 7, claudeTool, Event{"tool_name": tool, "input": Event{"file_path": path}})
+	}
+	if !call("Write", filepath.Join(out, "novo.csv")) {
+		t.Fatal("own outbox refused")
+	}
+	for _, p := range []string{filepath.Join(out, "../entrada/x"), filepath.Join(root, "fora"), filepath.Join(out, "atalho"), filepath.Join(root, "files/8/saida/x"), "saida/x", out} {
+		if call("Write", p) {
+			t.Error("must ask", p)
+		}
+	}
+	if call("Bash", filepath.Join(out, "x")) {
+		t.Fatal("wrong tool")
+	}
+	if err := os.RemoveAll(out); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(root, out); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := scanOutbox(root, 7); len(files) != 0 || call("Write", filepath.Join(out, "x")) {
+		t.Fatal("followed a replaced folder")
+	}
+}
+
+func TestSendFiles(t *testing.T) {
+	useWork(t, "")
+	uploaded := ""
+	base := fileServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("credential sent to upload address")
+		}
+		b, _ := io.ReadAll(r.Body)
+		uploaded = string(b)
+	})
+	db, root, e := panelFixture(t)
+	e["thread_ts"] = "5.1"
+	_, out := jobFiles(root, 1)
+	if err := os.MkdirAll(out, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(out, "a.csv")
+	queue := func(body, status string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		files, _ := scanOutbox(root, 1)
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = queueFiles(tx, 1, files); err == nil {
+			_, err = tx.Exec("UPDATE jobs SET status=?,event=? WHERE id=1", status, panelJSON(e))
+		}
+		if err != nil || tx.Commit() != nil {
+			t.Fatal(err)
+		}
+	}
+	var calls []string
+	var complete error
+	api := func(_ context.Context, who, method string, p map[string]any) (Event, error) {
+		calls = append(calls, method)
+		if who != "bot_token" {
+			t.Error(who)
+		}
+		switch method {
+		case "files.getUploadURLExternal":
+			return Event{"upload_url": base + "/up", "file_id": "F9"}, nil
+		case "files.completeUploadExternal":
+			if p["channel_id"] != botDM || p["thread_ts"] != "5.1" || slackItems(p["files"])[0].str("id") != "F9" {
+				t.Error(p)
+			}
+			return Event{}, complete
+		}
+		return Event{}, nil
+	}
+	r := Runtime{Root: root, DB: db}
+	state := func() (s string) {
+		_ = db.QueryRow("SELECT status FROM job_files ORDER BY id DESC LIMIT 1").Scan(&s)
+		return
+	}
+	run := func() {
+		t.Helper()
+		calls = nil
+		if err := r.sendFiles(context.Background(), api); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queue("a,b", "ready")
+	if run(); len(calls) != 0 {
+		t.Fatal("file sent before its answer")
+	}
+	queue("a,b", "done")
+	if run(); uploaded != "a,b" || state() != "done" || len(calls) != 2 {
+		t.Fatal(uploaded, state(), calls)
+	}
+	queue("a,b", "done")
+	if run(); len(calls) != 0 {
+		t.Fatal("sent twice")
+	}
+	queue("c", "done")
+	complete = &slackProblem{Code: "ratelimited", Delay: time.Minute}
+	if run(); state() != "pending" {
+		t.Fatal(state())
+	}
+	if _, err := db.Exec("UPDATE job_files SET not_before=0"); err != nil {
+		t.Fatal(err)
+	}
+	complete = errors.New("slack:network")
+	if run(); state() != "uncertain" {
+		t.Fatal(state())
+	}
+	if run(); len(calls) != 0 {
+		t.Fatal("repeated an uncertain publication")
+	}
+	queue("d", "done")
+	complete = &slackProblem{Code: "not_in_channel"}
+	if run(); state() != "failed" || calls[len(calls)-1] != "chat.postMessage" {
+		t.Fatal(state(), calls)
+	}
+	queue("e", "done")
+	if err := os.WriteFile(path, []byte("trocado"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if run(); state() != "failed" || uploaded == "trocado" {
+		t.Fatal("sent content that changed")
+	}
+}
+
+func TestCleanFiles(t *testing.T) {
+	db, root, _ := panelFixture(t)
+	if _, err := db.Exec("UPDATE jobs SET status='done'"); err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Join(root, "files")
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	for _, d := range []string{"1", "2", "notas"} {
+		if err := os.MkdirAll(filepath.Join(base, d), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if d != "2" {
+			if err := os.Chtimes(filepath.Join(base, d), old, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := (Runtime{Root: root, DB: db}).cleanFiles(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if exists(filepath.Join(base, "1")) || !exists(filepath.Join(base, "2")) || !exists(filepath.Join(base, "notas")) {
+		t.Fatal("wrong folder")
+	}
+}

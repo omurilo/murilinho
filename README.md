@@ -113,6 +113,14 @@ Escolha um canal para usar como a DM, sem mencionar o bot a cada mensagem. Convi
 
 No canal escolhido, o bot lê suas mensagens e respostas em threads, aceita os comandos e envia os botões de aprovação na thread do pedido. Aprovações de pedidos feitos em outros canais também vão para ele. O bot só recebe ordens da sua conta. Outras pessoas no canal veem as respostas e as ações enviadas para aprovação, então prefira um canal privado só com você e o bot. A senha do túnel continua sendo enviada só na DM.
 
+### Anexos
+
+Mande arquivos junto do pedido, na DM, no canal de trabalho ou marcando o bot. Ele baixa os anexos da mensagem, de mensagens encaminhadas e da thread para a pasta privada do pedido, e o motor lê dali. Limites por pedido: 10 arquivos, 50 MB cada, 150 MB no total.
+
+Peça um arquivo e o bot publica na thread, junto da resposta. No modo perigoso, gravar com a ferramenta de arquivos nessa pasta de saída não pede aprovação. Arquivos com formato de credencial conhecido ficam retidos, e a resposta avisa. As pastas são apagadas depois de sete dias.
+
+O bot só alcança arquivos de conversas em que ele está. Anexos de pedidos de convidados não são baixados.
+
 ### Modos de permissão
 
 Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permissao MODO` no terminal.
