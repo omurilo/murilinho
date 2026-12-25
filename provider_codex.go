@@ -268,6 +268,10 @@ func (s *providerStream) codex() error {
 		params["sandbox"] = "read-only"
 		params["approvalPolicy"] = "never"
 	}
+	if s.request.Reader {
+		// Nothing is written without a decision, not even in the workspace.
+		params["sandbox"] = "read-only"
+	}
 	if s.request.Investigation {
 		// Native ThreadStartParams.isolatedDynamicTools excludes inherited
 		// instructions, MCP and built-ins. Require positive acknowledgement

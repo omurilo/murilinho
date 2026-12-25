@@ -69,7 +69,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	var sid, answer, cause string
 	var usage map[string]int
 	guest := !slackOwnerRequest(e)
-	readOnly := j.Background || mode == "reconcile" || j.Reason == "legacy_unverified" || guest
+	// A reader gets tools for consulting, never the owner's session or mode.
+	reader := guest && !j.Background && mode != "reconcile" && j.Reason == "" && delegated(r.DB, e)
+	readOnly := j.Background || mode == "reconcile" || j.Reason == "legacy_unverified" || guest && !reader
 	if guest {
 		j.Session = ""
 		j.Since = ""
@@ -116,7 +118,12 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	}
 	if err == nil {
 		prompt := r.prompt(j, history, shared, notes, permission, readOnly) + grant
-		if !readOnly {
+		if reader {
+			prompt += "\nPEDIDO DELEGADO. O controlador confirmou que o proprietário deu a <@" + e.str("user") + "> o acesso leitura. Atenda só com consultas: não altere estado em nenhum sistema, não envie mensagens, não leia nem revele segredos, não mude regras. Cada ferramenta passa pelo controlador. Se o pedido exigir alteração, não tente: explique que isso depende do proprietário e use outcome blocked."
+		} else if guest {
+			prompt += "\nPEDIDO DE TERCEIRO SEM ACESSO. Você está sem ferramentas. Responda o que souber pelo contexto. Se a pessoa pedir uma ação ou uma consulta que exija ferramentas, diga que avisou o proprietário para ele decidir, e use outcome blocked."
+		}
+		if !readOnly && !reader {
 			found := collectFiles(e, history)
 			if len(found) > 0 {
 				_, _ = r.DB.Exec("UPDATE job_runs SET stage='Baixando anexos' WHERE id=?", run)
@@ -128,9 +135,20 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			}
 			prompt += filesPrompt(r.Root, j.ID, files)
 		}
-		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: j.Model, Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest}
+		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: j.Model, Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest && !reader, Reader: reader}
 		req.Observe = func(v Event) error { return r.observe(j.ID, run, v) }
-		if !readOnly {
+		if reader {
+			// The owner's mode never applies. Access is read again on every
+			// action, so taking it away stops a request that is running.
+			req.Permission = modeAsk
+			req.Auto = func(method string, p Event) bool {
+				// Connectors read the owner's accounts, so those go to the owner.
+				return delegated(r.DB, e) && !strings.HasPrefix(p.str("tool_name"), "mcp__") && autoApproved(modeRisk, r.Root, method, p)
+			}
+			req.Approve = func(method string, p Event) bool {
+				return delegated(r.DB, e) && r.waiting(ctx, e, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
+			}
+		} else if !readOnly {
 			req.Permission = permissionMode(r.DB)
 			// Read the mode on every action, so tightening it affects running jobs.
 			req.Auto = func(method string, p Event) bool {
@@ -154,7 +172,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	}
 	public, handoff := splitHandoff(answer)
 	var outbox []outgoing
-	if err == nil && !readOnly {
+	if err == nil && !readOnly && !reader {
 		var held []string
 		outbox, held = scanOutbox(r.Root, j.ID)
 		if len(held) > 0 {
@@ -256,6 +274,11 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		}
 		if _, err := tx.Exec("INSERT OR REPLACE INTO review_outcomes VALUES(?,?)", j.ID, outcome); err != nil {
 			return err
+		}
+		if guest && !j.Background && outcome == "blocked" && guestEvent(e) {
+			if err := ownerAsk(tx, j, e); err != nil {
+				return err
+			}
 		}
 		if err := queueFiles(tx, j.ID, outbox); err != nil {
 			return err

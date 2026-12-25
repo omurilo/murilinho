@@ -130,10 +130,13 @@ func panelClean(s string, n int) string {
 	return string(v)
 }
 func authAudit(tx *sql.Tx, id, aid int64, action, source string) error {
+	return authAuditAs(tx, owner, id, aid, action, source)
+}
+func authAuditAs(tx *sql.Tx, actor string, id, aid int64, action, source string) error {
 	if err := panelExec(tx, "INSERT INTO authorization_versions VALUES(?,1) ON CONFLICT(job_id) DO UPDATE SET version=version+1", id); err != nil {
 		return err
 	}
-	return panelExec(tx, "INSERT INTO authorization_audit(job_id,authorization_id,at,action,actor,source) VALUES(?,?,?,?,?,?)", id, aid, panelNow(), action, owner, source)
+	return panelExec(tx, "INSERT INTO authorization_audit(job_id,authorization_id,at,action,actor,source) VALUES(?,?,?,?,?,?)", id, aid, panelNow(), action, actor, source)
 }
 func activeGrant(tx *sql.Tx, id, run int64) bool {
 	var v int
@@ -144,7 +147,8 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 	if err != nil {
 		return 0, err
 	}
-	if !panelOwner(panelDecode(job.str("event"))) {
+	// A delegated request only ever proposes actions of its own execution.
+	if e := panelDecode(job.str("event")); !panelOwner(e) && !(run != 0 && delegated(tx, e)) {
 		return 0, panelError("Autoria do pedido não confirmada.")
 	}
 	text = strings.TrimSpace(text)
@@ -209,16 +213,26 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 	return aid, authAudit(tx, id, aid, "propose", source)
 }
 func decideGrant(tx *sql.Tx, id, aid int64, action, source, key string) (string, error) {
+	return decideGrantAs(tx, owner, id, aid, action, source, key)
+}
+
+// The owner decides anything. A reader decides only the action that was
+// addressed to them, on their own request, while the access lasts.
+func decideGrantAs(tx *sql.Tx, actor string, id, aid int64, action, source, key string) (string, error) {
 	job, err := panelOne(tx, "SELECT * FROM jobs WHERE id=?", id)
 	if err != nil {
 		return "", err
 	}
-	if !panelOwner(panelDecode(job.str("event"))) {
-		return "", panelError("Autoria não confirmada.")
-	}
 	row, err := panelOne(tx, "SELECT * FROM task_authorizations WHERE id=? AND job_id=?", aid, id)
 	if err != nil {
 		return "", err
+	}
+	origin := panelDecode(job.str("event"))
+	if !panelOwner(origin) && !(row.str("scope") == nativeScope && guestEvent(origin)) {
+		return "", panelError("Autoria não confirmada.")
+	}
+	if actor != owner && (actor == "" || action == "revoke" || row.str("scope") != nativeScope || row.str("actor") != actor || origin.str("user") != actor || !delegated(tx, origin)) {
+		return "", panelError("Só o proprietário decide esta ação.")
 	}
 	state := map[string]string{"grant": "granted", "deny": "denied", "revoke": "revoked"}[action]
 	if state == "" || row.str("status") != "pending" && !(state == "revoked" && row.str("status") == "granted") || panelTime(row["expires_at"]) <= panelNow() {
@@ -249,10 +263,10 @@ func decideGrant(tx *sql.Tx, id, aid int64, action, source, key string) (string,
 		}
 		event = key
 	}
-	if err = panelExec(tx, "UPDATE task_authorizations SET status=?,decided_at=?,actor=?,source=?,decision_event=coalesce(?,decision_event) WHERE id=?", state, panelNow(), owner, source, event, aid); err != nil {
+	if err = panelExec(tx, "UPDATE task_authorizations SET status=?,decided_at=?,actor=?,source=?,decision_event=coalesce(?,decision_event) WHERE id=?", state, panelNow(), actor, source, event, aid); err != nil {
 		return "", err
 	}
-	if err = authAudit(tx, id, aid, action, source); err != nil {
+	if err = authAuditAs(tx, actor, id, aid, action, source); err != nil {
 		return "", err
 	}
 	msg := fmt.Sprintf("Autorização #%d do pedido #%d: %s.", aid, id, state)
@@ -349,7 +363,21 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	origin := panelDecode(rawOrigin)
 	place, thread := approvalPlace(origin)
 	msg := approvalNotice(label, proposal, origin.str("text"), jobID, aid)
-	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID}), msg, now, now, "system:"+key) != nil || tx.Commit() != nil {
+	notice := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID}
+	if !panelOwner(origin) {
+		who := origin.str("user")
+		if readerMayApprove(method, params) {
+			// The reader answers where they asked. The owner can still decide in the DM.
+			notice["channel"], notice["thread_ts"], notice["approver"] = origin.str("channel"), origin.thread(), who
+			msg = "<@" + who + ">, preciso da sua aprovação. Seu acesso é de leitura: libere só se for consulta.\n" + msg
+			if panelExec(tx, "UPDATE task_authorizations SET actor=? WHERE id=?", who, aid) != nil {
+				return false
+			}
+		} else {
+			msg = "Pedido de <@" + who + ">, que tem acesso de leitura. Esta ação não parece consulta, por isso veio para você.\n" + msg
+		}
+	}
+	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(notice), msg, now, now, "system:"+key) != nil || tx.Commit() != nil {
 		return false
 	}
 	defer func() {

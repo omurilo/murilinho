@@ -73,6 +73,10 @@ func (e Event) thread() string {
 }
 func (e Event) conversation() string { return e.str("channel") + ":" + e.thread() }
 func (e Event) destination() (string, string) {
+	if e.str("kind") == "system_notice" && e.has("approver") {
+		// Written only by the controller, for a reader's own request.
+		return e.str("channel"), e.str("thread_ts")
+	}
 	if e.str("kind") == "system_notice" || e.str("channel") == selfDM {
 		if ch := e.str("channel"); ch != "" && ch != botDM && ch == workChannel() {
 			return ch, e.str("thread_ts")

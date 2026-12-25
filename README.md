@@ -38,7 +38,21 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 
 Um complemento da mesma pessoa e motor pode entrar no turno ativo nos primeiros 30 segundos. Os demais pedidos comuns aguardam a vez. Consultas independentes explícitas na DM podem terminar antes da tarefa principal. Usam somente o contexto fornecido, sem ferramentas, e não gravam na sessão principal. Se o provedor não confirmar o isolamento, a consulta vai para revisão.
 
-O bot pode responder a terceiros em mensagens diretas ou menções. Essas consultas ficam isoladas, sem ferramentas. As DMs de terceiros com o bot são espelhadas ao dono. Nas conversas pessoais do dono, a leitura de contexto exige pedido dele e começa com uma janela pequena. A credencial pessoal é usada apenas para leitura. Os dados enviados ao motor podem incluir mensagens do Slack. Confira as políticas do seu time antes de conectar o app.
+O bot pode responder a terceiros em mensagens diretas ou menções. Essas consultas ficam isoladas, sem ferramentas. Se a pessoa pedir algo que exija ferramentas, o dono recebe um aviso para decidir.
+
+### Delegar acessos
+
+Só o dono executa comandos e ferramentas. Ele pode delegar acessos a outras pessoas, na DM do bot ou no canal de trabalho.
+
+| Mensagem do dono | Efeito |
+| --- | --- |
+| `acesso status` | Lista os acessos delegados e os prazos. |
+| `acesso dar @pessoa leitura 2h` | Delega um acesso. O prazo é opcional e aceita `m`, `h` ou `d`. |
+| `acesso tirar @pessoa leitura` | Retira um acesso. Use `tudo` para retirar todos. Vale já para pedidos em andamento. |
+
+Os acessos são `leitura`, `fila`, `economia`, `modelo`, `paralelo` e `steering`. Os cinco últimos liberam o comando local de mesmo nome por DM ou menção ao bot.
+
+Com `leitura`, os pedidos da pessoa rodam com ferramentas só para consulta, em sessão separada da do dono, sem anexos e sem envio de arquivos. Leituras conhecidas passam sem perguntar. Um comando de shell não reconhecido, que não pareça alteração, é aprovado pela própria pessoa, na thread em que ela pediu. Alterações, edições de arquivo, conectores, credenciais e o botão de liberar o pedido todo continuam com o dono. Cada concessão, retirada, uso e decisão fica registrada na auditoria. As DMs de terceiros com o bot são espelhadas ao dono. Nas conversas pessoais do dono, a leitura de contexto exige pedido dele e começa com uma janela pequena. A credencial pessoal é usada apenas para leitura. Os dados enviados ao motor podem incluir mensagens do Slack. Confira as políticas do seu time antes de conectar o app.
 
 O comando `cota status` consulta o Codex em segundo plano, sem abrir uma conversa ou ocupar uma vaga de execução. O saldo vem dos percentuais do provedor. Se a integração não informar o limite, o bot avisa que o saldo está indisponível. No Claude Code, use `/usage` para conferir o plano.
 
