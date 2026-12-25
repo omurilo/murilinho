@@ -214,6 +214,12 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 	launch(func() error { return tick(time.Second, func() error { return r.sendFiles(ctx, s.request) }) })
 	launch(func() error { return tick(6*time.Hour, func() error { return r.cleanFiles(time.Now()) }) })
 	launch(func() error { return tick(time.Second, func() error { return r.notify(ctx, s) }) })
+	// Optional and never fatal: a bad file or command must not stop the service.
+	if auto, err := loadAutomation(r.Root); err != nil {
+		automationLog("config", "ignorada, "+err.Error())
+	} else if auto != nil && watch {
+		launch(func() error { auto.run(ctx, r.Root); return nil })
+	}
 	updates := make(chan *replacement)
 	if watch {
 		launch(func() error { r.watchUpdates(ctx, updates); return nil })

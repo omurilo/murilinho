@@ -1,0 +1,177 @@
+# Arquitetura
+
+## Visão geral
+
+```mermaid
+flowchart LR
+  Slack[(Slack)] -->|Socket Mode e polling| Watcher
+  Watcher -->|linhas JSON| Log[events.log]
+  Log -->|intake| Jobs[(engine.sqlite3)]
+  Jobs --> Dispatcher
+  Dispatcher --> Worker
+  Worker -->|app-server| Codex[Codex CLI]
+  Worker -->|stream-json| Claude[Claude Code]
+  Worker -->|resposta| Jobs
+  Jobs -->|deliver| Slack
+  Jobs --- Painel[Painel local]
+```
+
+Tudo roda em um processo (`murilinho serve`). O watcher só grava eventos em `events.log`; a fila só lê desse arquivo. Essa separação permite reiniciar sem perder nem repetir eventos: o cursor de leitura fica no banco e só avança em linhas completas.
+
+## Ciclo de vida do processo
+
+| Comando | O que faz |
+| --- | --- |
+| `setup` | Recusa pasta de código ou perfil legado, pede as credenciais no terminal, valida as duas identidades no Slack, cria o banco, `identity.json`, `work/` e `PERSONA.md` (só se não existir) |
+| `start` | Remove `supervision.disabled` e sobe `serve` em segundo plano, com log em `go-engine.log`. Exige 256 MB livres em disco |
+| `supervise` | Igual ao `start`, mas não faz nada se `supervision.disabled` existir. Também gera `STATUS.md` |
+| `serve` | Roda o controlador neste terminal |
+| `drain` | Grava `supervision.disabled` e envia SIGUSR1: para de pegar pedidos novos, espera os atuais e sai |
+| `stop` | Grava `supervision.disabled` e envia SIGTERM |
+
+`serve` segura dois bloqueios: `consumer.lock` (um só consumidor de eventos por perfil) e `go-engine.pid` (PID do controlador). Antes de atender, confere a identidade ao vivo no Slack contra a registrada no banco.
+
+### Rotinas do serviço
+
+`Runtime.serve` (`service.go`) lança estas rotinas. Erro em qualquer uma derruba o serviço, exceto a automação, que nunca é fatal.
+
+| Rotina | Intervalo | Função |
+| --- | --- | --- |
+| `servePanel` | contínua | Painel em `127.0.0.1` |
+| `Watch` | contínua | Leitura do Slack |
+| `intake` | 500 ms | Leva `events.log` para a fila e expira autorizações vencidas |
+| `handleTunnel` | 400 ms | Comandos do túnel |
+| `completeQuota` | 1 s | Respostas de `cota status` |
+| `deliver` | 350 ms | Publica respostas prontas |
+| `sendFiles` | 1 s | Envia arquivos de saída |
+| `cleanFiles` | 6 h | Remove pastas de arquivos antigas |
+| `notify` | 1 s | Avisos de pedidos em revisão |
+| automação | conforme config | Comandos agendados e manter acordado |
+| `watchUpdates` | 3 s | Verifica pedidos de atualização |
+| `Dispatcher.Serve` | 100 ms ocioso | Reserva e executa pedidos |
+
+### Reinício e atualização
+
+Ao iniciar, `recoverJobs` leva todo pedido que estava `running` para `needs_review` com a causa `restart_resume`. O controlador nunca reexecuta sozinho um pedido interrompido, porque não sabe quais efeitos já aconteceram.
+
+Na atualização, `watchUpdates` prepara o binário novo e o entrega ao `serve`, que drena a fila e retorna. O `cli` então troca o executável, guarda o anterior como `murilinho.previous` e sobe o processo novo. Se a subida falhar, o anterior é restaurado e o modo de atualização volta para manual.
+
+## Fluxo de um pedido
+
+```mermaid
+sequenceDiagram
+  participant S as Slack
+  participant W as Watcher
+  participant Q as Fila (SQLite)
+  participant D as Dispatcher
+  participant M as Motor
+  S->>W: mensagem
+  W->>Q: evento em events.log, depois intake
+  Note over Q: decision() define ignorar, responder local ou usar IA
+  D->>Q: claim (reserva)
+  D->>M: prompt com persona, histórico e contexto
+  M-->>D: pedido de ferramenta
+  D-->>S: aprovação, quando o modo exige
+  M->>D: resposta + bloco murilinho_context_v1
+  D->>Q: status ready
+  Q->>S: deliver publica e reage
+```
+
+### Eventos
+
+Um `Event` é um mapa JSON com `channel`, `ts` e um `kind` entre `request`, `bot_dm`, `bot_mention`, `mention` e `incoming`. O controlador também cria eventos `system_notice`.
+
+- **Chave de deduplicação:** `kind:channel:ts`, única na tabela `jobs`.
+- **Chave de conversa:** `channel:thread`. Define a ordem e a sessão do motor.
+
+`decision()` (`event.go`) classifica cada evento:
+
+| Resultado | Quando |
+| --- | --- |
+| `ignore` | `request` que não é do dono, eventos pessoais (`incoming`, `mention`), mensagens de bots, mensagens não endereçadas ao bot, agradecimentos e texto vazio sem menção |
+| `local` | Saudações e menção sem texto |
+| `ai` | Pedido endereçado ao bot, com ou sem anexos |
+
+"Endereçado ao bot" significa: DM de terceiro com o bot, pedido do dono na DM do bot ou no canal de trabalho, comando exato em thread do bot, ou menção explícita.
+
+### Fila
+
+`ingest` (`queue.go`) lê até 1000 linhas por ciclo. Cada evento novo vira um pedido `ignored`, `ready` (comando local já respondido) ou `pending`.
+
+`claim` reserva um pedido quando:
+
+- o total em execução está abaixo de `workers` (padrão 8);
+- não há outro pedido da mesma conversa em execução ou entrega, nem um mais antigo aguardando;
+- o motor do pedido não está em pausa por cota;
+- o pedido tem pelo menos 1 s, e a conversa não recebeu outra mensagem nos últimos 1,5 s (enquanto o pedido tiver menos de 5 s).
+
+Até 7 mensagens seguintes da mesma conversa, pessoa, motor e modelo, criadas em até 5 s, entram no mesmo atendimento como `batched`.
+
+Pedidos independentes ("em paralelo, consulta…", só do dono, sem anexos e sem termos de dependência) vão para a tabela `go_background`. Eles rodam em sessão isolada, só leitura, e não esperam a tarefa principal da conversa.
+
+### Estados do pedido
+
+| Estado | Significado |
+| --- | --- |
+| `pending` | Aguardando a vez |
+| `ignored` | Descartado por `decision()` |
+| `running` | Em execução no motor |
+| `batched` | Agrupado em outro pedido; copia o estado final dele |
+| `steering_wait` | Complemento entregue ao turno ativo |
+| `retry_wait` | Aguardando o fim da pausa por cota |
+| `local_tunnel`, `local_quota` | Comando local em andamento |
+| `ready` | Resposta pronta para publicar |
+| `sending` | Publicação em andamento |
+| `done`, `failed` | Publicado |
+| `delivery_uncertain` | O Slack não confirmou. Não há reenvio automático |
+| `needs_review` | Parou para conferência humana |
+
+### Execução
+
+`perform` (`worker.go`) registra a tentativa em `job_runs`, mantém um batimento a cada 3 s e monta o prompt, nesta ordem: regras fixas, persona (`PERSONA.md` para o dono; a padrão embutida para os demais), restrições de leitura quando houver, dados da revisão (`REVISAO=`), instrução do bloco `murilinho_context_v1`, contexto compartilhado do assunto, histórico do Slack e eventos.
+
+O histórico vem de `conversations.replies`, só o que é mais novo que a última execução, limitado a 12 mensagens e 18 KB.
+
+| | Codex | Claude |
+| --- | --- | --- |
+| Processo | `codex app-server --stdio` | `claude -p` com entrada e saída `stream-json` |
+| Protocolo | JSON-RPC: `initialize`, `thread/start` ou `thread/resume`, `turn/start` | Mensagens de usuário em JSON; `--resume` quando há sessão |
+| Só leitura | Sandbox e política de aprovação conforme o modo | `--permission-mode plan` |
+| Complementos | `turn/steer` | Novas mensagens de usuário |
+
+Cada conversa tem uma sessão por motor (tabela `sessions`), então trocar de motor não mistura os históricos. O que acompanha a troca é o contexto compartilhado: ao fim de cada resposta, o motor devolve o bloco `murilinho_context_v1` com objetivo, resumo, decisões, concluídos, pendências e referências, que o controlador guarda em `shared_handoffs` e entrega ao próximo atendimento.
+
+A execução tem limite de 30 minutos, descontado o tempo esperando aprovação do dono.
+
+### O que leva a revisão
+
+O pedido vai para `needs_review`, com aviso e link do painel, quando há: falha de transporte ou resposta vazia do motor, contexto do Slack que não pôde ser lido, autorização inválida, negativa de Computer Use, aprovação que exige ação manual, cota esgotada depois de ferramentas já terem rodado, ou reinício no meio da execução.
+
+Cota esgotada sem efeitos pendentes não vai para revisão: o motor fica em pausa (`engine_pauses`) até o horário de renovação, ou por 30 minutos se o horário não for informado, e o pedido aguarda em `retry_wait`.
+
+### Entrega
+
+`deliverOne` (`delivery.go`) pega o pedido `ready` mais antigo, marca `sending`, confirma no banco e só então publica. O identificador da mensagem deriva da chave do evento, e o texto é cortado em 11.900 caracteres.
+
+- Slack confirmou: `done`. O bot troca a reação por ✅, ou ⚠️ quando o resultado foi bloqueio ou revisão.
+- Limite de taxa: mantém o estado e tenta de novo depois.
+- Qualquer outra falha: `delivery_uncertain`, sem repetição automática.
+
+## Banco de dados
+
+SQLite em `engine.sqlite3`, modo WAL, driver `modernc.org/sqlite` (sem CGO). O esquema está em `schema.sql` e é aplicado a cada início.
+
+| Grupo | Tabelas |
+| --- | --- |
+| Fila | `jobs`, `job_runs`, `live_turns`, `go_background`, `steering_messages`, `engine_pauses` |
+| Sessões e contexto | `sessions`, `shared_handoffs`, `topic_models`, `thread_routes` |
+| Auditoria da execução | `execution_steps`, `execution_payloads`, `progress` |
+| Revisão | `job_reviews`, `review_audit`, `review_guard`, `review_guard_audit`, `review_notifications`, `review_outcomes`, `history_acceptance` |
+| Autorizações | `task_authorizations`, `authorization_versions`, `authorization_events`, `authorization_audit` |
+| Acessos delegados | `access_grants`, `access_audit` |
+| Saídas | `outgoing_messages`, `job_files` |
+| Configuração | `config`, `panel_audit` |
+
+Chaves mais usadas de `config`: `motor`, `workers`, `permission_mode`, `approval_minutes`, `steering_enabled`, `steering_window_seconds`, `work_channel`, `monitor_port`, `update_mode`, `update_channel`, `offset` e `go_identity`.
+
+Não edite o banco à mão com o controlador ativo.

@@ -120,7 +120,7 @@ func controlTunnel(ctx context.Context, root, op string) string {
 	if ephemeralAccess(ctx, s, s.Call, remoteRPC) {
 		return "Túnel ligado. O Slack aceitou o acesso em duas mensagens efêmeras na sua DM."
 	}
-	return "Túnel ligado. Entrega privada não confirmada. Use ./murilinho remoto acesso no Terminal."
+	return "Túnel ligado. Entrega privada não confirmada. Use ./murilinho remote access no Terminal."
 }
 
 func (r Runtime) handleTunnel(ctx context.Context, fn func(context.Context, string, string) string) error {

@@ -163,7 +163,7 @@ func TestMessageNotice(t *testing.T) {
 	text := strings.Repeat("ã", messageLimit-20) + " <!here> fim"
 	p := Event{"target": "UMARIA001", "person": "UMARIA001", "where": "Maria Teste", "as": "dono", "text": text}
 	label, raw := nativeDetails(messageMethod, p)
-	msg := approvalNotice(label, raw, strings.Repeat("pedido ", 60), 123456, 123456)
+	msg := approvalNotice(label, raw, strings.Repeat("pedido ", 60), 123456, 123456, 90)
 	if n := len([]rune(msg)); n > 3000 {
 		t.Fatal("Slack would refuse the approval", n)
 	}

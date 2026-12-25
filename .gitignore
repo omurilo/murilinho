@@ -19,6 +19,9 @@ migration_test.go
 !/.githooks/pre-commit
 !/check-release.sh
 !/RELEASE.md
+!/docs/
+/docs/*
+!/docs/*.md
 
 !/LICENSE
 !/NOTICE

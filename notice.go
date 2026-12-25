@@ -30,7 +30,8 @@ func noticeLine(s string, n int) string {
 
 // The proposal is already masked. The description comes from the engine, so
 // it is labelled as such and always shown next to the actual action.
-func approvalNotice(label, proposal, request string, job, aid int64) string {
+func approvalNotice(label, proposal, request string, job, aid, minutes int64) string {
+	expiry := fmt.Sprintf("\n\nExpira em %s. Também aceita autorizar #%d #%d ou negar #%d #%d.", ttlText(minutes), job, aid, job, aid)
 	p := panelDecode(proposal)
 	if p.str("target") != "" && p.str("text") != "" && p["input"] == nil {
 		_, body := messageNotice(p)
@@ -38,7 +39,7 @@ func approvalNotice(label, proposal, request string, job, aid int64) string {
 		if v := noticeLine(request, 120); v != "" {
 			out += "\nPedido: " + v
 		}
-		return out + "\n" + body + fmt.Sprintf("\n\nExpira em 15 minutos. Também aceita autorizar #%d #%d ou negar #%d #%d.", job, aid, job, aid)
+		return out + "\n" + body + expiry
 	}
 	in := providerObject(p["input"])
 	first := func(values ...string) string {
@@ -72,7 +73,7 @@ func approvalNotice(label, proposal, request string, job, aid int64) string {
 	if v := noticeLine(why, 200); v != "" {
 		out += "\nMotivo, segundo o motor: " + v
 	}
-	return out + "\n\n" + action + cut + fmt.Sprintf("\n\nExpira em 15 minutos. Também aceita autorizar #%d #%d ou negar #%d #%d.", job, aid, job, aid)
+	return out + "\n\n" + action + cut + expiry
 }
 
 // waiting keeps the original thread informed while the decision is pending.

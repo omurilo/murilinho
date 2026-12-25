@@ -58,7 +58,7 @@ O comando `cota status` consulta o Codex em segundo plano, sem abrir uma convers
 
 ## Operar no Terminal
 
-O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura pelo Slack é reservada à DM do dono, sem anexos ou edições. O bot testa a página externa de login antes de entregar o acesso. Se uma das mensagens efêmeras não aparecer, envie `túnel abrir` novamente ou use `./murilinho remoto acesso` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
+O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura pelo Slack é reservada à DM do dono, sem anexos ou edições. O bot testa a página externa de login antes de entregar o acesso. Se uma das mensagens efêmeras não aparecer, envie `túnel abrir` novamente ou use `./murilinho remote access` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
 
 ```sh
 cd "$HOME/Library/Application Support/Murilinho"
@@ -70,11 +70,43 @@ cd "$HOME/Library/Application Support/Murilinho"
 
 `drain` deixa os trabalhos atuais terminarem antes de sair. Confira `status` até o controlador ficar inativo. Use `start` para voltar. `stop` interrompe o serviço e pode exigir revisão. O painel fica em loopback e permite conferir etapas, aprovações e retomadas. A aprovação válida retoma o pedido elegível. Uma entrega incerta ou etapa pendente de conferência pode exigir revisão. O acesso remoto é opcional e fica desligado por padrão.
 
+### Comandos agendados e manter o computador acordado
+
+Opcional. Crie `automation.json` na pasta privada do perfil, gravável só por você (`chmod 600`). O controlador lê o arquivo ao iniciar. Use `./murilinho automation` para validar e ver o resumo.
+
+```json
+{
+  "keep_awake": { "enabled": true },
+  "schedules": [
+    {
+      "name": "renovar-acesso",
+      "check": ["minha-ferramenta", "status"],
+      "command": ["minha-ferramenta", "login"],
+      "every": "6h",
+      "run_at_start": true
+    }
+  ]
+}
+```
+
+| Campo | Efeito |
+| --- | --- |
+| `command` | Lista de argumentos, executada sem shell. Prefira o caminho completo do programa. |
+| `check` | Opcional. Se terminar com sucesso, o acesso continua válido e `command` não roda. |
+| `every` | Intervalo de 1m ou mais, como `20m` ou `6h`. |
+| `timeout` | Limite da execução. O padrão é `10m`. |
+| `run_at_start` | Executa também quando o controlador inicia. |
+| `os` | Restringe a `darwin`, `linux` ou `windows`. |
+
+`keep_awake` impede a suspensão enquanto o controlador estiver ativo. O padrão usa `caffeinate` no macOS, `systemd-inhibit` no Linux e `SetThreadExecutionState` pelo PowerShell no Windows. `display` mantém também a tela ligada. Para outro programa, defina `keep_awake.command` por sistema, com `{pid}` no lugar do processo do controlador, por exemplo `{"linux": ["meu-inibidor", "--pid={pid}"]}`.
+
+O log local registra o nome do agendamento e o resultado, sem argumentos nem saída. Deixe senhas e tokens fora do arquivo. Uma falha de comando não interrompe o controlador.
+
 ## Atualizações
 
 Nas versões com atualizador, o binário de release deve ficar em `./murilinho` na pasta privada do perfil (permissões 700, macOS Apple Silicon). O assistente pergunta se deve instalar automaticamente. Por padrão o bot consulta o GitHub a cada seis horas enquanto estiver ativo e só avisa o dono sobre versões estáveis novas. O link da DM abre as notas da versão.
 
-Use o menu **ajuda** na DM do dono, o painel em **Capacidade → Atualizações** ou o terminal dentro do perfil (por exemplo, `./murilinho atualização status`).
+Use o menu **ajuda** na DM do dono, o painel em **Capacidade → Atualizações** ou o terminal dentro do perfil (por exemplo, `./murilinho update status`). No terminal os comandos são em inglês: `update status|auto|manual`, `update channel beta|stable`, `upgrade` e `rollback`. Os nomes em português continuam aceitos.
 
 | Comando | Efeito |
 | --- | --- |
@@ -94,7 +126,7 @@ A RC.1 não contém o atualizador. Para atualizar, drene a fila, confira a parad
 
 ## Compilar a partir do código
 
-Use Go 1.26 ou posterior. O driver modernc.org/sqlite usa o mesmo arquivo SQLite, sem CGO. Em Linux ou macOS, `./package.sh` testa o programa e gera os três ZIPs para macOS Apple Silicon em `dist/`. Para compilar apenas o executável local, use `CGO_ENABLED=0 go build -trimpath -o murilinho .`. O detector de corridas roda separadamente com `CGO_ENABLED=1 go test -race ./...`. Configure o perfil em uma pasta separada conforme o guia do Slack.
+A [documentação técnica](docs/README.md) explica a arquitetura, a fila, as permissões e o fluxo de desenvolvimento. Use Go 1.26 ou posterior. O driver modernc.org/sqlite usa o mesmo arquivo SQLite, sem CGO. Em Linux ou macOS, `./package.sh` testa o programa e gera os três ZIPs para macOS Apple Silicon em `dist/`. Para compilar apenas o executável local, use `CGO_ENABLED=0 go build -trimpath -o murilinho .`. O detector de corridas roda separadamente com `CGO_ENABLED=1 go test -race ./...`. Configure o perfil em uma pasta separada conforme o guia do Slack.
 
 ## Releases
 
@@ -110,7 +142,7 @@ O arquivo `Murilinho-Go.zip` de cada release contém o código correspondente ao
 
 Quando o motor solicita uma decisão humana, a DM do proprietário mostra o pedido original, o motivo informado pelo motor e a ação. Ações longas aparecem cortadas, com o restante em **Detalhes** no painel. A thread de origem indica que há uma decisão pendente. Para decidir, use **Liberar uma vez**, **Liberar o pedido todo** ou **Bloquear** na DM, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
 
-A decisão vale por até 15 minutos e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
+O pedido de aprovação de ferramenta espera 1h30min por padrão. Ajuste com `prazo 90` ou `prazo 1h30m` na DM do dono, ou `./murilinho approval-ttl 90` no Terminal, de 5 minutos a 8 horas. `prazo status` mostra o valor atual. A decisão vale até o fim desse prazo e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
 
 **Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.
 
@@ -145,7 +177,7 @@ As credenciais do Slack ficam no controlador e não chegam ao motor. Textos com 
 
 ### Modos de permissão
 
-Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permissao MODO` no terminal.
+Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permission ask|dangerous|admin` no terminal.
 
 | Comando | Efeito |
 | --- | --- |

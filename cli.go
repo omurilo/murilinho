@@ -20,19 +20,21 @@ const usage = `Murilinho · assistente pessoal no Slack
 
 Execute na pasta privada do seu perfil.
   version                versão e formato do perfil
-  atualização status | auto | manual | canal beta | canal estável
-  atualizar | rollback   agendar troca com o controlador ativo
+  update status | auto | manual | channel beta | channel stable
+  upgrade | rollback     agendar troca com o controlador ativo
   setup                  conectar Slack e criar PERSONA.md
-  app status | atualizar escopos do app do Slack
+  app status | update    escopos do app do Slack
   start | serve          iniciar em segundo plano ou neste terminal
   status | audit         fila e consistência do histórico
   report | live          gerar STATUS.md ou acompanhar no terminal
   monitor                endereço do painel
-  motor codex|claude     motor dos próximos pedidos
-  permissao perguntar|perigoso|admin   aprovação de ferramentas
+  engine codex|claude|status     motor dos próximos pedidos
+  permission ask|dangerous|admin|status   aprovação de ferramentas
+  approval-ttl status|90|1h30m   prazo das aprovações de ferramenta
   parallel N             limite de tarefas
   quota | economy        cotas e uso
-  remoto status|start|stop|access
+  remote status|start|stop|access
+  automation            validar automation.json (comandos agendados e manter acordado)
   drain | stop           finalizar trabalhos antes de encerrar ou interromper
   supervise              verificar o serviço e reiniciar se necessário`
 
@@ -132,6 +134,25 @@ func launchDaemon(root, bin string) error {
 	}
 	return errStartUnknown
 }
+
+// English is the documented terminal form. The Portuguese names stay accepted,
+// and the handlers keep working with them.
+func nativeArgs(args []string) []string {
+	native := map[string]string{"update": "atualização", "upgrade": "atualizar", "engine": "motor", "permission": "permissao"}[args[0]]
+	if native == "" {
+		return args
+	}
+	out := append([]string{native}, args[1:]...)
+	for i, v := range out {
+		if t := map[string]string{"channel": "canal", "stable": "estável", "ask": "perguntar", "dangerous": "perigoso"}[v]; i > 0 && t != "" {
+			out[i] = t
+		}
+	}
+	if len(out) == 1 && native == "atualização" {
+		out = append(out, "status")
+	}
+	return out
+}
 func cli(args []string) error {
 	syscall.Umask(0077)
 	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
@@ -149,6 +170,10 @@ func cli(args []string) error {
 	if len(args) > 1 {
 		arg = args[1]
 	}
+	if args = nativeArgs(args); len(args) > 1 {
+		arg = args[1]
+	}
+	action = args[0]
 	path := filepath.Join(root, "engine.sqlite3")
 	switch action {
 	case "version", "--version":
@@ -169,6 +194,8 @@ func cli(args []string) error {
 		}
 		defer db.Close()
 		return serveMessages(ctx, db, run, os.Stdin, os.Stdout)
+	case "automation":
+		return automationStatus(root)
 	case "adopt":
 		return enrollLegacy(ctx, root, args[1:])
 	case "live", "acompanhar", "report", "relatorio":
@@ -296,8 +323,19 @@ func cli(args []string) error {
 			fmt.Println(body)
 		}
 		return err
-	case "motor", "economy", "parallel", "steering", "permissao", "permissão":
+	case "motor", "economy", "parallel", "steering", "permissao", "permissão", "approval-ttl":
 		return transaction(db, func(tx *sql.Tx) error {
+			if action == "approval-ttl" {
+				m := approvalTTLCmd.FindStringSubmatch("prazo " + strings.ToLower(arg))
+				if m == nil {
+					return errors.New("use status, minutos ou um intervalo, como 90 ou 1h30m")
+				}
+				reply, err := setApprovalTTL(tx, m[1])
+				if err == nil {
+					fmt.Println(reply)
+				}
+				return err
+			}
 			if action == "motor" {
 				if arg != "status" {
 					if arg != "codex" && arg != "claude" {
@@ -313,7 +351,7 @@ func cli(args []string) error {
 			if action == "permissao" || action == "permissão" {
 				m := permissionCmd.FindStringSubmatch(strings.TrimSpace("permissao " + arg))
 				if m == nil {
-					return errors.New("use perguntar, perigoso, admin ou status")
+					return errors.New("use ask, dangerous, admin ou status")
 				}
 				reply, err := setPermission(tx, m[1])
 				if err == nil {

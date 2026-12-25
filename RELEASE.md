@@ -29,7 +29,7 @@ O binário inclui a tag via GITHUB_REF_NAME. Para testar o empacotamento local u
 
 Os pacotes não têm notarização Apple. O instalador usa um script .command e um executável local. Para atualizar, siga o README e preserve o perfil.
 
-O GitHub também gera arquivos do código da tag. O histórico e toda a árvore versionada precisam estar livres de dados pessoais. Ao adicionar arquivos, atualize a lista de empacotamento em package.sh, a validação em check-release.sh e o .gitignore.
+O GitHub também gera arquivos do código da tag. O histórico e toda a árvore versionada precisam estar livres de dados pessoais. Ao adicionar arquivos, atualize a lista de empacotamento em package.sh, a validação em check-release.sh e o .gitignore. A pasta `docs/` é versionada e verificada, mas fica fora dos três pacotes.
 
 ## Licenciamento
 
