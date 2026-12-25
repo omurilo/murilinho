@@ -109,6 +109,7 @@ type providerStream struct {
 	usage           map[string]int
 	tracked         map[string]string
 	refused         int
+	tools           map[string]string
 	deadline, beat  time.Time
 }
 

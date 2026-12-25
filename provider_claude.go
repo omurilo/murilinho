@@ -11,6 +11,12 @@ func providerComputerDenied(raw any) bool {
 	return strings.Contains(value, "computer use was not approved") || strings.Contains(value, "computer use is not approved")
 }
 
+// computerTool keeps ordinary results out of the check. Reading a file that
+// quotes the denial is not a denial.
+func computerTool(name string, failed bool) bool {
+	return strings.HasPrefix(name, "mcp__") && (failed || strings.Contains(strings.ToLower(name), "computer"))
+}
+
 func claudeMessage(id, text string) Event {
 	return Event{"type": "user", "uuid": id, "message": Event{"role": "user", "content": text}, "parent_tool_use_id": nil, "priority": "next"}
 }
@@ -36,12 +42,16 @@ func (s *providerStream) claudeContent(ev Event) error {
 			}
 		case "tool_use":
 			if kind == "assistant" {
+				if s.tools == nil {
+					s.tools = map[string]string{}
+				}
+				s.tools[item.str("id")] = item.str("name")
 				filtered = append(filtered, Event{"type": "tool_use", "id": item.str("id"), "name": item.str("name"), "input": item["input"]})
 			}
 		case "tool_result":
 			if kind == "user" {
 				filtered = append(filtered, Event{"type": "tool_result", "tool_use_id": item.str("tool_use_id"), "is_error": item["is_error"], "content": item["content"]})
-				denied = denied || providerComputerDenied(item["content"])
+				denied = denied || computerTool(s.tools[item.str("tool_use_id")], item.has("is_error")) && providerComputerDenied(item["content"])
 			}
 		}
 	}

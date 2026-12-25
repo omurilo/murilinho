@@ -150,3 +150,19 @@ func TestPermissionCommand(t *testing.T) {
 		t.Fatal("changed outside the owner's DM")
 	}
 }
+
+func TestComputerDenialSource(t *testing.T) {
+	for _, c := range []struct {
+		tool   string
+		failed bool
+		stop   bool
+	}{{"Bash", false, false}, {"Bash", true, false}, {"Read", false, false}, {"mcp__slack__slack_read_thread", false, false}, {"mcp__computer-use__screenshot", false, true}, {"mcp__desktop__click", true, true}} {
+		p := fakeProvider(t, "claude")
+		p.incoming <- Event{"type": "assistant", "message": Event{"content": []any{Event{"type": "tool_use", "id": "t", "name": c.tool, "input": Event{}}}}}
+		p.incoming <- Event{"type": "user", "message": Event{"content": []any{Event{"type": "tool_result", "tool_use_id": "t", "is_error": c.failed, "content": "Computer Use was not approved"}}}}
+		p.incoming <- Event{"type": "result", "session_id": "s", "subtype": "success", "result": "fim"}
+		if err := p.execute(); (err != nil) != c.stop {
+			t.Error(c, err)
+		}
+	}
+}
