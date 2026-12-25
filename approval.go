@@ -162,7 +162,7 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 	scope, source := appScope, "panel"
 	var rid, callback any
 	if run != 0 {
-		if !panelIn(method, codexCommand, codexFile, claudeTool) || !activeGrant(tx, id, run) {
+		if !panelIn(method, codexCommand, codexFile, claudeTool, messageMethod) || !activeGrant(tx, id, run) {
 			return 0, panelError("Execução inválida.")
 		}
 		scope, source, rid, callback = nativeScope, "provider", run, method
@@ -364,6 +364,9 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	place, thread := approvalPlace(origin)
 	msg := approvalNotice(label, proposal, origin.str("text"), jobID, aid)
 	notice := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID}
+	if method == messageMethod {
+		notice["approval_target"] = messageMention(params)
+	}
 	if !panelOwner(origin) {
 		who := origin.str("user")
 		if readerMayApprove(method, params) {

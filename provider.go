@@ -28,6 +28,8 @@ type ProviderRequest struct {
 	Approve                             func(string, Event) bool
 	Controls                            func() []Event
 	Ack                                 func(string, string) error
+	Messages                            []string             // local tool server for Slack messages
+	Held                                func() time.Duration // time spent waiting for the owner
 }
 
 type ProviderError struct {
@@ -189,7 +191,11 @@ func providerReset(raw any) float64 {
 	return latest
 }
 func (s *providerStream) check() error {
-	if s.ctx.Err() != nil || time.Now().After(s.deadline) {
+	deadline := s.deadline
+	if s.request.Held != nil {
+		deadline = deadline.Add(s.request.Held())
+	}
+	if s.ctx.Err() != nil || time.Now().After(deadline) {
 		return providerFailure("transport_error")
 	}
 	if time.Since(s.beat) >= 3*time.Second {
@@ -223,6 +229,7 @@ func (s *providerStream) execute() (err error) {
 		s.request.Approve = nil
 		s.request.Auto = nil
 		s.request.Controls = nil
+		s.request.Messages = nil
 	}
 	s.tracked = map[string]string{}
 	s.beat = time.Now()
@@ -273,6 +280,9 @@ func providerArgs(r ProviderRequest) []string {
 		} else if r.ReadOnly {
 			args = append(args, "--permission-mode", "plan")
 		} else if r.Approve != nil {
+			if len(r.Messages) > 0 {
+				args = append(args, "--mcp-config", jsonText(Event{"mcpServers": Event{messageServer: Event{"type": "stdio", "command": r.Messages[0], "args": r.Messages[1:], "timeout": 1200000, "alwaysLoad": true}}}))
+			}
 			args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio", "--settings", claudeAskSettings)
 		}
 		return args

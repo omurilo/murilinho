@@ -154,6 +154,21 @@ func cli(args []string) error {
 	case "version", "--version":
 		fmt.Println(buildVersion, profileFormat)
 		return nil
+	case "mcp":
+		// Internal: started by the engine for one execution.
+		if len(args) != 3 {
+			return errors.New("uso interno do motor")
+		}
+		run, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return errors.New("uso interno do motor")
+		}
+		db, err := openStore(args[1], false)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		return serveMessages(ctx, db, run, os.Stdin, os.Stdout)
 	case "adopt":
 		return enrollLegacy(ctx, root, args[1:])
 	case "live", "acompanhar", "report", "relatorio":

@@ -20,6 +20,16 @@ func nativeDetails(method string, p Event) (string, string) {
 	var detail Event
 	limit := 0
 	switch method {
+	case messageMethod:
+		if p.str("target") == "" || p.str("text") == "" {
+			return "", ""
+		}
+		label, _ = messageNotice(p)
+		raw := panelJSON(p)
+		if raw == "" || utf8.RuneCountInString(raw) > nativeLimit {
+			return "", ""
+		}
+		return label, raw
 	case codexCommand:
 		if strings.TrimSpace(p.str("command")) == "" || p.str("cwd") == "" {
 			return "", ""

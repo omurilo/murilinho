@@ -100,6 +100,14 @@ func (s Slack) request(ctx context.Context, identity, method string, params map[
 		default:
 			return nil, errors.New("slack:read_only")
 		}
+	case "token_send":
+		// Reserved for messages approved by the controller. See message.go.
+		switch method {
+		case "chat.postMessage", "chat.update", "conversations.open":
+		default:
+			return nil, errors.New("slack:invalid_scope")
+		}
+		identity = "token"
 	case "bot_token":
 	default:
 		return nil, errors.New("slack:invalid_identity")

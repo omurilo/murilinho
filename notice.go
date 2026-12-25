@@ -32,6 +32,14 @@ func noticeLine(s string, n int) string {
 // it is labelled as such and always shown next to the actual action.
 func approvalNotice(label, proposal, request string, job, aid int64) string {
 	p := panelDecode(proposal)
+	if p.str("target") != "" && p.str("text") != "" && p["input"] == nil {
+		_, body := messageNotice(p)
+		out := fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", label, job, aid)
+		if v := noticeLine(request, 120); v != "" {
+			out += "\nPedido: " + v
+		}
+		return out + "\n" + body + fmt.Sprintf("\n\nExpira em 15 minutos. Também aceita autorizar #%d #%d ou negar #%d #%d.", job, aid, job, aid)
+	}
 	in := providerObject(p["input"])
 	first := func(values ...string) string {
 		for _, v := range values {

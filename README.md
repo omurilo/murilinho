@@ -135,6 +135,14 @@ Peça um arquivo e o bot publica na thread, junto da resposta. No modo perigoso,
 
 O bot só alcança arquivos de conversas em que ele está. Anexos de pedidos de convidados não são baixados.
 
+### Mensagens para outras pessoas
+
+Peça com suas palavras, como "avisa a Ana que o deploy terminou" ou "responde no meu nome nessa thread que eu vejo amanhã". O motor procura a pessoa ou o canal, escreve o texto e pede o envio ao controlador. Ele também edita mensagens já enviadas.
+
+A aprovação mostra o destino, a identidade e o texto completo, de até 2.400 caracteres. Por padrão a mensagem sai como bot. Ela sai em seu nome só quando você pedir. **Liberar o pedido todo** vale para mensagens do bot. Mensagens em seu nome perguntam sempre, exceto no modo admin, que envia tudo sem perguntar.
+
+As credenciais do Slack ficam no controlador e não chegam ao motor. Textos com formato de credencial conhecido são recusados. Se o Slack não confirmar o envio, o bot avisa e não repete.
+
 ### Modos de permissão
 
 Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permissao MODO` no terminal.
