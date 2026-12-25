@@ -26,6 +26,7 @@ type ProviderRequest struct {
 	Auto                                func(string, Event) bool // policy decision, before asking the owner
 	Observe                             func(Event) error
 	Approve                             func(string, Event) bool
+	Lapsed                              func() bool // the last approval ran out of time, nobody refused it
 	Controls                            func() []Event
 	Ack                                 func(string, string) error
 	Messages                            []string             // local tool server for Slack messages
@@ -281,7 +282,7 @@ func providerArgs(r ProviderRequest) []string {
 			args = append(args, "--permission-mode", "plan")
 		} else if r.Approve != nil {
 			if len(r.Messages) > 0 {
-				args = append(args, "--mcp-config", jsonText(Event{"mcpServers": Event{messageServer: Event{"type": "stdio", "command": r.Messages[0], "args": r.Messages[1:], "timeout": 1200000, "alwaysLoad": true}}}))
+				args = append(args, "--mcp-config", jsonText(Event{"mcpServers": Event{messageServer: Event{"type": "stdio", "command": r.Messages[0], "args": r.Messages[1:], "timeout": messageWait.Milliseconds(), "alwaysLoad": true}}}))
 			}
 			args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio", "--settings", claudeAskSettings)
 		}

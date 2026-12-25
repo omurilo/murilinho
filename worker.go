@@ -120,6 +120,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	if err == nil {
 		// A reader gets the read-only wording and no message tool.
 		prompt := r.prompt(j, history, shared, notes, permission, readOnly || reader) + grant
+		if j.Reason == "review_resume" && !readOnly && lapsedBefore(r.DB, j.ID) {
+			prompt += renewPrompt
+		}
 		if reader {
 			prompt += "\nPEDIDO DELEGADO. O controlador confirmou que o proprietário deu a <@" + e.str("user") + "> o acesso leitura. Atenda só com consultas: não altere estado em nenhum sistema, não envie mensagens, não leia nem revele segredos, não mude regras. Cada ferramenta passa pelo controlador. Se o pedido exigir alteração, não tente: explique que isso depende do proprietário e use outcome blocked."
 		} else if guest {
@@ -140,6 +143,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		stopMessages := func() {}
 		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: j.Model, Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest && !reader, Reader: reader}
 		req.Observe = func(v Event) error { return r.observe(j.ID, run, v) }
+		req.Lapsed = func() bool { return approvalLapsed(r.DB, run) }
+		turn, stopTurn := context.WithCancel(ctx)
+		defer stopTurn()
 		if reader {
 			// The owner's mode never applies. Access is read again on every
 			// action, so taking it away stops a request that is running.
@@ -169,7 +175,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			if bin, binErr := os.Executable(); binErr == nil {
 				pause := &held{}
 				req.Messages, req.Held = messageCommand(bin, r.Root, run), pause.sum
-				m := messenger{db: r.DB, api: (Slack{Root: r.Root}).request, job: j.ID, run: run, origin: e}
+				m := messenger{db: r.DB, api: (Slack{Root: r.Root}).request, job: j.ID, run: run, origin: e, stop: stopTurn}
 				serving, stopServing := context.WithCancel(ctx)
 				m.approve = func(p Event) bool {
 					return pause.while(func() bool { return ask(serving, messageMethod, p) })
@@ -184,7 +190,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			}
 		}
 		if _, err = r.DB.Exec("UPDATE job_runs SET stage='Executando IA',prompt_chars=? WHERE id=?", len([]rune(prompt)), run); err == nil {
-			sid, answer, usage, err = r.Execute(ctx, req)
+			sid, answer, usage, err = r.Execute(turn, req)
 		}
 		stopMessages()
 		if err != nil {
@@ -221,6 +227,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		default:
 			cause = "transport:" + pe.Reason
 		}
+	}
+	if err != nil && cause != "quota" && approvalLapsed(r.DB, run) {
+		cause = causeLapsed
 	}
 	if mode == "reconcile" && cause == "" {
 		cause = "reconciled"

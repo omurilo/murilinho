@@ -107,6 +107,16 @@ func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
 }
 
 func notifyReview(tx *sql.Tx, j Job, cause string) error {
+	// The approval message itself turns into the alert, if it reached Slack.
+	if cause == causeLapsed && len(j.Events) > 0 && panelOwner(j.Events[0]) {
+		var shown bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM jobs WHERE event_key=(SELECT 'notice:approval:'||max(id) FROM task_authorizations WHERE job_id=? AND scope=?) AND status IN ('ready','sending','done'))", j.ID, nativeScope).Scan(&shown); err != nil || shown {
+			return err
+		}
+	}
+	return queueReview(tx, j, cause)
+}
+func queueReview(tx *sql.Tx, j Job, cause string) error {
 	var generation int
 	var blocked bool
 	err := tx.QueryRow("SELECT generation,repeat_blocked FROM review_guard WHERE job_id=?", j.ID).Scan(&generation, &blocked)
@@ -121,6 +131,8 @@ func notifyReview(tx *sql.Tx, j Job, cause string) error {
 		msg = "Valide o acesso à conversa no painel."
 	case cause == "tool_permission:computer_use":
 		msg = "Autorize o aplicativo no desktop antes de retomar."
+	case cause == causeLapsed:
+		msg = "A aprovação venceu sem resposta. Retome pelo painel para ela ser pedida de novo."
 	case cause == "reconciled":
 		msg = "Conferência concluída. Revise o resultado antes de continuar."
 	}

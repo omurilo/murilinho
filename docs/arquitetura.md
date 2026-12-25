@@ -46,6 +46,7 @@ Tudo roda em um processo (`murilinho serve`). O watcher só grava eventos em `ev
 | `sendFiles` | 1 s | Envia arquivos de saída |
 | `cleanFiles` | 6 h | Remove pastas de arquivos antigas |
 | `notify` | 1 s | Avisos de pedidos em revisão |
+| `lapse` | 2 s | Troca a mensagem de aprovação vencida pelo alerta com **Renovar pedido** |
 | automação | conforme config | Comandos agendados e manter acordado |
 | `watchUpdates` | 3 s | Verifica pedidos de atualização |
 | `Dispatcher.Serve` | 100 ms ocioso | Reserva e executa pedidos |
@@ -145,7 +146,7 @@ A execução tem limite de 30 minutos, descontado o tempo esperando aprovação 
 
 ### O que leva a revisão
 
-O pedido vai para `needs_review`, com aviso e link do painel, quando há: falha de transporte ou resposta vazia do motor, contexto do Slack que não pôde ser lido, autorização inválida, negativa de Computer Use, aprovação que exige ação manual, cota esgotada depois de ferramentas já terem rodado, ou reinício no meio da execução.
+O pedido vai para `needs_review`, com aviso e link do painel, quando há: falha de transporte ou resposta vazia do motor, contexto do Slack que não pôde ser lido, autorização inválida, negativa de Computer Use, aprovação que exige ação manual ou venceu sem resposta, cota esgotada depois de ferramentas já terem rodado, ou reinício no meio da execução.
 
 Cota esgotada sem efeitos pendentes não vai para revisão: o motor fica em pausa (`engine_pauses`) até o horário de renovação, ou por 30 minutos se o horário não for informado, e o pedido aguarda em `retry_wait`.
 

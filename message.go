@@ -15,6 +15,10 @@ import (
 	"unicode/utf8"
 )
 
+// The message tool must outlive the longest approval, or a late yes would send
+// a message the engine already gave up on.
+const messageWait = (approvalMax + 30) * time.Minute
+
 // The engine asks for a message through a local tool server. That process only
 // records the request: the controller resolves the destination, applies the
 // permission mode, asks the owner and talks to Slack. No credential reaches
@@ -177,6 +181,7 @@ type messenger struct {
 	job, run int64
 	origin   Event
 	approve  func(Event) bool
+	stop     func() // ends the run when an approval expires, so it can be renewed
 }
 
 // serve handles one request at a time until the engine stops.
@@ -256,7 +261,11 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 	}
 	proposal := Event{"target": target, "person": person, "where": where, "as": as, "thread": ts, "edit": edit, "text": text}
 	if !m.allowed(proposal) {
-		return "", errors.New("O proprietário não aprovou ou o prazo venceu. Nada foi enviado. Não repita o envio. Pergunte o que mudar.")
+		if m.stop != nil && approvalLapsed(m.db, m.run) {
+			m.stop()
+			return "", errors.New(lapsedReply)
+		}
+		return "", errors.New("O proprietário não aprovou. Nada foi enviado. Não repita o envio. Pergunte o que mudar.")
 	}
 	// Once approved, finish even if the engine stops meanwhile.
 	send, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
