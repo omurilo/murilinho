@@ -25,13 +25,13 @@ fi
 if [[ ! -e identity.json ]]; then
   echo "O assistente cria o app do Slack e pede as credenciais em campos ocultos. Detalhes em SLACK.md."
   ./murilinho setup
-  if ! command -v codex >/dev/null; then ./murilinho motor claude; fi
+  if ! command -v codex >/dev/null; then ./murilinho engine claude; fi
 fi
 if [[ ! -e .updates-configured ]]; then
   read -r -p "Atualizar automaticamente pelo canal estável? [s/N] " choice
   case "$choice" in
-    s|S|sim|Sim) ./murilinho atualização auto ;;
-    *) ./murilinho atualização manual ;;
+    s|S|sim|Sim) ./murilinho update auto ;;
+    *) ./murilinho update manual ;;
   esac
   touch .updates-configured
 fi

@@ -17,7 +17,7 @@ Para criar manualmente, use **Create New App → From a manifest** com o conteú
 
 ## Atualizar um app existente
 
-Rode `murilinho app status` para ver os escopos que faltam. `murilinho app atualizar` pede o token de configuração, mostra o que vai acrescentar e só altera depois da sua confirmação. Nada é removido. Reinstale o app no workspace para os escopos novos valerem. Se o Slack emitir tokens novos, substitua os arquivos do perfil.
+Rode `murilinho app status` para ver os escopos que faltam. `murilinho app update` pede o token de configuração, mostra o que vai acrescentar e só altera depois da sua confirmação. Nada é removido. Reinstale o app no workspace para os escopos novos valerem. Se o Slack emitir tokens novos, substitua os arquivos do perfil.
 
 ## Configurar o binário
 

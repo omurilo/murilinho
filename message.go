@@ -288,7 +288,7 @@ func messageProblem(err error) error {
 		"not_in_channel":         "o bot não está no canal. Peça para convidarem o bot",
 		"channel_not_found":      "canal não encontrado ou sem acesso",
 		"user_not_found":         "pessoa não encontrada",
-		"missing_scope":          "falta permissão no app do Slack. Rode ./murilinho app status e app atualizar no terminal",
+		"missing_scope":          "falta permissão no app do Slack. Rode ./murilinho app status e app update no terminal",
 		"cant_update_message":    "só dá para editar mensagem da mesma identidade",
 		"edit_window_closed":     "o prazo de edição do Slack venceu",
 		"message_not_found":      "mensagem não encontrada",

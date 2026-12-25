@@ -247,7 +247,7 @@ func readOnlyShell(root, dir, raw string) bool {
 			continue
 		}
 		if self, err := os.Executable(); err == nil && name == self || name == "./murilinho" && !moved && filepath.Clean(dir) == filepath.Clean(root) {
-			if !panelIn(strings.Join(args, " "), "status", "audit", "version", "remoto status", "permissao status", "motor status", "--help", "help", "remoto --help") {
+			if !panelIn(strings.Join(args, " "), "status", "audit", "version", "remoto status", "permissao status", "motor status", "--help", "help", "remoto --help", "remote status", "permission status", "engine status", "remote --help") {
 				return false
 			}
 			continue

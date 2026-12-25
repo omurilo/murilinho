@@ -10,7 +10,7 @@ func TestReadOnlyShell(t *testing.T) {
 	for _, c := range []string{
 		"ls -la", "pwd && git status --short | head -30", "git -C /src/app log --oneline -5", "grep -n foo main.go 2>/dev/null",
 		"rg handler /src/app", "cd /src/app && rg handler", "cd ~/src/app 2>/dev/null && pwd", "ls\n\npwd\n", "kubectl --context exemplo -n app get pods", "gh pr view 13", "aws ec2 describe-instances --region us-east-1",
-		"./murilinho remoto status", "find . -name '*.go'", "sort a.txt | uniq -c", "git branch -a", "echo 'a; b > c'",
+		"./murilinho remoto status", "./murilinho remote status", "./murilinho engine status", "./murilinho permission status", "find . -name '*.go'", "sort a.txt | uniq -c", "git branch -a", "echo 'a; b > c'",
 	} {
 		if !readOnlyShell(root, root, c) {
 			t.Error("expected read-only:", c)
@@ -23,7 +23,7 @@ func TestReadOnlyShell(t *testing.T) {
 		"git push", "git branch -D x", "git branch novo", "git remote add x y", "git tag v1", "git diff --output=x", "git grep -Osh x", "git -c alias.x=!sh x", "git log --ext-diff",
 		"kubectl get secret x -o yaml", "kubectl get pods,secrets", "kubectl get all", "kubectl delete pod x", "kubectl exec x -- ls", "kubectl -n get delete pod x", "kubectl get --raw /x",
 		"gh api -X POST x", "gh pr merge 1", "gh api /x", "aws ssm describe-parameters", "aws ecr get-login-password", "aws ec2 terminate-instances",
-		"./murilinho permissao admin", "./murilinho stop", "cd /tmp && ./murilinho status", "terraform output", "go test ./...", "python3 -c x", "/tmp/ls", "cat a\\ b",
+		"./murilinho permissao admin", "./murilinho permission admin", "./murilinho engine claude", "./murilinho upgrade", "./murilinho stop", "cd /tmp && ./murilinho status", "terraform output", "go test ./...", "python3 -c x", "/tmp/ls", "cat a\\ b",
 	} {
 		if readOnlyShell(root, root, c) {
 			t.Error("must ask:", c)

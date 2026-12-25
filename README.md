@@ -58,7 +58,7 @@ O comando `cota status` consulta o Codex em segundo plano, sem abrir uma convers
 
 ## Operar no Terminal
 
-O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura pelo Slack é reservada à DM do dono, sem anexos ou edições. O bot testa a página externa de login antes de entregar o acesso. Se uma das mensagens efêmeras não aparecer, envie `túnel abrir` novamente ou use `./murilinho remoto acesso` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
+O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura pelo Slack é reservada à DM do dono, sem anexos ou edições. O bot testa a página externa de login antes de entregar o acesso. Se uma das mensagens efêmeras não aparecer, envie `túnel abrir` novamente ou use `./murilinho remote access` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
 
 ```sh
 cd "$HOME/Library/Application Support/Murilinho"
@@ -106,7 +106,7 @@ O log local registra o nome do agendamento e o resultado, sem argumentos nem sa�
 
 Nas versões com atualizador, o binário de release deve ficar em `./murilinho` na pasta privada do perfil (permissões 700, macOS Apple Silicon). O assistente pergunta se deve instalar automaticamente. Por padrão o bot consulta o GitHub a cada seis horas enquanto estiver ativo e só avisa o dono sobre versões estáveis novas. O link da DM abre as notas da versão.
 
-Use o menu **ajuda** na DM do dono, o painel em **Capacidade → Atualizações** ou o terminal dentro do perfil (por exemplo, `./murilinho atualização status`).
+Use o menu **ajuda** na DM do dono, o painel em **Capacidade → Atualizações** ou o terminal dentro do perfil (por exemplo, `./murilinho update status`). No terminal os comandos são em inglês: `update status|auto|manual`, `update channel beta|stable`, `upgrade` e `rollback`. Os nomes em português continuam aceitos.
 
 | Comando | Efeito |
 | --- | --- |
@@ -177,7 +177,7 @@ As credenciais do Slack ficam no controlador e não chegam ao motor. Textos com 
 
 ### Modos de permissão
 
-Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permissao MODO` no terminal.
+Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permission ask|dangerous|admin` no terminal.
 
 | Comando | Efeito |
 | --- | --- |
