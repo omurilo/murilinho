@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func approvalBlocks(text, target string, aid int64) []Event {
+func approvalBlocks(text, target string, aid int64, whole bool) []Event {
 	plain := func(s string) Event { return Event{"type": "plain_text", "text": s, "emoji": false} }
 	value := strconv.FormatInt(aid, 10)
 	button := func(action, label, style string) Event {
@@ -23,32 +23,47 @@ func approvalBlocks(text, target string, aid int64) []Event {
 	if target != "" {
 		out = append(out, Event{"type": "section", "text": Event{"type": "mrkdwn", "text": target}})
 	}
-	return append(out, Event{"type": "actions", "block_id": "approval_" + value, "elements": []Event{grant, run, button("deny", "Bloquear", "danger")}})
+	choices := []Event{grant, run, button("deny", "Bloquear", "danger")}
+	if !whole {
+		// A reader never releases a whole request.
+		choices = []Event{grant, choices[2]}
+	}
+	return append(out, Event{"type": "actions", "block_id": "approval_" + value, "elements": choices})
 }
 
 // Receives only interactive envelopes from the authenticated Socket Mode
 // connection. Never persist the payload, trigger_id or response_url.
 func ownerButton(p Event) Event {
+	a, user := slackButton(p)
+	if user != owner || !ownerHome(slackMap(p["channel"]).str("id")) {
+		return nil
+	}
+	return a
+}
+
+// slackButton returns a fresh click on one of the bot's own messages and who
+// clicked. The caller decides whether that person may act.
+func slackButton(p Event) (Event, string) {
 	user, team, channel := slackMap(p["user"]), slackMap(p["team"]), slackMap(p["channel"])
 	box, msg := slackMap(p["container"]), slackMap(p["message"])
 	ts := box.str("message_ts")
 	actions := slackItems(p["actions"])
 	if owner == "" || botDM == "" || botAppID == "" || slackTeam == "" || botUser == "" ||
-		p.str("type") != "block_actions" || p.str("api_app_id") != botAppID || team.str("id") != slackTeam || user.str("id") != owner ||
-		!ownerHome(channel.str("id")) || box.str("channel_id") != channel.str("id") || box.str("type") != "message" || ts == "" || msg.str("ts") != ts || msg.str("user") != botUser ||
+		p.str("type") != "block_actions" || p.str("api_app_id") != botAppID || team.str("id") != slackTeam || !slackID.MatchString(user.str("id")) ||
+		channel.str("id") == "" || box.str("channel_id") != channel.str("id") || box.str("type") != "message" || ts == "" || msg.str("ts") != ts || msg.str("user") != botUser ||
 		len(actions) != 1 || actions[0].str("type") != "button" {
-		return nil
+		return nil, ""
 	}
 	a := actions[0]
 	age := panelNow() - slackTime(a["action_ts"])
 	if !(age >= -30 && age <= 120) {
-		return nil
+		return nil, ""
 	}
-	return a
+	return a, user.str("id")
 }
 func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
-	a := ownerButton(p)
-	if a == nil || db == nil {
+	a, user := slackButton(p)
+	if a == nil || db == nil || user == owner && !ownerHome(slackMap(p["channel"]).str("id")) {
 		return nil
 	}
 	ts := slackMap(p["container"]).str("message_ts")
@@ -70,15 +85,19 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
  ON n.event_key='notice:approval:'||a.id AND n.kind='system_notice' AND n.status='done'
  WHERE a.id=? AND a.scope=? AND a.status='pending' AND a.expires_at>?
  AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.approval_job')=a.job_id
- AND json_extract(n.event,'$.channel')=?`, aid, nativeScope, panelNow(), ts, slackMap(p["channel"]).str("id")).Scan(&job, &run)
+ AND json_extract(n.event,'$.channel')=?
+ AND a.actor=?6 AND coalesce(json_extract(n.event,'$.approver'),?7)=?6`, aid, nativeScope, panelNow(), ts, slackMap(p["channel"]).str("id"), user, owner).Scan(&job, &run)
 	if err != nil || !activeGrant(tx, job, run) {
 		return nil
 	}
 	source := "slack"
 	if a.str("action_id") == "approval_run" {
+		if user != owner {
+			return nil
+		}
 		source = runSource
 	}
-	if _, err = decideGrant(tx, job, aid, action, source, "button:"+v+":"+ts); err != nil || tx.Commit() != nil {
+	if _, err = decideGrantAs(tx, user, job, aid, action, source, "button:"+v+":"+ts); err != nil || tx.Commit() != nil {
 		return nil
 	}
 	decision := map[string]string{"grant": "Permissão de uso único registrada", "deny": "Ação bloqueada"}[action]

@@ -1,0 +1,184 @@
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Everything belongs to the owner. A grant delegates one capability to one
+// Slack user, optionally for a limited time. Nothing else is delegable.
+const capRead = "leitura"
+
+// Capability name to the local command it unlocks. capRead unlocks tools.
+var capabilities = map[string]string{capRead: "", "fila": "queue", "economia": "economy", "modelo": "model", "paralelo": "parallel", "steering": "steering"}
+var capabilityOrder = []string{capRead, "fila", "economia", "modelo", "paralelo", "steering"}
+
+var accessCmd = regexp.MustCompile(`^acesso(?: status| (dar|tirar) <@([a-z0-9]+)(?:\|[^>]*)?> ([a-zà-ú]+)(?: ([0-9]{1,3})(m|h|d))?)?$`)
+
+type querier interface {
+	QueryRow(string, ...any) *sql.Row
+}
+
+func holds(q querier, user, capability string) bool {
+	var ok bool
+	return user != "" && user != owner && q.QueryRow("SELECT EXISTS(SELECT 1 FROM access_grants WHERE user=? AND capability=? AND (expires_at=0 OR expires_at>?))", user, capability, panelNow()).Scan(&ok) == nil && ok
+}
+
+// A third party reaches the bot only by its DM or by an explicit mention.
+func guestEvent(e Event) bool {
+	return panelIn(e.str("kind"), "bot_dm", "bot_mention") && slackID.MatchString(e.str("user")) && e.str("user") != owner && e.str("user") != botUser && !e.has("bot_id") && !e.has("bot")
+}
+func delegated(q querier, e Event) bool { return guestEvent(e) && holds(q, e.str("user"), capRead) }
+
+func accessAudit(tx *sql.Tx, action, user, capability string, expires float64, source string) error {
+	_, err := tx.Exec("INSERT INTO access_audit(at,action,user,capability,expires_at,source) VALUES(?,?,?,?,?,?)", panelNow(), action, user, capability, expires, source)
+	return err
+}
+
+func accessCommand(tx *sql.Tx, m []string, source string) (string, error) {
+	if m[1] == "" {
+		return accessStatus(tx)
+	}
+	user, capability := strings.ToUpper(m[2]), m[3]
+	if !slackID.MatchString(user) || user == owner || user == botUser {
+		return "Escolha outra pessoa. Você já tem todos os acessos.", nil
+	}
+	if m[1] == "tirar" {
+		if capability != "tudo" {
+			if _, ok := capabilities[capability]; !ok {
+				return accessHelp(), nil
+			}
+		}
+		rows, err := panelRows(tx, "SELECT capability FROM access_grants WHERE user=? AND (?='tudo' OR capability=?)", user, capability, capability)
+		if err != nil {
+			return "", err
+		}
+		for _, r := range rows {
+			if err = accessAudit(tx, "revoke", user, r.str("capability"), 0, source); err != nil {
+				return "", err
+			}
+		}
+		if _, err = tx.Exec("DELETE FROM access_grants WHERE user=? AND (?='tudo' OR capability=?)", user, capability, capability); err != nil {
+			return "", err
+		}
+		if len(rows) == 0 {
+			return "<@" + user + "> não tinha esse acesso.", nil
+		}
+		return fmt.Sprintf("Acesso retirado de <@%s>: %s. Vale já para as próximas ações, inclusive de pedidos em andamento.", user, capability), nil
+	}
+	if _, ok := capabilities[capability]; !ok {
+		return accessHelp(), nil
+	}
+	expires, until := 0.0, "sem prazo"
+	if m[4] != "" {
+		n, _ := strconv.Atoi(m[4])
+		d := time.Duration(n) * map[string]time.Duration{"m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}[m[5]]
+		if d <= 0 {
+			return "Use um prazo como 30m, 2h ou 7d.", nil
+		}
+		expires = panelNow() + d.Seconds()
+		until = "até " + time.Unix(int64(expires), 0).Format("02/01 15:04")
+	}
+	if _, err := tx.Exec("INSERT OR REPLACE INTO access_grants(user,capability,expires_at,created) VALUES(?,?,?,?)", user, capability, expires, panelNow()); err != nil {
+		return "", err
+	}
+	if err := accessAudit(tx, "grant", user, capability, expires, source); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("<@%s> agora tem %s, %s. %s", user, capability, until, capabilityNote(capability)), nil
+}
+
+func capabilityNote(capability string) string {
+	if capability == capRead {
+		return "Os pedidos dessa pessoa rodam com ferramentas só para consulta. Leituras conhecidas passam, comandos de consulta não reconhecidos ela mesma aprova, e alterações, arquivos e credenciais continuam vindo para você."
+	}
+	return "Ela pode usar esse comando me chamando por DM ou menção."
+}
+func accessHelp() string {
+	return "Acessos que você pode delegar: " + strings.Join(capabilityOrder, ", ") + ". Exemplo: acesso dar @pessoa leitura 2h. Para retirar: acesso tirar @pessoa leitura, ou tudo."
+}
+func accessStatus(tx *sql.Tx) (string, error) {
+	rows, err := panelRows(tx, "SELECT user,capability,expires_at FROM access_grants WHERE expires_at=0 OR expires_at>? ORDER BY user,capability", panelNow())
+	if err != nil {
+		return "", err
+	}
+	if len(rows) == 0 {
+		return "Nenhum acesso delegado. Só você executa comandos e ferramentas. As outras pessoas recebem resposta sem ferramentas, e pedidos de ação chegam a você.\n" + accessHelp(), nil
+	}
+	out := "Acessos delegados:"
+	for _, r := range rows {
+		until := "sem prazo"
+		if x := panelTime(r["expires_at"]); x > 0 {
+			until = "até " + time.Unix(int64(x), 0).Format("02/01 15:04")
+		}
+		out += fmt.Sprintf("\n<@%s> · %s · %s", r.str("user"), r.str("capability"), until)
+	}
+	return out + "\nTodo o resto continua só com você.", nil
+}
+
+// A delegated local command runs exactly as the owner's, and is audited.
+func delegatedCommand(tx *sql.Tx, id int64, e Event) (string, error) {
+	if !guestEvent(e) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") {
+		return "", nil
+	}
+	text := strings.ToLower(strings.TrimSpace(mention.ReplaceAllString(e.str("text"), "")))
+	key, _ := matchCommand(text)
+	for capability, cmd := range capabilities {
+		if cmd == "" || cmd != key || !holds(tx, e.str("user"), capability) {
+			continue
+		}
+		if err := accessAudit(tx, "use", e.str("user"), capability, 0, e.key()); err != nil {
+			return "", err
+		}
+		as := Event{"kind": "request", "user": owner, "channel": e.str("channel"), "thread_ts": e.thread(), "ts": e.str("ts"), "text": text}
+		return command(tx, id, as)
+	}
+	return "", nil
+}
+
+// Commands a reader may not approve alone. A match only sends the decision to
+// the owner, so false positives are safe.
+var changingShell = regexp.MustCompile(`(?i)(^|[\s;&|(=/])(rm|rmdir|mv|cp|dd|chmod|chown|ln|tee|touch|mkdir|truncate|kill|pkill|killall|sudo|su|ssh|scp|rsync|curl|wget|nc|python[0-9.]*|node|ruby|perl|php|bash|sh|zsh|eval|exec|source|xargs|make|npm|npx|pnpm|yarn|pip[0-9.]*|brew|terraform|tofu|helm|vault|docker|open|osascript|launchctl|crontab|murilinho|start\.sh|flashctl|argocd|psql|mysql|mongosh|redis-cli|awk|gawk|sed|env|nohup|timeout|watch|tmux|screen|vi|vim|nano|patch|tar|zip|unzip|gzip|gunzip|install|go|cargo|java|deno|bun|swift|lua|sqlite3|gpg|openssl|security|defaults|diskutil|networksetup|pbcopy|pbpaste|mail|sendmail|telnet|ftp|sftp|socat|git)([\s;&|)]|$)|[<>` + "`" + `]|\$\(|(^|[\s=])-{0,2}(apply|delete|destroy|patch|replace|create|edit|scale|rollout|drain|cordon|uncordon|taint|label|annotate|exec|set|unset|push|commit|merge|rebase|reset|checkout|switch|restore|clean|install|upgrade|uninstall|put|update|remove|run|start|stop|restart|approve|close|reopen|comment|review|port-forward|attach|debug|expose|autoscale|api|terminate|revoke|rotate|detach|disable|enable|modify|associate|disassociate|register|deregister|invoke|send|publish|post|write|import|sync|deploy|promote|rollback|cancel|rerun|trigger|play|retry|add|del|drop|insert|alter|grant|login|logout|auth|config|secret|secrets|force|admin)(-[a-z-]+)?([\s=]|$)`)
+
+// A reader decides alone only on a shell command that does not look like a
+// change. File edits, other tools and anything near credentials go to the owner.
+func readerMayApprove(method string, p Event) bool {
+	cmd := ""
+	switch method {
+	case codexCommand:
+		cmd = p.str("command")
+		if p.has("additionalPermissions") {
+			return false
+		}
+	case claudeTool:
+		in := providerObject(p["input"])
+		if p.str("tool_name") != "Bash" || in.has("dangerouslyDisableSandbox") || in.has("run_in_background") {
+			return false
+		}
+		cmd = in.str("command")
+	default:
+		return false
+	}
+	return strings.TrimSpace(cmd) != "" && !sensitiveCommand.MatchString(cmd) && !secretPath.MatchString(cmd) && !changingShell.MatchString(cmd)
+}
+
+// Tells the owner that a person without access asked for something to be done.
+func ownerAsk(tx *sql.Tx, j Job, e Event) error {
+	place, thread := approvalPlace(Event{})
+	now := panelNow()
+	body := fmt.Sprintf("<@%s> me pediu algo que só você pode liberar · Pedido #%d", e.str("user"), j.ID)
+	if v := noticeLine(e.str("text"), 300); v != "" {
+		body += "\nPedido: " + v
+	}
+	if link := e.str("permalink"); strings.HasPrefix(link, "https://") && !strings.ContainsAny(link, " <>|") {
+		body += "\n" + link
+	}
+	body += fmt.Sprintf("\nRespondi sem ferramentas. Para liberar consultas por um tempo, envie acesso dar <@%s> leitura 1h e peça para a pessoa repetir. Para fazer você mesmo, me peça nesta conversa.", e.str("user"))
+	key := fmt.Sprintf("access:%d", j.ID)
+	_, err := tx.Exec("INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": ""}), body, now, now, "system:"+key)
+	return err
+}

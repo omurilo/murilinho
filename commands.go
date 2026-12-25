@@ -40,7 +40,7 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		return "oi! como posso ajudar?", nil
 	}
 	if e.str("kind") != "request" || e.str("user") != owner {
-		return "", nil
+		return delegatedCommand(tx, id, e)
 	}
 	text := strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))
 	keyType, m := matchCommand(text)
@@ -62,6 +62,11 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		return setPermission(tx, m[1])
+	case "access":
+		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
+		}
+		return accessCommand(tx, m, e.key())
 	case "work":
 		return workCommand(tx, e, m)
 	case "tunnel":

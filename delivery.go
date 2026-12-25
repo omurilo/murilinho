@@ -94,8 +94,8 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 			post.Blocks = append(post.Blocks, Event{"type": "section", "text": Event{"type": "plain_text", "text": line}})
 		}
 	}
-	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.str("kind") == "system_notice" && ownerHome(channel) {
-		post.Blocks = approvalBlocks(body, event.str("approval_target"), aid)
+	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.str("kind") == "system_notice" && (ownerHome(channel) || event.has("approver")) {
+		post.Blocks = approvalBlocks(body, event.str("approval_target"), aid, !event.has("approver"))
 	}
 	menuPost := false
 	if event.has("_menu_click") {

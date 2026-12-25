@@ -20,6 +20,7 @@ import (
 type ProviderRequest struct {
 	Root, Motor, Model, Session, Prompt string
 	ReadOnly                            bool
+	Reader                              bool // delegated request: consult only, every action reaches the controller
 	Investigation                       bool // context-only background task, no tools or durable session
 	Permission                          string
 	Auto                                func(string, Event) bool // policy decision, before asking the owner

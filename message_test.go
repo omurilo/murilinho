@@ -175,7 +175,7 @@ func TestMessageNotice(t *testing.T) {
 	if messageMention(p) != "Destino: <@UMARIA001>" || messageMention(Event{"target": "CGERAL0001"}) != "Destino: <#CGERAL0001>" || messageMention(Event{"target": "x> <!here"}) != "" {
 		t.Fatal("mention")
 	}
-	if blocks := approvalBlocks(msg, messageMention(p), 9); len(blocks) != 3 || slackMap(blocks[1]["text"])["type"] != "mrkdwn" {
+	if blocks := approvalBlocks(msg, messageMention(p), 9, true); len(blocks) != 3 || slackMap(blocks[1]["text"])["type"] != "mrkdwn" {
 		t.Fatal(blocks)
 	}
 	if !messageTool(claudeTool, "mcp__"+messageServer+"__"+messageSend) || messageTool(claudeTool, "mcp__outro__"+messageSend) || messageTool(claudeTool, "mcp__"+messageServer+"__apagar") || messageTool(codexCommand, "mcp__"+messageServer+"__"+messageSend) {

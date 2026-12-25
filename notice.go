@@ -96,7 +96,11 @@ func (r Runtime) waiting(ctx context.Context, e Event, ask func() bool) bool {
 		tick := time.NewTicker(time.Minute)
 		defer tick.Stop()
 		for {
-			set("aguardando tua aprovação " + where + "…")
+			if slackOwnerRequest(e) {
+				set("aguardando tua aprovação " + where + "…")
+			} else {
+				set("aguardando aprovação…")
+			}
 			select {
 			case <-ctx.Done():
 				set("está pensando…")
