@@ -16,7 +16,7 @@ src=Murilinho-Go
 mkdir "$stage/$kit" "$stage/$src"
 files=(LICENSE NOTICE README.md SLACK.md slack-manifest.yaml Instalar.command)
 [[ -x Instalar.command ]] || exit 1
-code=(adopt.go adopt_test.go approval.go native.go native_slack.go native_test.go cli.go commands.go consumer.go consumer_test.go daemon_test.go delivery.go delivery_test.go event.go integration_test.go menu.go menu_test.go main.go observe.go panel.go panel_review.go panel_test.go provider.go provider_claude.go provider_codex.go provider_isolation_test.go provider_quota.go quota_status.go provider_test.go queue.go queue_test.go remote.go report.go runtime.go scheduler.go scheduler_test.go service.go store_test.go slack.go slack_context.go slack_test.go thread_delivery_test.go tunnel.go tunnel_test.go watcher.go watcher_mirror.go watcher_poll.go watcher_socket.go watcher_test.go worker.go)
+code=(release.go release_key.go upgrade.go updates.go updates_test.go adopt.go adopt_test.go approval.go native.go native_slack.go native_test.go cli.go commands.go consumer.go consumer_test.go daemon_test.go delivery.go delivery_test.go event.go integration_test.go menu.go menu_test.go main.go observe.go panel.go panel_review.go panel_test.go provider.go provider_claude.go provider_codex.go provider_isolation_test.go provider_quota.go quota_status.go provider_test.go queue.go queue_test.go remote.go report.go runtime.go scheduler.go scheduler_test.go service.go store_test.go slack.go slack_context.go slack_test.go thread_delivery_test.go tunnel.go tunnel_test.go watcher.go watcher_mirror.go watcher_poll.go watcher_socket.go watcher_test.go worker.go)
 for name in "${files[@]}" "${code[@]}" go.mod go.sum schema.sql monitor.html PERSONA.example.md .gitignore package.sh RELEASE.md check-release.sh; do
   [[ -f "$name" && ! -L "$name" ]] || exit 1
   cp "$name" "$stage/$src/"
@@ -39,7 +39,10 @@ if [[ "$host" != darwin/arm64 ]]; then
   go build -trimpath -buildvcs=false -o "$stage/smoke" .
   "$stage/smoke" --help >/dev/null
 fi
-GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/$kit/murilinho" .
+version="${RELEASE_VERSION:-dev}"
+if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then version="$GITHUB_REF_NAME"; fi
+[[ "$version" == dev || "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || exit 1
+GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.buildVersion=$version" -o "$stage/$kit/murilinho" .
 cd "$stage"
 go version -m "$kit/murilinho" > build-info
 for setting in CGO_ENABLED=0 GOOS=darwin GOARCH=arm64; do

@@ -19,6 +19,9 @@ import (
 const usage = `Murilinho · assistente pessoal no Slack
 
 Execute na pasta privada do seu perfil.
+  version                versão e formato do perfil
+  atualização status | auto | manual | canal beta | canal estável
+  atualizar | rollback   agendar troca com o controlador ativo
   setup                  conectar Slack e criar PERSONA.md
   start | serve          iniciar em segundo plano ou neste terminal
   status | audit         fila e consistência do histórico
@@ -75,7 +78,22 @@ func collectCredentials(root string) error {
 	return nil
 }
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
+
+var errStartUnknown = errors.New("inicialização ainda não confirmada, confira status")
+
 func startDaemon(root string) error {
+	lock, err := updateLock(root)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return launchDaemon(root, bin)
+}
+func launchDaemon(root, bin string) error {
 	if _, err := livePID(root); err == nil {
 		return nil
 	}
@@ -86,10 +104,7 @@ func startDaemon(root string) error {
 	if uint64(fs.Bavail)*uint64(fs.Bsize) < 256<<20 {
 		return errors.New("espaço insuficiente para iniciar")
 	}
-	bin, err := os.Executable()
-	if err != nil {
-		return err
-	}
+
 	log, err := os.OpenFile(filepath.Join(root, "go-engine.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return err
@@ -105,18 +120,24 @@ func startDaemon(root string) error {
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	ready := 0
 	for i := 0; i < 300; i++ {
 		select {
 		case <-done:
 			return errors.New("falha ao iniciar, confira go-engine.log")
 		case <-time.After(100 * time.Millisecond):
 			if pid, err := livePID(root); err == nil && pid == cmd.Process.Pid {
+				ready++
+				if ready < 10 {
+					continue
+				}
 				fmt.Println("Controlador Go iniciado")
 				return nil
 			}
+			ready = 0
 		}
 	}
-	return errors.New("inicialização ainda não confirmada, confira status")
+	return errStartUnknown
 }
 func cli(args []string) error {
 	syscall.Umask(0077)
@@ -137,6 +158,9 @@ func cli(args []string) error {
 	}
 	path := filepath.Join(root, "engine.sqlite3")
 	switch action {
+	case "version", "--version":
+		fmt.Println(buildVersion, profileFormat)
+		return nil
 	case "adopt":
 		return enrollLegacy(ctx, root, args[1:])
 	case "live", "acompanhar", "report", "relatorio":
@@ -223,6 +247,14 @@ func cli(args []string) error {
 	defer db.Close()
 	s := Slack{Root: root}
 	switch action {
+	case "atualização", "atualizacao", "atualizar", "rollback":
+		return transaction(db, func(tx *sql.Tx) error {
+			msg, e := updateCommand(tx, root, strings.Join(args, " "))
+			if e == nil {
+				fmt.Println(msg)
+			}
+			return e
+		})
 	case "serve":
 		if exists("engine.enabled") && !exists("go.enabled") {
 			return errors.New("troca do consumidor ainda não ativada")
@@ -231,7 +263,12 @@ func cli(args []string) error {
 			return err
 		}
 		r := Runtime{Root: root, DB: db, History: s.History, Execute: runProvider, Reset: codexReset}
-		return r.serve(ctx, true)
+		err := r.serve(ctx, true)
+		var u *replacement
+		if errors.As(err, &u) {
+			return r.activate(u)
+		}
+		return err
 	case "dm-context":
 		return dmContext(ctx, db, s, args[1:])
 	case "monitor":

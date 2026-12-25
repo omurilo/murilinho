@@ -171,7 +171,7 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGUSR1)
 	defer signal.Stop(signals)
-	fatal := make(chan error, 6)
+	fatal := make(chan error, 10)
 	launch := func(fn func() error) {
 		wg.Add(1)
 		go func() {
@@ -206,10 +206,21 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 	launch(func() error { return tick(time.Second, func() error { return r.completeQuota(ctx, readLimits) }) })
 	launch(func() error { return tick(350*time.Millisecond, func() error { return r.deliver(ctx, s) }) })
 	launch(func() error { return tick(time.Second, func() error { return r.notify(ctx, s) }) })
+	updates := make(chan *replacement)
+	if watch {
+		launch(func() error { r.watchUpdates(ctx, updates); return nil })
+	}
 	dispatcher := Dispatcher{DB: r.DB, Clock: time.Now, Foreground: r.perform, Investigation: r.perform}
 	finished := make(chan error, 1)
 	launch(func() error { finished <- dispatcher.Serve(ctx, drain); return nil })
 	select {
+	case u := <-updates:
+		close(drain)
+		if err := <-finished; err != nil || ctx.Err() != nil {
+			u.discard()
+			return err
+		}
+		return u
 	case <-signals:
 		close(drain)
 		return <-finished

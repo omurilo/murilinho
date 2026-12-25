@@ -27,6 +27,14 @@ if [[ ! -e identity.json ]]; then
   ./murilinho setup
   if ! command -v codex >/dev/null; then ./murilinho motor claude; fi
 fi
+if [[ ! -e .updates-configured ]]; then
+  read -r -p "Atualizar automaticamente pelo canal estável? [s/N] " choice
+  case "$choice" in
+    s|S|sim|Sim) ./murilinho atualização auto ;;
+    *) ./murilinho atualização manual ;;
+  esac
+  touch .updates-configured
+fi
 open -t "$profile/PERSONA.md"
 echo "Salve a persona e pressione Enter para iniciar. Ctrl+C cancela."
 read -r

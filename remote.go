@@ -149,7 +149,7 @@ func (g *remoteGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		panelReply(w, 401, Event{"login_required": true, "error": "Sessão expirada. Recarregue a página."})
 		return
 	}
-	if !panelIn(path, "/", "/api/state", "/api/settings/parallelism") && !panelPath.MatchString(path) {
+	if !panelIn(path, "/", "/api/state", "/api/settings/parallelism", "/api/settings/updates") && !panelPath.MatchString(path) {
 		reject(404)
 		return
 	}

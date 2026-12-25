@@ -56,7 +56,27 @@ cd "$HOME/Library/Application Support/Murilinho"
 
 `drain` deixa os trabalhos atuais terminarem antes de sair. Confira `status` até o controlador ficar inativo. Use `start` para voltar. `stop` interrompe o serviço e pode exigir revisão. O painel fica em loopback e permite conferir etapas, aprovações e retomadas. A aprovação válida retoma o pedido elegível. Uma entrega incerta ou etapa pendente de conferência pode exigir revisão. O acesso remoto é opcional e fica desligado por padrão.
 
-Para atualizar, drene a fila, confira a parada, faça backup privado consistente e substitua somente o executável. Mantenha a pasta do perfil, incluindo o banco SQLite e seus arquivos auxiliares. Preserve também os dados de sessão dos CLIs. **Compartilhe só os ZIPs gerados em dist.** O perfil contém credenciais, histórico e respostas. A pasta de trabalho dos novos perfis é `work/` e o processo roda com a conta local.
+## Atualizações
+
+Nas versões com atualizador, o binário de release deve ficar em `./murilinho` na pasta privada do perfil (permissões 700, macOS Apple Silicon). O assistente pergunta se deve instalar automaticamente. Por padrão o bot consulta o GitHub a cada seis horas enquanto estiver ativo e só avisa o dono sobre versões estáveis novas. O link da DM abre as notas da versão.
+
+Use o menu **ajuda** na DM do dono, o painel em **Capacidade → Atualizações** ou o terminal dentro do perfil (por exemplo, `./murilinho atualização status`).
+
+| Comando | Efeito |
+| --- | --- |
+| atualização status | Versão em uso, modo, canal e resultado da última consulta |
+| atualizar | Solicita a versão mais recente do canal ao controlador |
+| atualização auto | Autoriza as próximas instalações automáticas |
+| atualização manual | Apenas avisa |
+| atualização canal beta | Inclui prévias RC e estáveis |
+| atualização canal estável | Exclui prévias, sem fazer downgrade |
+| rollback | Restaura o executável anterior compatível e volta ao modo manual |
+
+O controlador verifica a assinatura Ed25519 do pacote e o formato do perfil, espera os trabalhos ativos e substitui o executável. A fila, a persona, as sessões e a base ficam no perfil. O reinício fecha o túnel e pode interromper o painel brevemente. Se o novo processo falhar ao iniciar, o anterior é restaurado. Se a inicialização ficar incerta, consulte `./murilinho status` e o log local antes de agir. O rollback não restaura o banco. Instalações gerenciadas pelo Homebrew usam `brew upgrade omurilo/tap/murilinho` após drenar e antes de iniciar novamente.
+
+### Primeira atualização a partir da RC.1 ou troca manual
+
+A RC.1 não contém o atualizador. Para atualizar, drene a fila, confira a parada, faça backup privado consistente e substitua somente o executável. Mantenha a pasta do perfil, incluindo o banco SQLite e seus arquivos auxiliares. Preserve também os dados de sessão dos CLIs. **Compartilhe só os ZIPs gerados em dist.** O perfil contém credenciais, histórico e respostas. A pasta de trabalho dos novos perfis é `work/` e o processo roda com a conta local.
 
 ## Compilar a partir do código
 
