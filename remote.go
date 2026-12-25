@@ -24,7 +24,7 @@ import (
 const remoteLogin = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Entrar · %s</title><style>body{background:#100c0e;color:#f4edef;font:16px system-ui;display:grid;place-items:center;min-height:95dvh}main{max-width:380px;padding:32px;background:#1a1416;border-radius:16px}label{display:block;margin-bottom:10px}input,button{font:inherit;padding:12px;width:100%%;box-sizing:border-box;border-radius:10px;border:1px solid #ffffff29;background:#221a1d;color:#fff}button{background:#f33690;color:#100c0e;margin:14px auto;font-weight:700}</style><main><h1>%s</h1><p>Entre com a senha desta execução para acessar o painel.</p><p role="alert">%s</p><form method="post" action="/_login"><input type="hidden" name="next"><label for="password">Senha de acesso</label><input type="password" id="password" name="password" autocomplete="current-password" required maxlength="200" autofocus><button>Entrar no painel</button></form><script nonce="%s">const next=/^#job-[1-9][0-9]*$/.test(location.hash)?location.hash:''; document.querySelector('[name=next]').value=next;document.querySelector('form').action='/_login'+next;</script><p>A sessão dura até 12 horas. Reiniciar o acesso remoto gera uma nova senha.</p></main></html>`
 
 var remoteRoute = regexp.MustCompile("^#job-[1-9][0-9]*$")
-var tunnelHost = regexp.MustCompile(`https://([a-z0-9-]+\.trycloudflare\.com)(?:[\s|/]|$)`)
+var tunnelHost = regexp.MustCompile(`https://([a-z0-9-]+(?:\.z[0-9]+)?\.trycloudflare\.com)(?:[\s|/]|$)`)
 
 type remoteGate struct {
 	confirmedUntil          time.Time

@@ -11,6 +11,14 @@ import (
 	"time"
 )
 
+func TestCloudflareZones(t *testing.T) {
+	for host, ok := range map[string]bool{"demo.trycloudflare.com": true, "demo.z1.trycloudflare.com": true, "demo.z12.trycloudflare.com": true, "demo.z1.trycloudflare.com.example.org": false, "demo.example.com": false} {
+		m := tunnelHost.FindStringSubmatch("| https://" + host + " |")
+		if (m != nil) != ok || ok && m[1] != host {
+			t.Fatal(host)
+		}
+	}
+}
 func TestVerifyRemoteLogin(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/login" {
