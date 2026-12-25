@@ -132,7 +132,7 @@ func (s Slack) request(ctx context.Context, identity, method string, params map[
 			form.Set(k, string(b))
 		}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://slack.com/api/"+method, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, slackAPI+method, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, errors.New("slack:request")
 	}
