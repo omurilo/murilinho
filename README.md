@@ -5,7 +5,7 @@ Cada pessoa usa seu próprio app Slack, login de IA e perfil local. Para mudar o
 ## Primeira instalação no Mac com Apple Silicon
 
 1. Instale e autentique o Codex CLI ou o Claude Code. Confira se o comando `codex` ou `claude` funciona no Terminal. Com os dois disponíveis, a instalação escolhe Codex.
-2. Crie um app para a sua conta com o [guia do Slack](SLACK.md) e o [manifesto](slack-manifest.yaml). A instalação pode depender de aprovação do workspace.
+2. O assistente do passo 3 cria o app do Slack com tudo configurado. Você só instala e cola os tokens. Veja o [guia do Slack](SLACK.md). A instalação pode depender de aprovação do workspace.
 3. Descompacte o pacote, abra **Instalar.command** e conecte o Slack nos campos ocultos. O executável local não é notarizado. Se o macOS bloquear o programa, use o processo de distribuição aprovado pela sua equipe.
 4. O editor vai abrir **PERSONA.md**. Salve, volte ao Terminal e pressione Enter. Na DM do bot, envie `fila status` e depois uma pergunta curta.
 

@@ -23,6 +23,7 @@ Execute na pasta privada do seu perfil.
   atualização status | auto | manual | canal beta | canal estável
   atualizar | rollback   agendar troca com o controlador ativo
   setup                  conectar Slack e criar PERSONA.md
+  app status | atualizar escopos do app do Slack
   start | serve          iniciar em segundo plano ou neste terminal
   status | audit         fila e consistência do histórico
   report | live          gerar STATUS.md ou acompanhar no terminal
@@ -61,19 +62,10 @@ func collectCredentials(root string) error {
 			}
 			return errors.New("credencial ausente")
 		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if err != nil {
-			clear(b)
-			return err
-		}
-		_, err = f.Write(b)
+		err = saveCredential(root, item.name, b)
 		clear(b)
-		closeErr := f.Close()
 		if err != nil {
 			return err
-		}
-		if closeErr != nil {
-			return closeErr
 		}
 	}
 	return nil
@@ -178,10 +170,15 @@ func cli(args []string) error {
 			return err
 		}
 		defer lock.Close()
+		if err = guideApp(ctx, root); err != nil {
+			return err
+		}
 		if err = collectCredentials(root); err != nil {
 			return err
 		}
 		return setup(ctx, root)
+	case "app":
+		return appCommand(ctx, root, arg)
 	case "status", "audit":
 		if action == "status" {
 			if _, err = livePID(root); err == nil {

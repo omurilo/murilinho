@@ -1,13 +1,23 @@
 # Conectar um perfil ao Slack
 
-Use uma pasta privada por pessoa e por instalação. Distribua o executável, o [manifesto de exemplo](slack-manifest.yaml) e o guia. Cada instalação cria seu próprio perfil. Uma pasta em uso contém credenciais, mensagens, sessões, aprovações e histórico locais.
+Use uma pasta privada por pessoa e por instalação. Distribua o executável, o [manifesto de exemplo](slack-manifest.json) e o guia. Cada instalação cria seu próprio perfil. Uma pasta em uso contém credenciais, mensagens, sessões, aprovações e histórico locais.
 
 ## Criar o app
 
-1. Entre em [Slack Apps](https://api.slack.com/apps) e selecione **Create New App → From a manifest**. Escolha o workspace e cole o conteúdo de `slack-manifest.yaml` na aba YAML. Personalize o nome e a descrição antes de criar o app.
-2. Confira em **App Home** se a aba de mensagens aceita escrita. Confira **Socket Mode** e os eventos `app_mention` e `message.im`. A conexão parte do computador e dispensa uma URL pública de eventos.
-3. Em **OAuth & Permissions**, instale o app no workspace com a conta que será a proprietária do perfil. Se a instalação depender do administrador, aguarde a aprovação. Separe o **Bot User OAuth Token** e o **User OAuth Token**. Depois de alterar escopos, reinstale o app.
-4. Em **Basic Information → App-Level Tokens**, gere um token para o mesmo app com o escopo `connections:write`. Esse token habilita o [Socket Mode](https://docs.slack.dev/reference/methods/apps.connections.open/). Sem ele, o watcher consulta periodicamente a API. Apenas eventos com o app e o workspace do perfil são aceitos pelo socket.
+Num perfil novo, `murilinho setup` oferece criar o app com os escopos, eventos, botões e Socket Mode já configurados.
+
+1. Em [Slack Apps](https://api.slack.com/apps), na seção **Your App Configuration Tokens**, gere um token para o workspace e copie o Access Token. Cole no campo oculto do setup. Ele vale 12 horas, fica só na memória e não é salvo.
+2. O setup cria o app e guarda o token de Socket Mode quando o Slack o fornece.
+3. Na página que abrir, instale o app com a conta que será a proprietária do perfil. Se a instalação depender do administrador, aguarde a aprovação e rode `murilinho setup` de novo. O setup continua com o mesmo app.
+4. Em **OAuth & Permissions**, copie o **Bot User OAuth Token** e o **User OAuth Token** para os campos seguintes.
+
+Sem o token de configuração, tecle Enter. O navegador abre a criação do app já preenchida, e você confirma. Nesse caso, gere em **Basic Information → App-Level Tokens** um token com `connections:write`. Esse token habilita o [Socket Mode](https://docs.slack.dev/reference/methods/apps.connections.open/). Sem ele, o watcher consulta periodicamente a API.
+
+Para criar manualmente, use **Create New App → From a manifest** com o conteúdo de `slack-manifest.json` na aba JSON.
+
+## Atualizar um app existente
+
+Rode `murilinho app status` para ver os escopos que faltam. `murilinho app atualizar` pede o token de configuração, mostra o que vai acrescentar e só altera depois da sua confirmação. Nada é removido. Reinstale o app no workspace para os escopos novos valerem. Se o Slack emitir tokens novos, substitua os arquivos do perfil.
 
 ## Configurar o binário
 
@@ -50,7 +60,7 @@ Na DM do bot, envie `ajuda` para abrir o menu. Teste `fila status` para ver os p
 
 ## Canal de trabalho
 
-O canal de trabalho usa os escopos `channels:history` e `groups:history` do manifesto. Sem eventos adicionais, o bot consulta o canal a cada poucos segundos. Para receber as mensagens na hora, inscreva o app em `message.channels` e `message.groups` em **Event Subscriptions** e reinstale se o Slack pedir. Com esses eventos, o Slack entrega ao seu computador as mensagens de todos os canais em que o bot está. O bot descarta as que não são do canal escolhido.
+O canal de trabalho usa os escopos `channels:history` e `groups:history` do manifesto. Os eventos `message.channels` e `message.groups` entregam as mensagens na hora. Sem eles, o bot consulta o canal a cada poucos segundos. Com esses eventos, o Slack entrega ao seu computador as mensagens de todos os canais em que o bot está. O bot descarta as que não são do canal escolhido. Os escopos `channels:read` e `groups:read` permitem conferir em `canal status` se há outras pessoas no canal.
 
 ## Botões de aprovação
 

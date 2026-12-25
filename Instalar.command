@@ -23,7 +23,7 @@ else
   install -m 700 "$base/murilinho" ./murilinho
 fi
 if [[ ! -e identity.json ]]; then
-  echo "Confira SLACK.md. Cole cada credencial no campo oculto correspondente."
+  echo "O assistente cria o app do Slack e pede as credenciais em campos ocultos. Detalhes em SLACK.md."
   ./murilinho setup
   if ! command -v codex >/dev/null; then ./murilinho motor claude; fi
 fi

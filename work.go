@@ -46,7 +46,7 @@ func workCommand(tx *sql.Tx, e Event, m []string) (string, error) {
 		if state == "" {
 			state = "sem acesso. Convide o bot para o canal e confira as permissões do app"
 		}
-		return "Canal de trabalho: <#" + current + "> · " + state + ".", nil
+		return "Canal de trabalho: <#" + current + "> · " + state + ". " + workAudience(getConf(tx, "work_channel_others", "")), nil
 	}
 	if !slackOwnerRequest(e) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
 		return "Use uma mensagem nova, sem anexos.", nil
@@ -62,7 +62,7 @@ func workCommand(tx *sql.Tx, e Event, m []string) (string, error) {
 	if m[1] != "desligar" && !workID.MatchString(id) {
 		return "Escolha um canal. Envie @bot canal aqui dentro dele, ou canal #nome na DM.", nil
 	}
-	if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES('work_channel',?),('work_channel_state','')", id); err != nil {
+	if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES('work_channel',?),('work_channel_state',''),('work_channel_others','')", id); err != nil {
 		return "", err
 	}
 	if id == "" {
@@ -114,6 +114,12 @@ func (w *slackWatcher) work(ctx context.Context, deep bool) error {
 		}
 		err = w.replies(ctx, ch, deep, st.str("since"), slackMap(st["threads"]))
 	}
+	if err == nil && (deep || st["counted"] != true) {
+		st["counted"] = true
+		if err = w.audience(ctx, ch); err != nil {
+			return err
+		}
+	}
 	state := "ok"
 	if err != nil {
 		var problem *slackProblem
@@ -123,5 +129,38 @@ func (w *slackWatcher) work(ctx context.Context, deep bool) error {
 		state = problem.Code
 	}
 	_, err = w.db.Exec("INSERT INTO config VALUES('work_channel_state',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value!=excluded.value", state)
+	return err
+}
+
+func workAudience(others string) string {
+	switch others {
+	case "":
+		return "Não consegui conferir quem está no canal. Veja app status no terminal."
+	case "0":
+		return "Só você e o bot estão nele."
+	}
+	return "Outras pessoas no canal: " + others + ". Elas veem as respostas e as ações enviadas para aprovação."
+}
+
+// audience is informative. A missing scope leaves the count unknown.
+func (w *slackWatcher) audience(ctx context.Context, ch string) error {
+	others, p := 0, Event{"channel": ch, "limit": 200}
+	for page := 0; page < 10; page++ {
+		r, err := w.api(ctx, "bot_token", "conversations.members", p)
+		if err != nil {
+			return watchTransient(err)
+		}
+		for _, u := range stringList(r["members"]) {
+			if u != owner && u != botUser {
+				others++
+			}
+		}
+		next := slackNext(r)
+		if next == "" || next == p.str("cursor") {
+			break
+		}
+		p["cursor"] = next
+	}
+	_, err := w.db.Exec("INSERT INTO config VALUES('work_channel_others',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value!=excluded.value", others)
 	return err
 }
