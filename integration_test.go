@@ -11,6 +11,13 @@ import (
 
 type fixtureAccount struct{ user, team string }
 
+func TestAppIdentityFromOwnPost(t *testing.T) {
+	recent := Event{"messages": []any{Event{"user": "UOTHER", "bot_id": "BB", "app_id": "AOTHER"}, Event{"user": "UB", "bot_id": "BOTHER", "app_id": "AOTHER"}, Event{"user": "UB", "bot_id": "BB", "bot_profile": Event{"app_id": "AOK"}}}}
+	if ownPostApp(recent, "UB", "BB") != "AOK" || ownPostApp(recent, "UB", "B3") != "" {
+		t.Fatal("unverified app")
+	}
+}
+
 func (f fixtureAccount) Call(_ context.Context, method string, _ map[string]any) (Event, error) {
 	if method == "auth.test" {
 		return Event{"user_id": "UBOT", "bot_id": "BAPP", "team_id": "TTEAM", "app_id": "AAPP", "user": "Demo"}, nil

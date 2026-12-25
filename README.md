@@ -27,6 +27,9 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 | `fila status` | Mostra a fila local sem chamar IA. |
 | `cota status` | Na DM do dono, mostra o saldo e a renovação das janelas informadas pelo motor ativo. |
 | `economia status` | Mostra o consumo de tokens registrado localmente. |
+| `túnel abrir` | Liga o acesso remoto e envia link e senha apenas ao dono em mensagem efêmera. |
+| `túnel status` | Consulta o processo sem abrir um túnel nem enviar a senha. |
+| `túnel fechar` | Encerra o acesso remoto e mantém o painel local. |
 | `motor claude` ou `motor codex` | Seleciona o motor dos próximos pedidos. Cada motor tem sua sessão por thread. |
 | `modelo status` | Consulta o modelo Codex da thread. |
 | `paralelo 4` | Ajusta o limite global entre 1 e 8. O padrão é 3. |
@@ -40,6 +43,8 @@ O bot pode responder a terceiros em mensagens diretas ou menções. Essas consul
 O comando `cota status` consulta o Codex em segundo plano, sem abrir uma conversa ou ocupar uma vaga de execução. O saldo vem dos percentuais do provedor. Se a integração não informar o limite, o bot avisa que o saldo está indisponível. No Claude Code, use `/usage` para conferir o plano.
 
 ## Operar no Terminal
+
+O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura é reservada à DM do dono, sem anexos ou edições. Se a mensagem efêmera não aparecer, envie `túnel abrir` novamente ou use `./murilinho remoto acesso` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
 
 ```sh
 cd "$HOME/Library/Application Support/Murilinho"

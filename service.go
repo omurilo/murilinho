@@ -29,6 +29,9 @@ func recoverJobs(db *sql.DB) error {
 			}
 		}
 		now := unixNow()
+		if _, err = tx.Exec("UPDATE jobs SET status='ready',response='Comando de túnel interrompido. Confira com túnel status antes de tentar de novo.' WHERE status='local_tunnel'"); err != nil {
+			return err
+		}
 		if _, err = tx.Exec("UPDATE job_runs SET finished=?,stage='Execução interrompida' WHERE finished IS NULL", now); err != nil {
 			return err
 		}
@@ -156,6 +159,11 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 		return err
 	}
 	defer os.Remove(pid)
+	defer func() {
+		if exists(filepath.Join(r.Root, "remote.enabled")) {
+			_ = remoteCommand(context.Background(), r.Root, "stop")
+		}
+	}()
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()
@@ -192,6 +200,9 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 		return nil
 	}
 	launch(func() error { return tick(500*time.Millisecond, r.intake) })
+	launch(func() error {
+		return tick(400*time.Millisecond, func() error { return r.handleTunnel(ctx, controlTunnel) })
+	})
 	launch(func() error { return tick(time.Second, func() error { return r.completeQuota(ctx, readLimits) }) })
 	launch(func() error { return tick(350*time.Millisecond, func() error { return r.deliver(ctx, s) }) })
 	launch(func() error { return tick(time.Second, func() error { return r.notify(ctx, s) }) })

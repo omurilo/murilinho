@@ -16,6 +16,7 @@ var dmCommands = []commandSpec{
 	{"queue", "Consulta", "fila status · murilinho status", "Mostra a fila, o motor e as pausas.", regexp.MustCompile("^(fila|murilinho) status$")},
 	{"quota", "Consulta", "cota status", "Mostra o saldo e a renovação disponíveis na DM.", regexp.MustCompile("^cota status$")},
 	{"economy", "Consulta", "economia status", "Mostra o uso de tokens relatado pelos motores.", regexp.MustCompile("^economia status$")},
+	{"tunnel", "Painel remoto", "túnel abrir · túnel status · túnel fechar", "Abrir envia link e senha em mensagem efêmera somente ao dono.", regexp.MustCompile("^(?:t[uú]nel|tunnel) (abrir|status|fechar)$")},
 	{"engine", "Motor e modelo", "motor status · motor codex · motor claude", "Consulta ou muda o motor dos próximos pedidos. Também aceita usar.", motorCmd},
 	{"model", "Motor e modelo", "modelo status · modelo sol · modelo astra · modelo padrão", "Aplica o modelo Codex só nesta thread.", modelCommand},
 	{"parallel", "Execução", "paralelo 4", "Define o limite global de 1 a 8 tarefas.", parallelCmd},

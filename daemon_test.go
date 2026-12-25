@@ -12,6 +12,9 @@ import (
 
 func TestDaemonOwnership(t *testing.T) {
 	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "remote.enabled"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	db, err := openStore(root, true)
 	if err != nil {
 		t.Fatal(err)
@@ -46,6 +49,9 @@ func TestDaemonOwnership(t *testing.T) {
 	if lock, err := acquireConsumer(root); err == nil {
 		lock.Close()
 		t.Fatal("duplicate consumer")
+	}
+	if err := startDaemon(root); err != nil || exists(filepath.Join(root, "remote.sock")) {
+		t.Fatal("automatic tunnel", err)
 	}
 	var port int
 	if err = db.QueryRow("SELECT value FROM config WHERE key='monitor_port'").Scan(&port); err != nil {

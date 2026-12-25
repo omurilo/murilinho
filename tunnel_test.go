@@ -1,0 +1,94 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestTunnelCommand(t *testing.T) {
+	root := t.TempDir()
+	db, err := openStore(root, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err = initDB(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO config VALUES('offset','0')"); err != nil {
+		t.Fatal(err)
+	}
+	var log strings.Builder
+	for i, text := range []string{"Túnel abrir", "tunel status", "tunnel fechar"} {
+		e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": slackStamp(time.Now().Add(time.Duration(i) * time.Second)), "text": text}
+		for k, v := range (Event{"attachments": true, "files": true, "channel": "COTHER", "user": "UOTHER", "bot_id": "BOTHER", "edited": true, "subtype": "file_share", "_review_resume": true}) {
+			original := e[k]
+			e[k] = v
+			if _, ok := tunnelRequest(e); ok {
+				t.Fatal(k)
+			}
+			e[k] = original
+		}
+		log.WriteString(jsonText(e) + "\n")
+	}
+	if err = os.WriteFile(filepath.Join(root, "events.log"), []byte(log.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := Runtime{Root: root, DB: db}
+	if err = r.intake(); err != nil {
+		t.Fatal(err)
+	}
+	var ops []string
+	for range 4 {
+		if err = r.handleTunnel(context.Background(), func(_ context.Context, _ string, op string) string { ops = append(ops, op); return "ok" }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Join(ops, ",") != "abrir,status,fechar" {
+		t.Fatal(ops)
+	}
+}
+func TestEphemeralOwnerOnly(t *testing.T) {
+	prev := slackTeam
+	slackTeam = "TFIXTURE"
+	defer func() { slackTeam = prev }()
+	for _, mode := range []string{"success", "wrongDM", "wrongBot", "rejected"} {
+		posts, reads := 0, 0
+		ok := ephemeralAccess(context.Background(), Slack{}, func(_ context.Context, method string, p map[string]any) (Event, error) {
+			switch method {
+			case "auth.test":
+				if mode == "wrongBot" {
+					return Event{}, nil
+				}
+				return Event{"team_id": slackTeam, "user_id": botUser}, nil
+			case "conversations.open":
+				if mode == "wrongDM" {
+					return Event{}, nil
+				}
+				if p["users"] != owner {
+					t.Fatal("wrong owner")
+				}
+				return Event{"channel": Event{"id": botDM}}, nil
+			case "chat.postEphemeral":
+				posts++
+				if p["channel"] != botDM || p["user"] != owner || !strings.Contains(p["text"].(string), "fixture-only") {
+					t.Fatal("incorrect audience")
+				}
+				return Event{"ok": mode == "success"}, nil
+			default:
+				t.Fatal("unexpected persistent send")
+				return nil, nil
+			}
+		}, func(_ string, e Event) (Event, error) {
+			reads++
+			return Event{"ready": true, "url": "https://test.trycloudflare.com", "password": "fixture-only"}, nil
+		})
+		if ok != (mode == "success") || posts != reads || posts > 1 || strings.HasPrefix(mode, "wrong") && reads > 0 {
+			t.Fatal(mode)
+		}
+	}
+}

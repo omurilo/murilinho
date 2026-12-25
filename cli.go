@@ -77,11 +77,6 @@ func collectCredentials(root string) error {
 func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 func startDaemon(root string) error {
 	if _, err := livePID(root); err == nil {
-		if remoteEnabled(root) {
-			if _, err := remoteRPC(root, Event{"action": "status"}); err != nil {
-				return remoteCommand(context.Background(), root, "start")
-			}
-		}
 		return nil
 	}
 	var fs syscall.Statfs_t
@@ -116,11 +111,6 @@ func startDaemon(root string) error {
 			return errors.New("falha ao iniciar, confira go-engine.log")
 		case <-time.After(100 * time.Millisecond):
 			if pid, err := livePID(root); err == nil && pid == cmd.Process.Pid {
-				if _, err = remoteRPC(root, Event{"action": "status"}); err != nil && remoteEnabled(root) {
-					if err = remoteCommand(context.Background(), root, "start"); err != nil {
-						fmt.Fprintln(os.Stderr, "Painel remoto indisponível")
-					}
-				}
 				fmt.Println("Controlador Go iniciado")
 				return nil
 			}
@@ -218,8 +208,8 @@ func cli(args []string) error {
 		if err = syscall.Kill(pid, sig); err != nil {
 			return err
 		}
-		if action == "stop" && exists("remote.enabled") {
-			return remoteCommand(ctx, root, "stop-keep")
+		if exists("remote.enabled") {
+			return remoteCommand(ctx, root, "stop")
 		}
 		return nil
 	}

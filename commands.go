@@ -44,7 +44,12 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		return slackDecision(tx, e, e.key())
 	}
 	switch keyType {
+	case "tunnel":
+		return "Use um comando novo na DM do bot, sem anexos.", nil
 	case "help":
+		if e.str("channel") != botDM || e.has("files") || e.has("attachments") {
+			return "", nil
+		}
 		reply, _ := commandMenu()
 		return reply, nil
 	case "quota":
@@ -113,6 +118,10 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 	return "", nil
 }
 func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
+	if _, ok := tunnelRequest(e); ok {
+		_, err := tx.Exec("UPDATE jobs SET status='local_tunnel' WHERE id=? AND status='pending'", id)
+		return err
+	}
 	if key, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))); key == "quota" && slackOwnerRequest(e) && e.str("channel") == botDM {
 		_, err := tx.Exec("UPDATE jobs SET status='local_quota' WHERE id=? AND status='pending'", id)
 		return err
