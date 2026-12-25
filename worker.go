@@ -121,8 +121,12 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		if !readOnly {
 			req.Permission = permissionMode(r.DB)
 			// Read the mode on every action, so tightening it affects running jobs.
-			req.Auto = func(method string, p Event) bool { return autoApproved(permissionMode(r.DB), r.Root, method, p) }
-			req.Approve = func(method string, p Event) bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) }
+			req.Auto = func(method string, p Event) bool {
+				return autoApproved(permissionMode(r.DB), r.Root, method, p) || runApproved(r.DB, run, method, p)
+			}
+			req.Approve = func(method string, p Event) bool {
+				return r.waiting(ctx, e, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
+			}
 			req.Controls = func() []Event { return controls(r.DB, j.ID) }
 			req.Ack = func(id, state string) error {
 				return transaction(r.DB, func(tx *sql.Tx) error { return ackControl(tx, j.ID, id, state) })

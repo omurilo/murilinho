@@ -81,6 +81,16 @@ func (e Event) destination() (string, string) {
 	}
 	return e.str("channel"), e.thread()
 }
+
+// Exact commands also work in a thread where the owner addressed the bot.
+// Free text there still needs a mention.
+func (e Event) threadCommand() bool {
+	if e.str("via") != "bot_thread" || !slackOwnerRequest(e) || e.has("files") || e.has("attachments") {
+		return false
+	}
+	key, _ := matchCommand(strings.ToLower(strings.TrimSpace(e.str("text"))))
+	return key != ""
+}
 func (e Event) decision() (string, string) {
 	k, c, t := e.str("kind"), e.str("channel"), e.str("text")
 	if k == "request" && e.str("user") != owner {
@@ -92,7 +102,7 @@ func (e Event) decision() (string, string) {
 	if e.has("bot_id") || e.has("bot") {
 		return "ignore", "automated_message"
 	}
-	if k != "bot_dm" && !(c == botDM && k == "request") && !(mention.MatchString(t) && (k == "request" || k == "bot_mention")) {
+	if k != "bot_dm" && !(c == botDM && k == "request") && !e.threadCommand() && !(mention.MatchString(t) && (k == "request" || k == "bot_mention")) {
 		return "ignore", "not_addressed_to_bot"
 	}
 	if k == "bot_mention" && (strings.HasPrefix(c, "D") || e.has("_personal_dm")) {

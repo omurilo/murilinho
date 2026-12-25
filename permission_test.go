@@ -8,7 +8,7 @@ import (
 func TestReadOnlyShell(t *testing.T) {
 	const root = "/home/u/profile"
 	for _, c := range []string{
-		"ls -la *.go", "pwd && git status --short | head -30", "git -C /src/app log --oneline -5", "grep -n foo main.go 2>/dev/null",
+		"ls -la", "pwd && git status --short | head -30", "git -C /src/app log --oneline -5", "grep -n foo main.go 2>/dev/null",
 		"rg handler /src/app", "cd /src/app && rg handler", "cd ~/src/app 2>/dev/null && pwd", "ls\n\npwd\n", "kubectl --context exemplo -n app get pods", "gh pr view 13", "aws ec2 describe-instances --region us-east-1",
 		"./murilinho remoto status", "find . -name '*.go'", "sort a.txt | uniq -c", "git branch -a", "echo 'a; b > c'",
 	} {

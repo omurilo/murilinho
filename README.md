@@ -94,14 +94,18 @@ O arquivo `Murilinho-Go.zip` de cada release contém o código correspondente ao
 
 ## Aprovação de ferramentas
 
-Quando o motor solicita uma decisão humana, a DM do proprietário mostra o pedido e a ação. Abra **Detalhes** no painel e confira a proposta completa. Para decidir, use **Liberar uma vez** ou **Bloquear** na DM, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
+Quando o motor solicita uma decisão humana, a DM do proprietário mostra o pedido original, o motivo informado pelo motor e a ação. Ações longas aparecem cortadas, com o restante em **Detalhes** no painel. A thread de origem indica que há uma decisão pendente. Para decidir, use **Liberar uma vez**, **Liberar o pedido todo** ou **Bloquear** na DM, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
 
 A decisão vale por até 15 minutos e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
+
+**Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.
 
 - O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência. O controlador mantém a revisão automática do provedor.
 - O [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) submete Bash, arquivos, web, skills, subagentes e MCP ao controlador. A autorização devolve os argumentos originais da ferramenta.
 - A proposta oculta valores com aparência de credencial e resume conteúdos longos. O aviso informa quando há trechos ocultos ou possível acesso a credenciais. Comandos Bash aparecem sem cortes por tamanho.
 - Ações do Claude que não podem ser exibidas são recusadas sem encerrar o turno. Uma recusa sua encerra a execução. Modos de leitura e investigação permanecem restritos em qualquer modo de permissão. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.
+
+Fora da DM, o bot reage só às mensagens que vai atender. Na thread em que você o marcou, os comandos exatos do menu funcionam sem nova menção. Texto livre ainda exige menção. Ajuda, cota, túnel, permissão e atualização respondem apenas na DM.
 
 ### Modos de permissão
 

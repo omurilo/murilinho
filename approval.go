@@ -342,7 +342,11 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	}
 	now := panelNow()
 	key := fmt.Sprintf("approval:%d", aid)
-	msg := fmt.Sprintf("%s · Pedido #%d · Aprovação #%d\nConfira a ação no painel antes de decidir. Vale uma vez e expira em 15 minutos.\nNa DM, use autorizar #%d #%d ou negar #%d #%d.", label, jobID, aid, jobID, aid, jobID, aid)
+	var request string
+	if err = tx.QueryRow("SELECT coalesce(json_extract(event,'$.text'),'') FROM jobs WHERE id=?", jobID).Scan(&request); err != nil {
+		return false
+	}
+	msg := approvalNotice(label, proposal, request, jobID, aid)
 	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(Event{"channel": botDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID}), msg, now, now, "system:"+key) != nil || tx.Commit() != nil {
 		return false
 	}

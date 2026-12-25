@@ -63,10 +63,10 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		}
 		return setPermission(tx, m[1])
 	case "tunnel":
-		return "Use um comando novo na DM do bot, sem anexos.", nil
+		return "O túnel só pode ser controlado na DM do bot. Envie o comando por lá, sem anexos.", nil
 	case "help":
 		if e.str("channel") != botDM || e.has("files") || e.has("attachments") {
-			return "", nil
+			return "Os comandos ficam na DM do bot. Envie ajuda por lá.", nil
 		}
 		reply, _ := commandMenu(0)
 		return reply, nil

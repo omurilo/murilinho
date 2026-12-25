@@ -312,8 +312,8 @@ func (w *slackWatcher) ackLoop(ctx context.Context) {
 		case update := <-w.decisions:
 			_, _ = w.api(ctx, "bot_token", "chat.update", update)
 		case e := <-w.ack:
-			_ = slackReaction(ctx, w.api, e, "eyes")
 			if a, _ := e.decision(); a != "ignore" {
+				_ = slackReaction(ctx, w.api, e, "eyes")
 				_, _ = w.api(ctx, "bot_token", "assistant.threads.setStatus", Event{"channel_id": e.str("channel"), "thread_ts": e.thread(), "status": "está pensando…"})
 			}
 		}

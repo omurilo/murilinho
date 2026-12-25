@@ -95,7 +95,7 @@ func TestNativeSlackButtons(t *testing.T) {
 	prevTeam, prevApp := slackTeam, botAppID
 	slackTeam, botAppID = "TTEST", "ATEST"
 	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
-	for _, mode := range []string{"grant", "deny", "expired", "ended"} {
+	for _, mode := range []string{"grant", "run", "deny", "expired", "ended"} {
 		t.Run(mode, func(t *testing.T) {
 			db, _, _ := panelFixture(t)
 			ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -117,12 +117,15 @@ func TestNativeSlackButtons(t *testing.T) {
 			const ts = "1777000000.000001"
 			var button Event
 			ok, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
-				if p.Channel != botDM || len(p.Blocks) != 2 || strings.Contains(panelJSON(p), "private-action") {
+				if p.Channel != botDM || len(p.Blocks) != 2 || !strings.Contains(p.Text, "echo private-action") {
 					t.Fatal("invalid DM")
 				}
 				index := 0
-				if mode == "deny" {
+				switch mode {
+				case "run":
 					index = 1
+				case "deny":
+					index = 2
 				}
 				button = slackItems(p.Blocks[1]["elements"])[index]
 				button["block_id"] = p.Blocks[1]["block_id"]
@@ -155,7 +158,7 @@ func TestNativeSlackButtons(t *testing.T) {
 				t.Fatal(err)
 			}
 			result := nativeClick(ctx, db, payload)
-			if (result != nil) != panelIn(mode, "grant", "deny") {
+			if (result != nil) != panelIn(mode, "grant", "run", "deny") {
 				t.Fatal("incorrect decision")
 			}
 			if nativeClick(ctx, db, payload) != nil {
@@ -164,8 +167,15 @@ func TestNativeSlackButtons(t *testing.T) {
 			if mode == "ended" {
 				cancel()
 			}
-			if <-done != (mode == "grant") {
+			if <-done != (mode == "grant" || mode == "run") {
 				t.Fatal("incorrect provider response")
+			}
+			next := Event{"input": Event{"command": "touch x"}}
+			if runApproved(db, 2, claudeTool, next) != (mode == "run") || runApproved(db, 3, claudeTool, next) || runApproved(db, 2, claudeTool, Event{"input": Event{"command": "cat .env"}}) {
+				t.Fatal("run grant scope")
+			}
+			if _, err = db.Exec("UPDATE job_runs SET finished=1"); err != nil || runApproved(db, 2, claudeTool, next) {
+				t.Fatal("run grant outlived its execution")
 			}
 		})
 	}
