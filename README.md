@@ -33,7 +33,7 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 | `túnel status` | Consulta o processo sem abrir um túnel nem enviar a senha. |
 | `túnel fechar` | Encerra o acesso remoto e mantém o painel local. |
 | `motor claude` ou `motor codex` | Seleciona o motor dos próximos pedidos. Cada motor tem sua sessão por thread. |
-| `modelo status` | Consulta o modelo Codex da thread. |
+| `modelos` | Lista os modelos do motor atual e troca por botão. |
 | `paralelo 4` | O padrão inicial é 8. Use um inteiro positivo, como `paralelo 16`, conforme a memória e a cota disponíveis. Reduzir o limite preserva os trabalhos em andamento. |
 | `em paralelo, analisa o resumo de vendas` | Inicia uma consulta independente. Termos de dependência como “acima” mantêm a ordem. |
 | `em paralelo, consulta a fila do Murilinho` | Consulta as contagens locais em segundo plano. |
@@ -150,7 +150,7 @@ Quando o prazo vence, os botões somem e a mensagem vira um alerta com **Renovar
 
 **Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.
 
-- O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência. O controlador mantém a revisão automática do provedor.
+- O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência.
 - O [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) submete Bash, arquivos, web, skills, subagentes e MCP ao controlador. A autorização devolve os argumentos originais da ferramenta.
 - A proposta oculta valores com aparência de credencial e resume conteúdos longos. O aviso informa quando há trechos ocultos ou possível acesso a credenciais. Comandos Bash aparecem sem cortes por tamanho.
 - Ações do Claude que não podem ser exibidas são recusadas sem encerrar o turno. Uma recusa sua encerra a execução. Modos de leitura e investigação permanecem restritos em qualquer modo de permissão. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.
@@ -190,9 +190,24 @@ Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permissi
 | permissão perigoso | Padrão. Leituras conhecidas passam e o restante pede aprovação |
 | permissão admin | Executa tudo sem perguntar, inclusive ações destrutivas. Também aceita god mode |
 
+#### Escolha do modelo
+
+Envie `modelos` na DM para ver a lista do motor atual, com um botão para cada modelo. A lista vem do Codex ou do Claude Code na hora, conforme a sua conta, e não é fixa no Murilinho.
+
+| Mensagem | Efeito |
+| --- | --- |
+| `modelos` | Lista e botões do motor em uso |
+| `modelo opus` | Aceita o ID ou parte do nome |
+| `modelo opus aqui` | Só nesta conversa |
+| `modelo opus sempre` | Novos pedidos |
+| `modelo status` | Mostra a escolha atual |
+| `modelo padrão` | Desfaz a escolha |
+
+Sem `aqui` ou `sempre`, vale para a conversa quando enviado em uma thread, e para os novos pedidos fora dela. Cada motor guarda a própria escolha. Sem escolha, o Codex usa o Sol mais novo da lista e o Claude usa o padrão do Claude Code. No Terminal, use `murilinho model list|status|default|NOME`.
+
 #### Gate de comandos
 
-No modo perigoso, o filtro local decide primeiro. Um comando de shell que ele não reconhece, com laços, variáveis ou `awk`, passa por um modelo pequeno (Claude Haiku 5.5), em uma chamada separada, sem ferramentas, sem sessão e sem a conversa. O modelo responde:
+No modo perigoso, o filtro local decide primeiro. Um comando de shell que ele não reconhece, com laços, variáveis ou `awk`, passa por um modelo pequeno do próprio motor (Haiku no Claude, Luna no Codex), em uma chamada separada, sem ferramentas, sem sessão e sem a conversa. O modelo responde:
 
 | Resultado | Efeito |
 | --- | --- |
@@ -200,10 +215,10 @@ No modo perigoso, o filtro local decide primeiro. Um comando de shell que ele n�
 | `unsafe` | Pode alterar algo. Pede aprovação |
 | `danger` | Parece ataque ou prompt injection. É bloqueado, o pedido para e você recebe um alerta. Vale também com o pedido todo liberado |
 
-Merge, push, segredos, mensagens e outras ações conhecidas sempre pedem aprovação, mesmo que o modelo diga `safe`. Se o modelo falhar ou demorar, o bot pergunta. O modo admin não usa o gate. Só o motor Claude passa por ele; o Codex usa a revisão automática do próprio provedor.
+Merge, push, segredos, mensagens e outras ações conhecidas sempre pedem aprovação, mesmo que o modelo diga `safe`. Se o modelo falhar ou demorar, o bot pergunta. O modo admin não usa o gate.
 
 O gate reduz perguntas e pega ataques que viram comando, mas pode errar. Use `gate status`, `gate on` e `gate off` na DM, ou `./murilinho gate status` no Terminal.
 
-O modo vale para todos os pedidos do dono e é consultado a cada ação. No Claude, as decisões chegam ao controlador mesmo quando a configuração pessoal do CLI já libera a ferramenta. No Codex, o modo perigoso mantém a revisão automática do provedor, e o modo perguntar ainda pode liberar leituras que o próprio Codex considera seguras. A política de aprovação do Codex vale a partir do próximo pedido.
+O modo vale para todos os pedidos do dono e é consultado a cada ação. No Claude, as decisões chegam ao controlador mesmo quando a configuração pessoal do CLI já libera a ferramenta. No Codex, os modos perguntar e perigoso mandam cada comando e edição ao controlador, com as mesmas regras do Claude. A política de aprovação do Codex vale a partir do próximo pedido.
 
 Ao registrar uma proposta de configuração pelo painel, o bot envia à DM do proprietário o número do pedido, o número da autorização e o vencimento com fuso horário. Cada comando de aprovação ou recusa fica em uma linha separada para copiar. Confira a proposta no painel antes de responder. O bot descarta avisos que perderam a validade enquanto aguardavam envio.

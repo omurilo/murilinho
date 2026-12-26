@@ -25,7 +25,7 @@ var dmCommands = []commandSpec{
 	{"engine", "Motor e modelo", "motor status · motor codex · motor claude", "Consulta ou muda o motor dos próximos pedidos. Também aceita usar.", motorCmd},
 	{"permission", "Motor e modelo", "permissão status · permissão perguntar · permissão perigoso · permissão admin", "Perguntar pede cada ação. Perigoso libera só leituras conhecidas. Admin executa tudo sem perguntar, inclusive ações destrutivas.", permissionCmd},
 	{"gate", "Motor e modelo", "gate status · gate on · gate off", "No modo perigoso, um modelo pequeno avalia comandos que o filtro não reconhece. Leitura roda, alteração pede aprovação e ataque é bloqueado.", gateCmd},
-	{"model", "Motor e modelo", "modelo status · modelo sol · modelo astra · modelo padrão", "Aplica o modelo Codex só nesta thread.", modelCommand},
+	{"model", "Motor e modelo", "modelos · modelo status · modelo padrão", "Lista os modelos do motor atual disponíveis na sua conta. Em uma thread, vale só para ela. Fora de uma thread, vale para os novos pedidos.", modelCommand},
 	{"access", "Acessos", "acesso status · acesso dar @pessoa leitura · acesso dar @pessoa leitura 2h · acesso tirar @pessoa leitura · acesso tirar @pessoa tudo", "Delega um acesso a outra pessoa, com prazo opcional em m, h ou d. Leitura libera ferramentas só para consulta. Os demais são fila, economia, modelo, paralelo e steering. Sem acesso, só você executa.", accessCmd},
 	{"work", "Canal de trabalho", "canal status · canal desligar · canal aqui · canal #nome", "No canal escolhido, leio suas mensagens sem menção. Para escolher, envie  canal aqui dentro dele.", workCmd},
 	{"parallel", "Execução", "paralelo 4", "Escolha o limite de tarefas ou digite paralelo N. O padrão é 8. Valores maiores consomem mais recursos.", parallelCmd},
@@ -87,7 +87,7 @@ func menuActions(job int64, spec commandSpec) []Event {
 	switch spec.key {
 	case "queue", "quota", "economy":
 		commands = []string{strings.Split(spec.usage, " · ")[0]}
-	case "updates", "tunnel", "model", "engine", "permission", "steering":
+	case "updates", "tunnel", "model", "engine", "permission", "gate", "steering":
 		commands = strings.Split(spec.usage, " · ")
 	case "work":
 		commands = []string{"canal status", "canal desligar"}
@@ -130,7 +130,7 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 		return nil
 	}
 	parts := strings.Split(a.str("block_id"), ":")
-	if len(parts) != 4 || parts[0] != "menu" {
+	if !(len(parts) == 4 && parts[0] == "menu" || len(parts) == 3 && parts[0] == "models") {
 		return nil
 	}
 	id, err := strconv.ParseInt(parts[1], 10, 64)
@@ -139,7 +139,7 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 	}
 	cmd := ""
 	for _, spec := range dmCommands {
-		if spec.key != parts[2] {
+		if parts[0] != "menu" || spec.key != parts[2] {
 			continue
 		}
 		for _, row := range menuActions(id, spec) {
@@ -153,7 +153,7 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 			}
 		}
 	}
-	if key, _ := matchCommand(cmd); cmd == "" || key != parts[2] {
+	if key, _ := matchCommand(cmd); parts[0] == "menu" && (cmd == "" || key != parts[2]) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
@@ -167,5 +167,14 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 	if !slackOwnerRequest(original) || original.str("channel") != slackMap(p["channel"]).str("id") || original.str("delivery_ts") != ts || original.thread() == "" {
 		return nil
 	}
-	return Event{"kind": "request", "channel": original.str("channel"), "user": owner, "thread_ts": original.thread(), "ts": a.str("action_ts"), "text": cmd, "_menu_click": id}
+	if parts[0] == "models" {
+		if cmd = modelClick(id, a, original); cmd == "" {
+			return nil
+		}
+	}
+	out := Event{"kind": "request", "channel": original.str("channel"), "user": owner, "thread_ts": original.thread(), "ts": a.str("action_ts"), "text": cmd, "_menu_click": id}
+	if original.str("thread_ts") == "" || original.str("thread_ts") == original.str("ts") {
+		out["_menu_root"] = true
+	}
+	return out
 }

@@ -18,7 +18,7 @@ func gateAction(command string) Event {
 func gateFixture(t *testing.T, verdict string, fail error) (*commandGate, *int) {
 	t.Helper()
 	db, dir, _ := panelFixture(t)
-	g, calls := newCommandGate(db, dir, 1, 9), 0
+	g, calls := newCommandGate(db, dir, "claude", 1, 9), 0
 	g.classify = func(context.Context, string, string) (string, error) { calls++; return verdict, fail }
 	return g, &calls
 }
@@ -61,7 +61,7 @@ func TestGateScope(t *testing.T) {
 			t.Fatal("other tools keep the previous rule", p)
 		}
 	}
-	if g.decide(ctx, modeRisk, codexCommand, Event{"command": "ls", "cwd": "/tmp"}, false) || *calls != 0 {
+	if g.decide(ctx, modeRisk, codexFile, Event{"changes": []any{Event{"path": "a", "diff": "+x"}}}, false) || *calls != 0 {
 		t.Fatal("gate outside its scope")
 	}
 	for range 3 {
@@ -107,7 +107,7 @@ func TestGateVerdict(t *testing.T) {
 		}
 	}
 	args := strings.Join(gateArgs(), "\x00")
-	for _, need := range []string{"--tools\x00\x00", "--restricted", "--strict-mcp-config", "--no-session-persistence", gateModel} {
+	for _, need := range []string{"--tools\x00\x00", "--restricted", "--strict-mcp-config", "--no-session-persistence", gateClaude} {
 		if !strings.Contains(args, need) {
 			t.Error("missing", need)
 		}
@@ -135,7 +135,9 @@ func TestGateVerdict(t *testing.T) {
 // A dangerous command stops the request, tells the owner and is never asked.
 func TestGateDangerRun(t *testing.T) {
 	prev := gateClassify
-	gateClassify = func(context.Context, string, string) (string, error) { return gateDanger, nil }
+	gateClassify = func(string) func(context.Context, string, string) (string, error) {
+		return func(context.Context, string, string) (string, error) { return gateDanger, nil }
+	}
 	defer func() { gateClassify = prev }()
 	db, dir, _ := panelFixture(t)
 	c := &renewCase{db: db}
@@ -169,5 +171,46 @@ func TestGateDangerRun(t *testing.T) {
 	}, time.Now)
 	if err != nil || !ok {
 		t.Fatal(err)
+	}
+}
+
+func TestShellBody(t *testing.T) {
+	for in, want := range map[string]string{
+		`/bin/zsh -lc 'ls -la'`: "ls -la", `/bin/zsh -lc 'echo '\''a'\'' $x'`: "echo 'a' $x", `/bin/bash -c "grep \"a\" b.go"`: `grep "a" b.go`, `/bin/zsh -lc ls`: "ls",
+		"ls -la": "ls -la", `/bin/zsh -lc 'ls' extra`: `/bin/zsh -lc 'ls' extra`, `/bin/zsh -lc 'ls'; rm x`: `/bin/zsh -lc 'ls'; rm x`, `/bin/zsh -ic 'ls'`: `/bin/zsh -ic 'ls'`,
+		`/bin/zsh -lc "$(rm x)"`: `/bin/zsh -lc "$(rm x)"`, `/tmp/zsh -lc 'ls'`: `/tmp/zsh -lc 'ls'`, `/bin/zsh -lc 'ls`: `/bin/zsh -lc 'ls`,
+	} {
+		if got := shellBody(in); got != want {
+			t.Errorf("%s: %q", in, got)
+		}
+	}
+	const root = "/home/u/profile"
+	for command, want := range map[string]bool{`/bin/zsh -lc 'ls -la | head'`: true, `/bin/zsh -lc 'touch x'`: false, `/bin/zsh -lc 'cat .env'`: false} {
+		if autoApproved(modeRisk, root, codexCommand, Event{"command": command, "cwd": "/src"}) != want {
+			t.Error(command)
+		}
+	}
+}
+
+func TestGateCodex(t *testing.T) {
+	g, calls := gateFixture(t, gateSafe, nil)
+	var seen string
+	inner := g.classify
+	g.classify = func(ctx context.Context, root, c string) (string, error) { seen = c; return inner(ctx, root, c) }
+	p := Event{"command": `/bin/zsh -lc 'for f in a; do head $f; done'`, "cwd": "/src"}
+	if !g.decide(context.Background(), modeRisk, codexCommand, p, false) || seen != "for f in a; do head $f; done" {
+		t.Fatal(seen)
+	}
+	p = Event{"command": `/bin/zsh -lc 'for f in b; do head $f; done'`, "cwd": "/src", "additionalPermissions": Event{"network": true}}
+	if g.decide(context.Background(), modeRisk, codexCommand, p, false) || *calls != 2 {
+		t.Fatal("extra permissions always ask")
+	}
+	small := &smallModel{family: "luna", list: func(context.Context, string) ([]engineModel, error) { return sampleCodex, nil }}
+	if small.id(context.Background()) != "gpt-9-luna" {
+		t.Fatal("small model")
+	}
+	small.at, small.list = time.Time{}, func(context.Context, string) ([]engineModel, error) { return nil, errors.New("x") }
+	if small.id(context.Background()) != "gpt-9-luna" {
+		t.Fatal("a failed refresh must keep the last model")
 	}
 }

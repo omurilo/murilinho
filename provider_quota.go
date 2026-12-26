@@ -17,22 +17,34 @@ func readCodexReset(ctx context.Context, root string, args []string) float64 {
 	return quotaWindows(readLimits(ctx, root, args), unixNow())
 }
 func readLimits(ctx context.Context, root string, args []string) Event {
+	var result Event
+	if codexSession(ctx, root, args, func(c *codexTransport) (err error) {
+		result, err = c.rpc("account/rateLimits/read", Event{})
+		return err
+	}) != nil {
+		return nil
+	}
+	return result
+}
+
+// codexSession opens a short connection for account queries, without a thread.
+func codexSession(ctx context.Context, root string, args []string, ask func(*codexTransport) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = root
 	input, err := cmd.StdinPipe()
 	if err != nil {
-		return nil
+		return err
 	}
 	defer input.Close()
 	output, err := cmd.StdoutPipe()
 	if err != nil {
-		return nil
+		return err
 	}
 	defer output.Close()
-	if cmd.Start() != nil {
-		return nil
+	if err = cmd.Start(); err != nil {
+		return err
 	}
 	defer func() { input.Close(); cancel(); _ = cmd.Wait() }()
 	events := make(chan Event, 16)
@@ -40,16 +52,12 @@ func readLimits(ctx context.Context, root string, args []string) Event {
 	s := providerStream{ctx: ctx, request: ProviderRequest{ReadOnly: true}, events: events, deadline: time.Now().Add(8 * time.Second), beat: time.Now(), write: func(e Event) error { return json.NewEncoder(input).Encode(e) }}
 	client := codexTransport{providerStream: &s}
 	if _, err = client.rpc("initialize", Event{"clientInfo": Event{"name": "murilinho-quota", "version": "1.0"}}); err != nil {
-		return nil
+		return err
 	}
 	if err = s.write(Event{"method": "initialized", "params": Event{}}); err != nil {
-		return nil
+		return err
 	}
-	result, err := client.rpc("account/rateLimits/read", Event{})
-	if err != nil {
-		return nil
-	}
-	return result
+	return ask(&client)
 }
 
 func codexWindows(result Event) Event {

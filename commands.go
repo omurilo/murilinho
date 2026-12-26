@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-var modelCommand = regexp.MustCompile(`^(?:/?modelo\s+|(?:por favor[, ]+)?(?:agora )?(?:pode |poderia )?(?:usa|use|usar|utiliza|utilize|utilizar)(?: o)?(?: modelo)? )(sol|astra|status|padr[aã]o)(?: (?:pra|para|nessa|nesta|nesse|neste) (?:(?:essa|esta|a|este|esse|o) )?(?:tarefa|pedido|execução|execucao|assunto)(?: atual)?)?(?: por favor)?$`)
-
 const maxWorkers = 1<<31 - 1
 
 var parallelCmd = regexp.MustCompile("^paralelo +[+-]?[0-9]+$")
@@ -124,34 +122,8 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		}
 		return fmt.Sprintf("Steering %s · janela de %s segundos.", map[string]string{"1": "ligado", "0": "desligado"}[getConf(tx, "steering_enabled", "1")], getConf(tx, "steering_window_seconds", "30")), nil
 	}
-	key := e.conversation()
 	if keyType == "model" {
-		var err error
-		switch m[1] {
-		case "status":
-		case "padrão", "padrao":
-			_, err = tx.Exec("DELETE FROM topic_models WHERE conversation=?", key)
-		default:
-			_, err = tx.Exec("INSERT OR REPLACE INTO topic_models VALUES(?,?)", key, map[string]string{"sol": "gpt-6.2-sol", "astra": "gpt-6.3-astra"}[m[1]])
-		}
-		if err != nil {
-			return "", err
-		}
-		var model string
-		if err = tx.QueryRow("SELECT coalesce((SELECT model FROM topic_models WHERE conversation=?),'gpt-6.2-sol')", key).Scan(&model); err != nil {
-			return "", err
-		}
-		if m[1] != "status" {
-			if _, err = tx.Exec("UPDATE jobs SET model=? WHERE conversation=? AND motor='codex' AND status IN ('pending','retry_wait','held_upgrade')", model, key); err != nil {
-				return "", err
-			}
-			if getConf(tx, "steering_enabled", "1") == "1" {
-				if err = steer(tx, id, e, "model", model); err != nil {
-					return "", err
-				}
-			}
-		}
-		return "Modelo Codex deste assunto: " + model + " · medium. Uma troca em andamento aguarda um ponto seguro.", nil
+		return modelRequest(tx, id, e, m)
 	}
 	return "", nil
 }
@@ -166,11 +138,18 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 	}
 	if reply, err := command(tx, id, e); err != nil {
 		return err
+	} else if reply == pendingModels {
+		_, err = tx.Exec("UPDATE jobs SET status='local_models' WHERE id=? AND status='pending'", id)
+		return err
 	} else if reply != "" {
 		_, err = tx.Exec("UPDATE jobs SET status='ready',response=? WHERE id=?", reply, id)
 		return err
 	}
-	if _, err := tx.Exec("UPDATE jobs SET model=coalesce((SELECT model FROM topic_models WHERE conversation=?),'gpt-6.2-sol') WHERE id=?", e.conversation(), id); err != nil {
+	var motor string
+	if err := tx.QueryRow("SELECT coalesce(motor,'') FROM jobs WHERE id=?", id).Scan(&motor); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("UPDATE jobs SET model=? WHERE id=?", topicModel(tx, e.conversation(), motor), id); err != nil {
 		return err
 	}
 	if e.independent() {

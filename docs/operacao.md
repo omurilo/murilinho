@@ -50,6 +50,7 @@ Rode de qualquer pasta. `murilinho help` mostra a lista.
 | `permission ask\|dangerous\|admin\|status` | Modo de aprovação |
 | `approval-ttl status\|90\|1h30m` | Prazo das aprovações de ferramenta |
 | `gate status\|on\|off` | Análise de comandos no modo perigoso |
+| `model list\|status\|default\|NOME` | Modelo dos próximos pedidos no motor atual |
 | `parallel N` | Limite de tarefas |
 | `quota`, `economy` | Cotas e uso |
 | `remote status\|start\|stop\|access` | Acesso remoto |

@@ -30,6 +30,7 @@ O perfil fica em ~/.murilinho. Para usar outra pasta, defina MURILINHO_HOME.
   report | live          gerar STATUS.md ou acompanhar no terminal
   monitor                endereço do painel
   engine codex|claude|status     motor dos próximos pedidos
+  model list|status|default|NOME   modelo dos próximos pedidos no motor atual
   permission ask|dangerous|admin|status   aprovação de ferramentas
   approval-ttl status|90|1h30m   prazo das aprovações de ferramenta
   gate status|on|off     análise de comandos no modo perigoso
@@ -325,6 +326,12 @@ func cli(args []string) error {
 		var port int
 		if err = db.QueryRow("SELECT coalesce((SELECT value FROM config WHERE key='monitor_port'),8765)").Scan(&port); err == nil {
 			fmt.Printf("http://127.0.0.1:%d\n", port)
+		}
+		return err
+	case "model":
+		body, err := modelCLI(ctx, db, strings.ToLower(arg), listModels)
+		if err == nil {
+			fmt.Println(body)
 		}
 		return err
 	case "quota":

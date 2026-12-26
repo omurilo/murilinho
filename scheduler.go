@@ -31,7 +31,7 @@ func delegateRead(tx *sql.Tx, id int64, now float64) error {
 func claimRead(tx *sql.Tx, now float64) (*Job, error) {
 	var raw []byte
 	j := Job{Background: true}
-	err := tx.QueryRow(`SELECT j.id,j.conversation,j.motor,coalesce(j.model,'gpt-6.2-sol'),j.event
+	err := tx.QueryRow(`SELECT j.id,j.conversation,j.motor,coalesce(j.model,''),j.event
  FROM go_background b JOIN jobs j ON j.id=b.job_id
  WHERE j.status='pending' AND j.error IS NULL AND j.not_before<=?1 AND j.parent_id IS NULL
  AND (SELECT count(*) FROM jobs WHERE status='running')<max(1,coalesce((SELECT CAST(value AS INTEGER) FROM config WHERE key='workers'),8))
