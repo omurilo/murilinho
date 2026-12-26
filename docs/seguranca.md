@@ -42,6 +42,17 @@ No Claude, o controlador inicia o motor com regras que mandam toda ferramenta pe
 - `maskText` e `maskValue` escondem valores com cara de credencial no que é mostrado ao dono. O motor continua recebendo o original.
 - Os arquivos de credencial do perfil precisam ser comuns e legíveis só pelo dono.
 
+## Gate de comandos
+
+`gate.go` avalia comandos Bash do motor Claude que `readOnlyShell` não reconhece, no modo `perigoso` ou com o pedido todo liberado.
+
+- **Isolamento:** `claude -p` com `--tools ""`, `--restricted`, sem MCP, sem sessão e em pasta temporária vazia. O comando vai pela entrada padrão, como dado em JSON. Nenhum trecho da conversa é enviado.
+- **Resposta:** só vale uma palavra exata, `SAFE`, `UNSAFE` ou `DANGER`. Qualquer outra resposta, erro ou mais de 12 s vira pergunta ao dono.
+- **Limite do modelo:** `gateAlwaysAsks` lista ações que sempre pedem aprovação, mesmo com `safe`.
+- **`danger`:** encerra a execução com a causa `approval:danger`, sem oferecer aprovação. O alerta não tem botão de liberar.
+- **Leitura delegada:** o gate só bloqueia ataques. Um `safe` não dispensa a aprovação.
+- **Registro:** `gate_decisions` guarda veredito, motivo e tempo, sem o comando.
+
 ## Aprovações
 
 Há dois escopos em `task_authorizations`:

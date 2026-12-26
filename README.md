@@ -188,6 +188,20 @@ Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permissi
 | permissão perigoso | Padrão. Leituras conhecidas passam e o restante pede aprovação |
 | permissão admin | Executa tudo sem perguntar, inclusive ações destrutivas. Também aceita god mode |
 
+#### Gate de comandos
+
+No modo perigoso, o filtro local decide primeiro. Um comando de shell que ele não reconhece, com laços, variáveis ou `awk`, passa por um modelo pequeno (Claude Haiku 5.5), em uma chamada separada, sem ferramentas, sem sessão e sem a conversa. O modelo responde:
+
+| Resultado | Efeito |
+| --- | --- |
+| `safe` | Só leitura. Roda sem perguntar |
+| `unsafe` | Pode alterar algo. Pede aprovação |
+| `danger` | Parece ataque ou prompt injection. É bloqueado, o pedido para e você recebe um alerta. Vale também com o pedido todo liberado |
+
+Merge, push, segredos, mensagens e outras ações conhecidas sempre pedem aprovação, mesmo que o modelo diga `safe`. Se o modelo falhar ou demorar, o bot pergunta. O modo admin não usa o gate. Só o motor Claude passa por ele; o Codex usa a revisão automática do próprio provedor.
+
+O gate reduz perguntas e pega ataques que viram comando, mas pode errar. Use `gate status`, `gate on` e `gate off` na DM, ou `./murilinho gate status` no Terminal.
+
 O modo vale para todos os pedidos do dono e é consultado a cada ação. No Claude, as decisões chegam ao controlador mesmo quando a configuração pessoal do CLI já libera a ferramenta. No Codex, o modo perigoso mantém a revisão automática do provedor, e o modo perguntar ainda pode liberar leituras que o próprio Codex considera seguras. A política de aprovação do Codex vale a partir do próximo pedido.
 
 Ao registrar uma proposta de configuração pelo painel, o bot envia à DM do proprietário o número do pedido, o número da autorização e o vencimento com fuso horário. Cada comando de aprovação ou recusa fica em uma linha separada para copiar. Confira a proposta no painel antes de responder. O bot descarta avisos que perderam a validade enquanto aguardavam envio.

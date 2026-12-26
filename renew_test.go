@@ -51,7 +51,7 @@ func renewFixture(t *testing.T, delivered bool) *renewCase {
 			t.Error(err)
 		}
 		go c.expire(t, delivered)
-		if req.Approve(claudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch um-arquivo"}}) || !req.Lapsed() {
+		if req.Approve(claudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch um-arquivo"}}) || req.Denied() != lapsedReply {
 			t.Error("approval should have run out of time")
 		}
 		return "s1", "", nil, providerFailure("approval_required")
@@ -263,7 +263,7 @@ func TestMessageApprovalLapse(t *testing.T) {
 func TestClaudeLapsedReply(t *testing.T) {
 	for _, lapsed := range []bool{true, false} {
 		var sent Event
-		s := &providerStream{ctx: context.Background(), request: ProviderRequest{Root: "/tmp", Approve: func(string, Event) bool { return false }, Lapsed: func() bool { return lapsed }}, write: func(e Event) error { sent = e; return nil }}
+		s := &providerStream{ctx: context.Background(), request: ProviderRequest{Root: "/tmp", Approve: func(string, Event) bool { return false }, Denied: func() string { return map[bool]string{true: lapsedReply}[lapsed] }}, write: func(e Event) error { sent = e; return nil }}
 		err := s.claudeApproval(Event{"request_id": "r", "request": Event{"subtype": claudeTool, "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch x"}}})
 		if err == nil || strings.Contains(panelJSON(sent), "não negou") != lapsed {
 			t.Fatal(lapsed, err, panelJSON(sent))
