@@ -133,22 +133,31 @@ type shellWord struct {
 	glob, bare bool
 }
 
+// quietRedirect measures a redirection that only discards or merges output.
+// Anything else after '>' is a write.
+func quietRedirect(r []rune) int {
+	m := quietOutput.FindString(string(r[:min(len(r), 24)]))
+	if n := len(m); n > 0 && (n == len(r) || strings.ContainsRune(" \t\n;|&", r[n])) {
+		return n
+	}
+	return 0
+}
+
+var quietOutput = regexp.MustCompile(`^>(&[12]|[ \t]*/dev/null)`)
+
 // shellCommands accepts a small literal subset of shell. Expansion, writes,
 // background jobs, subshells and escapes are rejected instead of interpreted.
 func shellCommands(s string) ([][]shellWord, bool) {
-	for _, quiet := range []string{" 2>&1", " 2>/dev/null"} {
-		s = strings.ReplaceAll(s+" ", quiet+" ", "  ")
-	}
 	var out [][]shellWord
 	var cmd []shellWord
 	var w shellWord
 	var quote rune
-	started := false
+	started, quoted := false, false
 	word := func() {
 		if started {
 			cmd = append(cmd, w)
 		}
-		w, started = shellWord{}, false
+		w, started, quoted = shellWord{}, false, false
 	}
 	end := func() bool {
 		word()
@@ -167,6 +176,12 @@ func shellCommands(s string) ([][]shellWord, bool) {
 				quote = 0
 				continue
 			}
+			// An escaped quote, dollar or backslash inside double quotes is literal.
+			if quote == '"' && c == '\\' && i+1 < len(r) && strings.ContainsRune("\"\\$`", r[i+1]) {
+				i++
+				w.text += string(r[i])
+				continue
+			}
 			if quote == '"' && (strings.ContainsRune("$`!", c) || c == '\\' && (i+1 == len(r) || strings.ContainsRune("\"\\\n", r[i+1]))) {
 				return nil, false
 			}
@@ -175,7 +190,7 @@ func shellCommands(s string) ([][]shellWord, bool) {
 		}
 		switch c {
 		case '\'', '"':
-			quote, started = c, true
+			quote, started, quoted = c, true, true
 		case ' ', '\t':
 			word()
 		case '\n':
@@ -194,7 +209,14 @@ func shellCommands(s string) ([][]shellWord, bool) {
 			if double {
 				i++
 			}
-		case '$', '`', '\\', '<', '>', '(', ')', '{', '}', '#', '!':
+		case '>':
+			skip := quietRedirect(r[i:])
+			if skip == 0 || started && (quoted || w.text != "1" && w.text != "2") {
+				return nil, false
+			}
+			w, started = shellWord{}, false
+			i += skip - 1
+		case '$', '`', '\\', '<', '(', ')', '{', '}', '#', '!':
 			return nil, false
 		default:
 			if strings.ContainsRune("*?[", c) {
@@ -247,7 +269,7 @@ func readOnlyShell(root, dir, raw string) bool {
 			continue
 		}
 		if self, err := os.Executable(); err == nil && name == self || name == "./murilinho" && !moved && filepath.Clean(dir) == filepath.Clean(root) {
-			if !panelIn(strings.Join(args, " "), "status", "audit", "version", "remoto status", "permissao status", "motor status", "--help", "help", "remoto --help", "remote status", "permission status", "engine status", "remote --help") {
+			if !panelIn(strings.Join(args, " "), "status", "audit", "version", "remoto status", "permissao status", "motor status", "--help", "help", "remoto --help", "remote status", "permission status", "engine status", "remote --help", "monitor", "automation", "approval-ttl status") {
 				return false
 			}
 			continue
@@ -451,10 +473,33 @@ func readOnlyGit(args []string) bool {
 		return len(rest) == 0 || len(rest) == 1 && rest[0] == "-v"
 	case "tag":
 		return len(rest) == 0 || panelIn(rest[0], "-l", "--list")
+	case "fetch":
+		// Only updates remote-tracking references of a known remote.
+		return plainFetch(rest)
 	case "stash", "worktree":
 		return len(rest) == 1 && rest[0] == "list"
 	}
 	return false
+}
+
+var fetchRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]*$`)
+
+func plainFetch(args []string) bool {
+	remote := false
+	for _, a := range args {
+		switch {
+		case panelIn(a, "-q", "--quiet", "--no-tags"):
+		case strings.HasPrefix(a, "-"):
+			return false
+		case !remote:
+			if remote = panelIn(a, "origin", "upstream"); !remote {
+				return false
+			}
+		case !fetchRef.MatchString(a):
+			return false
+		}
+	}
+	return true
 }
 
 func readOnlyKubectl(args []string) bool {
@@ -475,6 +520,9 @@ func readOnlyKubectl(args []string) bool {
 			if v == "all" || strings.Contains(strings.ToLower(v), "secret") {
 				return false
 			}
+		}
+		if a == "config" {
+			return len(rest) == 1 && panelIn(rest[0], "get-contexts", "current-context", "get-clusters")
 		}
 		return panelIn(a, "get", "describe", "logs", "top", "version", "explain", "api-resources")
 	}
