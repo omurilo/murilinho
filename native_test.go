@@ -95,7 +95,7 @@ func TestNativeSlackButtons(t *testing.T) {
 	prevTeam, prevApp := slackTeam, botAppID
 	slackTeam, botAppID = "TTEST", "ATEST"
 	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
-	for _, name := range []string{"grant", "run", "deny", "expired", "ended", "work-grant", "work-deny"} {
+	for _, name := range []string{"grant", "run", "talk", "deny", "expired", "ended", "work-grant", "work-deny"} {
 		t.Run(name, func(t *testing.T) {
 			mode := strings.TrimPrefix(name, "work-")
 			db, _, e := panelFixture(t)
@@ -134,8 +134,10 @@ func TestNativeSlackButtons(t *testing.T) {
 				switch mode {
 				case "run":
 					index = 1
-				case "deny":
+				case "talk":
 					index = 2
+				case "deny":
+					index = 3
 				}
 				button = slackItems(p.Blocks[1]["elements"])[index]
 				button["block_id"] = p.Blocks[1]["block_id"]
@@ -173,7 +175,7 @@ func TestNativeSlackButtons(t *testing.T) {
 				t.Fatal(err)
 			}
 			result := nativeClick(ctx, db, payload)
-			if (result != nil) != panelIn(mode, "grant", "run", "deny") {
+			if (result != nil) != panelIn(mode, "grant", "run", "talk", "deny") {
 				t.Fatal("incorrect decision")
 			}
 			if nativeClick(ctx, db, payload) != nil {
@@ -182,11 +184,14 @@ func TestNativeSlackButtons(t *testing.T) {
 			if mode == "ended" {
 				cancel()
 			}
-			if <-done != (mode == "grant" || mode == "run") {
+			if <-done != panelIn(mode, "grant", "run", "talk") {
 				t.Fatal("incorrect provider response")
 			}
-			next := Event{"input": Event{"command": "touch x"}}
-			if runApproved(db, 2, claudeTool, next) != (mode == "run") || runApproved(db, 3, claudeTool, next) || runApproved(db, 2, claudeTool, Event{"input": Event{"command": "cat .env"}}) {
+			if (talkUntil(db, e.conversation()) > 0) != (mode == "talk") {
+				t.Fatal("conversation grant")
+			}
+			next := Event{"cwd": "/tmp", "input": Event{"command": "touch x"}}
+			if runApproved(db, 2, claudeTool, next) != (mode == "run") || runApproved(db, 3, claudeTool, next) || runApproved(db, 2, claudeTool, Event{"cwd": "/tmp", "input": Event{"command": "cat .env"}}) {
 				t.Fatal("run grant scope")
 			}
 			if _, err = db.Exec("UPDATE job_runs SET finished=1"); err != nil || runApproved(db, 2, claudeTool, next) {

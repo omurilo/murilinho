@@ -12,7 +12,7 @@ import (
 const runSource = "slack-run"
 
 func runApproved(db *sql.DB, run int64, method string, p Event) bool {
-	if touchesSecret(p) || providerObject(p["input"]).has("dangerouslyDisableSandbox") {
+	if releasedSecret(method, p) || providerObject(p["input"]).has("dangerouslyDisableSandbox") {
 		return false
 	}
 	var ok bool

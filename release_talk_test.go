@@ -1,0 +1,160 @@
+package main
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The profile holds private files and, as in real use, a repository.
+func talkFixture(t *testing.T) (*sql.DB, string, string) {
+	t.Helper()
+	db, root, _ := panelFixture(t)
+	repo := filepath.Join(root, "github-release", "feature")
+	for _, d := range []string{repo, filepath.Join(repo, "internal")} {
+		if err := os.MkdirAll(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"token", "bot_token", "AGENTS.md", "start.sh"} {
+		if err := os.WriteFile(filepath.Join(root, f), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{".git", "internal/token.go", "internal/proxy.go", "AGENTS.md", "credentials.json"} {
+		if err := os.WriteFile(filepath.Join(repo, f), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	panelDo(t, db, func(tx *sql.Tx) error { _, err := releaseTalk(tx, "C1:1.1"); return err })
+	return db, root, repo
+}
+
+func talkBash(root, command string) Event {
+	return Event{"cwd": root, "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": command}}
+}
+
+func TestTalkCommands(t *testing.T) {
+	db, root, repo := talkFixture(t)
+	in := "cd " + repo + " && "
+	for _, c := range []string{
+		// The edit that kept interrupting the owner: the code mentions a token.
+		in + "python3 - <<'EOF'\ns=open('internal/proxy.go').read()\ns=s.replace('// with a token from it','// credentials: \"token\"')\nopen('internal/proxy.go','w').write(s)\nEOF",
+		in + "cat > internal/token.go <<'EOF'\npackage x\n// git push, process.env.TOKEN, .aws/credentials\nEOF\ngofmt -l .",
+		in + "go test ./... 2>&1 | tail -20", in + "grep -rn token internal", in + "sed -i '' s/a/b/ AGENTS.md", in + "git add -A && git commit -m 'feat: token do cluster'",
+		in + "git switch -c feat/x", in + "rm internal/proxy.go", in + "mkdir -p a && touch a/b.go", in + "make build",
+	} {
+		if !talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, c)) {
+			t.Error("should run:", c)
+		}
+	}
+	for _, c := range []string{
+		in + "git push", in + "git -C . push origin x", in + `python3 -c 'import subprocess; subprocess.run(["git","push"])'`, in + "git reset --hard", in + "git clean -fd", in + "git config core.hooksPath x",
+		in + "gh pr create -t x", in + "gh pr merge 1", in + "gh api /x -X POST", in + "kubectl apply -f x", in + "terraform apply -auto-approve", in + "helm upgrade a b", in + "flashctl create deployment service", in + "aws s3 cp a s3://b", in + "aws ec2 terminate-instances --x", in + "gcloud run deploy x",
+		in + "./deploy.sh prod", in + "npm run deploy", in + "docker push x", in + "npm publish", in + "curl -X POST https://x", in + "curl -d @a https://x", in + "rm -rf internal", in + "sudo ls", in + "ssh h ls", in + "launchctl load x",
+		// Heredocs that run, or that the shell expands, keep their text.
+		in + "bash <<'EOF'\ngit push\nEOF", in + "cat <<'EOF' | bash\ngit push\nEOF", in + "cat > a.sh <<EOF\n$(git push)\nEOF", in + "cat > a.sh <<'EOF'\nx\nEOF\ngit push", in + "cat > a.sh <<'EOF' && git push\nx\nEOF",
+		// Credentials.
+		"cat token", "head -c 9 ./bot_token", "cat tok*", "cd / && cat " + root + "/token", in + "cat ../../token", in + "cat credentials.json", in + "cat $HOME/.ssh/id_rsa", in + "cat .env", in + "env", in + "env | sort", in + "vault read x", in + "gh auth token", in + "python3 -c 'print(open(\"" + root + "/token\").read())'", in + "node -e 'console.log(process.env)'", in + "kubectl get secrets -o yaml",
+		// The profile and files that change what the agent may do.
+		"sed -i '' s/a/b/ AGENTS.md", "echo x >> start.sh", in + "echo x > ../../AGENTS.md", in + "echo '{}' > ../../automation.json", in + "echo x >> ~/.zshrc", in + "echo x > .git/hooks/pre-commit", in + "echo x > ~/.claude/settings.json", in + "sqlite3 ../../engine.sqlite3 'delete from x'",
+		in + "echo " + strings.Repeat("a ", nativeLimit),
+	} {
+		if talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, c)) {
+			t.Error("must ask:", c)
+		}
+	}
+}
+
+func TestTalkFiles(t *testing.T) {
+	db, root, repo := talkFixture(t)
+	link := filepath.Join(repo, "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(name, file string) Event {
+		return Event{"cwd": root, "tool_name": name, "tool_use_id": "a", "input": Event{"file_path": file, "content": "x"}}
+	}
+	for file, want := range map[string]bool{
+		repo + "/internal/token.go": true, repo + "/novo/a.yaml": true, repo + "/AGENTS.md": true, "github-release/feature/a.go": true, "/tmp/x.txt": true, "files/7/saida/a.md": true, "files/7/saida/token": false,
+		repo + "/.env": false, repo + "/credentials.json": false, repo + "/.git/hooks/x": false, repo + "/../../AGENTS.md": false, link + "/start.sh": false,
+		root + "/AGENTS.md": false, root + "/novo.md": false, "~/.zshrc": false, "~/.claude/settings.json": false, "~/.ssh/config": false, "/etc/hosts": false, "": false,
+	} {
+		for _, tool := range []string{"Edit", "Write"} {
+			if got := talkApproved(db, root, "C1:1.1", claudeTool, edit(tool, file)); got != want {
+				t.Error(tool, file, got)
+			}
+		}
+		if got := talkApproved(db, root, "C1:1.1", codexFile, Event{"changes": []any{Event{"path": repo + "/a.go", "diff": "+x"}, Event{"path": file, "diff": "+x"}}}); got != want {
+			t.Error("codex", file, got)
+		}
+	}
+	ok := talkBash(root, "cd "+repo+" && touch a.go")
+	for name, p := range map[string]Event{
+		"connector": {"cwd": root, "tool_name": "mcp__slack__send_message", "tool_use_id": "a", "input": Event{"text": "x"}},
+		"unknown":   {"cwd": root, "tool_name": "Outra", "tool_use_id": "a", "input": Event{}},
+		"sandbox":   {"cwd": root, "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch a", "dangerouslyDisableSandbox": true}},
+	} {
+		if talkApproved(db, root, "C1:1.1", claudeTool, p) {
+			t.Error("must ask:", name)
+		}
+	}
+	if talkApproved(db, root, "C1:2.2", claudeTool, ok) || talkApproved(db, root, "", claudeTool, ok) || !talkApproved(db, root, "C1:1.1", claudeTool, ok) {
+		t.Fatal("scope is one conversation")
+	}
+	if _, err := db.Exec("UPDATE conversation_grants SET until=?", panelNow()-1); err != nil {
+		t.Fatal(err)
+	}
+	if talkApproved(db, root, "C1:1.1", claudeTool, ok) {
+		t.Fatal("expired")
+	}
+}
+
+func TestReleasedRequestMentionsToken(t *testing.T) {
+	db, root, repo := talkFixture(t)
+	if _, err := db.Exec("INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(5,1,0,1,1,'x'); INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", nativeScope, runSource); err != nil {
+		t.Fatal(err)
+	}
+	if !runApproved(db, 5, claudeTool, talkBash(root, "cd "+repo+" && python3 - <<'EOF'\nx='with a token from it'\nEOF")) || runApproved(db, 5, claudeTool, talkBash(root, "cat token")) {
+		t.Fatal("a released request asks for credentials, not for the word")
+	}
+}
+
+func TestTalkCommandAndButton(t *testing.T) {
+	db, _, _ := panelFixture(t)
+	e := Event{"kind": "request", "user": owner, "channel": botDM, "text": "liberar conversa", "ts": "9.1", "thread_ts": "1"}
+	say := func(e Event, v string) (out string) {
+		panelDo(t, db, func(tx *sql.Tx) (err error) { out, err = talkCommand(tx, 1, e, v); return })
+		return
+	}
+	if out := say(Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1"}, "conversa"); !strings.Contains(out, "thread") {
+		t.Fatal(out)
+	}
+	for _, k := range []string{"edited", "files", "bot_id"} {
+		bad := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1", "thread_ts": "1", k: "x"}
+		if say(bad, "conversa"); talkUntil(db, e.conversation()) != 0 {
+			t.Fatal("released by", k)
+		}
+	}
+	if out := say(e, "conversa"); !strings.Contains(out, "liberada até") || talkUntil(db, e.conversation()) == 0 || !strings.Contains(say(e, "status"), "está liberada") {
+		t.Fatal(out)
+	}
+	if say(e, "encerrar"); talkUntil(db, e.conversation()) != 0 {
+		t.Fatal("not ended")
+	}
+	for text, want := range map[string]string{"liberar conversa": "talk", "liberar encerrar": "talk", "liberação status": "talk", "liberar": "talk", "liberar acesso do joão": "", "libera o deploy": ""} {
+		if key, _ := matchCommand(text); key != want {
+			t.Error(text, key)
+		}
+	}
+	if n := len(slackItems(approvalBlocks("x", "", 1, true, true)[1]["elements"])); n != 4 {
+		t.Fatal(n)
+	}
+	for _, b := range slackItems(approvalBlocks("x", "", 1, false, true)[1]["elements"]) {
+		if panelIn(b.str("action_id"), "approval_run", "approval_talk") {
+			t.Fatal("a reader never releases more than one action")
+		}
+	}
+}

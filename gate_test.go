@@ -37,7 +37,7 @@ func TestGateDecisions(t *testing.T) {
 		{"danger in a released request", gateDanger, modeRisk, read, nil, true, false},
 		{"failure asks", "", modeRisk, read, errors.New("x"), false, false},
 		{"failure asks even when released", "", modeRisk, read, errors.New("x"), true, false},
-		{"long command asks", gateSafe, modeRisk, strings.Repeat("echo $a;", 1000), nil, true, false},
+		{"long command asks", gateSafe, modeRisk, strings.Repeat("echo $a;", 1600), nil, true, false},
 		{"ask mode ignores safe", gateSafe, modeAsk, read, nil, false, false},
 		{"model cannot free a merge", gateSafe, modeRisk, "x=1; gh pr merge $x", nil, false, false},
 	} {

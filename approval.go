@@ -414,6 +414,7 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	}
 	if !panelOwner(origin) {
 		who := origin.str("user")
+		notice["approval_guest"] = true
 		if readerMayApprove(method, params) {
 			// The reader answers where they asked. The owner can still decide in the DM.
 			notice["channel"], notice["thread_ts"], notice["approver"] = origin.str("channel"), origin.thread(), who
