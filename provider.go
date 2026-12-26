@@ -20,8 +20,9 @@ import (
 type ProviderRequest struct {
 	Root, Motor, Model, Session, Prompt string
 	ReadOnly                            bool
-	Reader                              bool // delegated request: consult only, every action reaches the controller
-	Investigation                       bool // context-only background task, no tools or durable session
+	Reader                              bool   // delegated request: consult only, every action reaches the controller
+	Subagents                           string // model of Claude's subagents, empty keeps the model of the request
+	Investigation                       bool   // context-only background task, no tools or durable session
 	Permission                          string
 	Auto                                func(string, Event) bool // policy decision, before asking the owner
 	Observe                             func(Event) error
@@ -295,6 +296,16 @@ func providerArgs(r ProviderRequest) []string {
 	return nil
 }
 
+// providerEnv sets the default of the subagents. A model the engine names for
+// one subagent still wins.
+func providerEnv(r ProviderRequest) []string {
+	env := append(os.Environ(), "MURILINHO_ENGINE="+r.Motor)
+	if r.Motor == "claude" && modelID.MatchString(r.Subagents) {
+		env = append(env, "CLAUDE_CODE_SUBAGENT_MODEL="+r.Subagents)
+	}
+	return env
+}
+
 func readProviderFrames(ctx context.Context, src io.Reader, out chan<- Event) {
 	defer close(out)
 	scanner := bufio.NewScanner(src)
@@ -329,7 +340,7 @@ func runProviderCommand(ctx context.Context, r ProviderRequest, args []string) (
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = engineDir(r.Root)
-	cmd.Env = append(os.Environ(), "MURILINHO_ENGINE="+r.Motor)
+	cmd.Env = providerEnv(r)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	in, e := cmd.StdinPipe()
 	if e != nil {

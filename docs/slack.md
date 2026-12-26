@@ -51,6 +51,7 @@ Respondidos pelo controlador, sem chamar a IA. O registro em `menu.go` (`dmComma
 | `motor codex`, `claude`, `status` | Motor dos próximos pedidos |
 | `permissão status`, `perguntar`, `perigoso`, `admin` | Modo de aprovação de ferramentas |
 | `modelos`, `modelo status`, `NOME`, `padrão` | Modelo do motor atual, para a thread ou para os novos pedidos |
+| `modelo subagentes`, com `NOME`, `status` ou `padrão` | Modelo dos subagentes do Claude (`CLAUDE_CODE_SUBAGENT_MODEL`). Só o dono muda |
 | `acesso status`, `dar`, `tirar` | Acessos delegados |
 | `canal aqui`, `#nome`, `status`, `desligar` | Canal de trabalho |
 | `paralelo N` | Limite de tarefas simultâneas |

@@ -205,6 +205,110 @@ func TestModelAnswers(t *testing.T) {
 	})
 }
 
+func TestSubagentModel(t *testing.T) {
+	for text, want := range map[string]string{
+		"modelo subagentes": "|", "modelo subagentes sonnet": "sonnet|", "modelo dos subagentes opus aqui": "opus|aqui", "modelo subagente padrão sempre.": "padrão|sempre", "modelo subagentes status": "status|", "modelo subagentes sempre": "|sempre",
+	} {
+		key, m := matchCommand(text)
+		if key != "submodel" {
+			t.Error(text, key)
+			continue
+		}
+		if slot, m := modelTarget(key, "codex", m); slot != subagents || m[2]+"|"+m[3] != want {
+			t.Error(text, slot, m)
+		}
+	}
+	if key, _ := matchCommand("modelo subagentes do projeto novo"); key != "" {
+		t.Error("plain text taken as a command", key)
+	}
+	// Codex is the current engine: the choice still belongs to Claude.
+	db := fixture(t)
+	if _, err := db.Exec("DELETE FROM jobs; INSERT OR REPLACE INTO config VALUES('motor','codex')"); err != nil {
+		t.Fatal(err)
+	}
+	r, id := Runtime{DB: db}, int64(20)
+	send := func(text, thread string, who Event) string {
+		id++
+		e := Event{"kind": "request", "user": owner, "channel": botDM, "text": text, "ts": fmt.Sprintf("17770000%02d.000001", id)}
+		if thread != "" {
+			e["thread_ts"] = thread
+		}
+		for k, v := range who {
+			e[k] = v
+		}
+		if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending','codex',1,1)", id, e.key(), panelJSON(e), e.conversation()); err != nil {
+			t.Fatal(err)
+		}
+		panelDo(t, db, func(tx *sql.Tx) error { return classify(tx, id, e, 1) })
+		if err := r.completeModels(context.Background(), func(_ context.Context, motor string) ([]engineModel, error) {
+			if motor != "claude" {
+				t.Fatal("asked", motor)
+			}
+			return sampleClaude, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var status, body string
+		if err := db.QueryRow("SELECT status,coalesce(response,'') FROM jobs WHERE id=?", id).Scan(&status, &body); err != nil || status != "ready" && who == nil {
+			t.Fatal(text, status, err)
+		}
+		return body
+	}
+	const topic = "1776000000.000001"
+	here := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1", "thread_ts": topic}.conversation()
+	is := func(step, inTopic, elsewhere string) {
+		t.Helper()
+		if a, b := subagentModel(db, here, "claude"), subagentModel(db, "outra", "claude"); a != inTopic || b != elsewhere || subagentModel(db, here, "codex") != "" {
+			t.Fatal(step, a, b)
+		}
+	}
+	is("no choice", "", "")
+	send("modelo subagentes haiku", "", nil)
+	is("general", "haiku", "haiku")
+	send("modelo subagentes opus", topic, nil)
+	is("thread", "opus", "haiku")
+	if out := send("modelo subagentes status", topic, nil); !strings.Contains(out, "Nesta conversa: Opus 9.5") || !strings.Contains(out, "geral: Haiku 9") {
+		t.Fatal(out)
+	}
+	send("modelo subagentes padrão", topic, nil)
+	is("thread undone", "haiku", "haiku")
+	if out := send("modelo subagentes", topic, nil); !strings.Contains(out, "Em uso: Haiku 9") {
+		t.Fatal(out)
+	}
+	var items string
+	if err := db.QueryRow("SELECT json_extract(event,'$._models') FROM jobs WHERE id=?", id).Scan(&items); err != nil {
+		t.Fatal(err)
+	}
+	blocks := panelJSON(modelBlocks(id, "x", slackItems(panelDecode(`{"m":` + items + `}`)["m"])))
+	if !strings.Contains(blocks, `"modelo subagentes opus aqui"`) {
+		t.Fatal(blocks)
+	}
+	// The delegated access covers the model of the request only.
+	if _, err := db.Exec("INSERT INTO access_grants(user,capability,created,expires_at) VALUES('UOUTRA0001','modelo',1,0)"); err != nil {
+		t.Fatal(err)
+	}
+	send("modelo subagentes opus sempre", "", Event{"kind": "bot_dm", "user": "UOUTRA0001", "channel": "DOUTRA0001"})
+	is("only the owner", "haiku", "haiku")
+	send("modelo subagentes padrão sempre", topic, nil)
+	is("general undone", "", "")
+	// The model of the request never changes.
+	if topicModel(db, here, "claude") != "" {
+		t.Fatal("changed the request")
+	}
+	t.Setenv("CLAUDE_CODE_SUBAGENT_MODEL", "")
+	for _, c := range [][3]string{{"claude", "sonnet", "sonnet"}, {"claude", "", ""}, {"claude", "x; rm", ""}, {"codex", "sonnet", ""}} {
+		got := ""
+		for _, v := range providerEnv(ProviderRequest{Motor: c[0], Subagents: c[1]}) {
+			if k, v, _ := strings.Cut(v, "="); k == "CLAUDE_CODE_SUBAGENT_MODEL" {
+				got = v
+			}
+		}
+		if got != c[2] {
+			t.Error(c, got)
+		}
+	}
+}
+
 func TestModelLists(t *testing.T) {
 	dir := t.TempDir()
 	bin := func(name, body string) []string {
