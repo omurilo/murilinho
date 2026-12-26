@@ -144,6 +144,8 @@ Quando o motor solicita uma decisão humana, a DM do proprietário mostra o pedi
 
 O pedido de aprovação de ferramenta espera 1h30min por padrão. Ajuste com `prazo 90` ou `prazo 1h30m` na DM do dono, ou `./murilinho approval-ttl 90` no Terminal, de 5 minutos a 8 horas. `prazo status` mostra o valor atual. A decisão vale até o fim desse prazo e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
 
+Quando o prazo vence, os botões somem e a mensagem vira um alerta com **Renovar pedido**. O clique devolve o pedido à fila de onde parou, e a ação pendente pede aprovação de novo. Renovar não libera nada por si só.
+
 **Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.
 
 - O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência. O controlador mantém a revisão automática do provedor.

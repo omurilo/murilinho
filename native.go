@@ -109,6 +109,9 @@ func (s *providerStream) claudeApproval(ev Event) error {
 			} else if label, _ := nativeDetails(claudeTool, p); label != "" {
 				start := time.Now()
 				accepted = safeProviderApproval(s.request.Approve, claudeTool, p) && s.ctx.Err() == nil
+				if !accepted && s.request.Lapsed != nil && s.request.Lapsed() {
+					message = lapsedReply
+				}
 				s.deadline = s.deadline.Add(time.Since(start))
 			} else if s.refused < maxRefusals {
 				// Nobody denied this action: it cannot be shown for a decision.

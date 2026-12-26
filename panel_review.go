@@ -24,7 +24,8 @@ func recordGuardFailure(tx *sql.Tx, jobID, runID int64, cause string) error {
 		return nil
 	}
 	action := "failure"
-	blocked := cause != "" && cause == g.str("armed_cause")
+	// Running out of time twice is not a repeated failure.
+	blocked := cause != "" && cause != causeLapsed && cause == g.str("armed_cause")
 	if blocked {
 		action = "repeat_blocked"
 	}

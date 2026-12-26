@@ -61,7 +61,9 @@ O dono decide por três caminhos:
 
 "Liberar o pedido todo" vale até o fim daquela execução. Mesmo assim, continuam pedindo aprovação individual as ações que podem tocar segredos, as que pedem para sair da sandbox e as mensagens em nome do dono.
 
-Enquanto espera, o motor fica parado: o controlador consulta o estado a cada 250 ms e mantém o batimento da execução. Esse tempo não conta no limite de 30 minutos. Vencido o prazo, a ação é negada.
+Enquanto espera, o motor fica parado: o controlador consulta o estado a cada 250 ms e mantém o batimento da execução. Esse tempo não conta no limite de 30 minutos. Vencido o prazo, a ação não é executada e o pedido para com a causa `approval:expired`, diferente de uma negativa.
+
+Quando a execução termina, a rotina `lapse` (`renew.go`) troca a mensagem no Slack: os botões de decisão somem e entra o alerta com **Renovar pedido**. Só o dono pode clicar, e só enquanto o pedido estiver parado por esse motivo. O clique aceita as etapas concluídas daquela execução, com registro em `review_audit`, e devolve o pedido à fila na mesma sessão. Renovar não autoriza nada: a ação pendente pede aprovação de novo. Vencer mais de uma vez não conta como falha repetida. Pedidos de pessoas com leitura delegada não têm o botão.
 
 ### Pessoa com leitura delegada
 

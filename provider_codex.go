@@ -269,7 +269,7 @@ func (s *providerStream) codex() error {
 		params["approvalsReviewer"] = "user"
 	}
 	if len(s.request.Messages) > 0 {
-		params["config"] = Event{"mcp_servers": Event{messageServer: Event{"command": s.request.Messages[0], "args": s.request.Messages[1:], "tool_timeout_sec": 1200}}}
+		params["config"] = Event{"mcp_servers": Event{messageServer: Event{"command": s.request.Messages[0], "args": s.request.Messages[1:], "tool_timeout_sec": int(messageWait.Seconds())}}}
 	}
 	if s.request.ReadOnly {
 		params["sandbox"] = "read-only"
