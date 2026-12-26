@@ -214,6 +214,20 @@ func TestProviderClaude(t *testing.T) {
 		t.Fatal(p.acks, p.answer, p.session, p.usage)
 	}
 }
+
+// Resuming a session whose background agents died: the CLI answers its own
+// notice first, with an empty result.
+func TestProviderClaudeOwnTurn(t *testing.T) {
+	p := fakeProvider(t, "claude")
+	p.hook = func(ev Event) {
+		p.incoming <- Event{"type": "system", "subtype": "init", "session_id": "existing"}
+		p.incoming <- Event{"type": "result", "subtype": "success", "result": "", "num_turns": 0, "origin": Event{"kind": "task-notification"}}
+		p.incoming <- Event{"type": "result", "subtype": "success", "result": "pronto", "user_message_uuid": ev["uuid"]}
+	}
+	if err := p.execute(); err != nil || p.answer != "pronto" {
+		t.Fatal(err, p.answer)
+	}
+}
 func TestProviderClaudeNoCorrelation(t *testing.T) {
 	p := fakeProvider(t, "claude")
 	p.request.Controls = func() []Event { return []Event{{"id": "followup", "text": "continue"}} }

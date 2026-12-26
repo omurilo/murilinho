@@ -66,6 +66,13 @@ func (s *providerStream) claudeContent(ev Event) error {
 	return nil
 }
 
+// ownTurn is a turn the CLI opens by itself. A resumed session first reports
+// the background tasks that died with it, and that is not the answer.
+func ownTurn(ev Event) bool {
+	ids, _ := ev["user_message_uuids"].([]any)
+	return len(ids) == 0 && ev.str("user_message_uuid") == "" && providerObject(ev["origin"]).str("kind") == "task-notification"
+}
+
 func (s *providerStream) claude() error {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -125,6 +132,9 @@ func (s *providerStream) claude() error {
 		case "result":
 			if s.request.Investigation && !isolated {
 				return providerFailure("isolation_unconfirmed")
+			}
+			if ownTurn(ev) {
+				continue
 			}
 			if ev.has("is_error") || ev.str("subtype") != "success" {
 				return s.fail(ev, "")

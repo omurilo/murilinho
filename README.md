@@ -150,7 +150,7 @@ Quando o prazo vence, os botões somem e a mensagem vira um alerta com **Renovar
 
 **Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.
 
-**Liberar a conversa** serve para tarefas longas. Por 12 horas, as edições de arquivo e os comandos locais daquela thread rodam sem perguntar, inclusive nos próximos pedidos dela. Vale só no modo perigoso. Continuam perguntando:
+**Liberar a conversa** serve para tarefas longas. Por 12 horas, as edições, as leituras de arquivo e os comandos locais daquela thread rodam sem perguntar, inclusive nos próximos pedidos dela. Vale só no modo perigoso. Continuam perguntando:
 
 - `git push`, `git reset --hard`, PRs, deploy, alterações em cluster e nuvem, envio de dados por `curl`;
 - mensagens e conectores;

@@ -103,6 +103,38 @@ func TestTalkFolderNames(t *testing.T) {
 	}
 }
 
+// Reading is as free as in the shell: the folder name alone never asks.
+func TestTalkReads(t *testing.T) {
+	db, root, _ := talkFixture(t)
+	repo := filepath.Join(root, "tmp", "wt", "fc-personal-credentials-gitlab-slack")
+	if err := os.MkdirAll(filepath.Join(repo, "secrets"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "token"), filepath.Join(repo, "notas.txt")); err != nil {
+		t.Fatal(err)
+	}
+	try := func(name string, in Event) bool {
+		return talkApproved(db, root, "C1:1.1", claudeTool, Event{"cwd": root, "tool_name": name, "tool_use_id": "a", "input": in})
+	}
+	for file, want := range map[string]bool{
+		repo + "/ARCHITECTURE.md": true, repo + "/internal/token.go": true, repo + "/deploy.yaml": true,
+		repo + "/notas.txt": false, repo + "/secrets/prod.yaml": false, repo + "/.env": false, repo + "/client-secret.json": false, repo + "/ca/tls.key": false,
+		root + "/token": false, root + "/bot_token": false, root + "/engine.sqlite3": false, "~/.aws/credentials": false, "~/.ssh/id_rsa": false, "": false,
+	} {
+		if got := try("Read", Event{"file_path": file}); got != want {
+			t.Error("Read", file, got)
+		}
+	}
+	for dir, want := range map[string]bool{repo: true, repo + "/secrets": false, root: false, "": false, filepath.Dir(root): false, "~/.ssh": false} {
+		if got := try("Grep", Event{"pattern": "x", "path": dir, "output_mode": "content"}); got != want {
+			t.Error("Grep", dir, got)
+		}
+	}
+	if try("Grep", Event{"pattern": "x", "path": repo, "glob": ".env*"}) {
+		t.Error("glob")
+	}
+}
+
 func TestTalkFiles(t *testing.T) {
 	db, root, repo := talkFixture(t)
 	link := filepath.Join(repo, "link")
