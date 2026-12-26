@@ -115,8 +115,9 @@ func freeCommand(root, method string, p Event) bool {
 	if exposesSecret(p.str("cwd"), command) || protectedName.MatchString(text) {
 		return false
 	}
+	reach := localRender(text)
 	for _, r := range talkNever {
-		if r.MatchString(text) {
+		if r.MatchString(reach) {
 			return false
 		}
 	}
@@ -142,6 +143,19 @@ func freePath(root, file string) bool {
 	return !secretFile(file) && !protectedName.MatchString(file) && !protectedPath(root, file)
 }
 
+// localTool matches the subcommands of deploy tools that only read local files.
+var localTool = regexp.MustCompile(`\b(helm\s+(?:template|lint)|(?:terraform|tofu)\s+fmt)\b`)
+
+// localRender renames those subcommands, so that the rules below see only the
+// ones that reach a cluster. The arguments stay and are still judged.
+func localRender(text string) string {
+	// These options run another program or talk to the cluster.
+	if strings.Contains(text, "--post-renderer") || strings.Contains(text, "--validate") {
+		return text
+	}
+	return localTool.ReplaceAllString(text, "local-$1")
+}
+
 // These reach beyond local work or cannot be undone.
 var talkNever = append([]*regexp.Regexp{
 	regexp.MustCompile(`(^|[\s;|&(\x60"'])git(["']?[\s,]+["']?-C[\s,"']+\S+|\s+-\S+)*["']?[\s,]+["']?(push|config|clean|filter-branch|update-ref|send-email)([\s;|&)"']|$)`),
@@ -155,8 +169,9 @@ var talkNever = append([]*regexp.Regexp{
 	regexp.MustCompile(`(?i)(^|[\s;|&(\x60])((make|just|task|npm|pnpm|yarn)\s([^;|&\n]*\s)?\S*(deploy|release|publish)|\S*(deploy|release|publish)\S*\.(sh|py))`),
 }, gateOutward...)
 
-// Files that change what the agent may do, or that run by themselves.
-var protectedName = regexp.MustCompile(`(automation\.json|engine\.sqlite3|\.claude(/|\.json)|\.codex/|LaunchAgents|LaunchDaemons|\.(zshrc|zshenv|zprofile|bashrc|bash_profile|profile|gitconfig)\b|\.git/(hooks|config)|(^|[\s"'=>])/(etc|System|Library|usr)/)`)
+// Files that change what the agent may do, or that run by themselves. A field
+// such as .Values.profile in a template is not the shell's .profile.
+var protectedName = regexp.MustCompile(`(automation\.json|engine\.sqlite3|\.claude(/|\.json)|\.codex/|LaunchAgents|LaunchDaemons|(^|[^\w)\]}?])\.((zshrc|zshenv|zprofile|bashrc|bash_profile|gitconfig)\b|profile($|[^\w.]))|\.git/(hooks|config)|(^|[\s"'=>])/(etc|System|Library|usr)/)`)
 
 // protectedPath covers the private profile itself. The folders of attachments
 // and drafts, and a repository checked out inside the profile are ordinary work.
@@ -190,6 +205,10 @@ func realPath(p string) string {
 
 var sourceFile = regexp.MustCompile(`(?i)\.(go|ts|tsx|js|jsx|mjs|cjs|py|rb|rs|java|kt|swift|c|h|cpp|cs|php|md|mdx|css|scss|html|proto|graphql|sql)$`)
 
+// A shell script counts as source only in a folder made for scripts: elsewhere
+// a name such as token.sh often holds the value itself.
+var projectScript = regexp.MustCompile(`(^|/)(ci|scripts?|hack)/[^/]+-[^/]+\.sh$`)
+
 // An ExternalSecret manifest names where a secret lives, not its value.
 var secretReference = regexp.MustCompile(`(?i)^external-?secrets?\.ya?ml$`)
 
@@ -201,7 +220,7 @@ func secretFile(file string) bool {
 	if hardSecret.MatchString(file) {
 		return true
 	}
-	if sourceFile.MatchString(file) || secretReference.MatchString(filepath.Base(file)) {
+	if sourceFile.MatchString(file) || projectScript.MatchString(file) && !secretFolder.MatchString(file) || secretReference.MatchString(filepath.Base(file)) {
 		return false
 	}
 	return secretFolder.MatchString(file) || secretPath.MatchString(filepath.Base(file))

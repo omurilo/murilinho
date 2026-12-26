@@ -225,3 +225,45 @@ func TestTalkCommandAndButton(t *testing.T) {
 		}
 	}
 }
+
+// Commands taken from a real released conversation that asked again.
+func TestTalkFalseAlarms(t *testing.T) {
+	db, root, _ := talkFixture(t)
+	repo := filepath.Join(root, "tmp", "wt", "fc-personal-credentials-gitlab-slack")
+	for _, f := range []string{"ci/go-modules-token.sh", "ci/token.sh", "conf/prod-token.sh", "secrets/scripts/a-token.sh", "scripts/token-prod.env"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, f)), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(repo, f), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for command, want := range map[string]bool{
+		"grep -n gitlab ci/go-modules-token.sh | head": true,
+		"cat ci/token.sh":                false,
+		"cat conf/prod-token.sh":         false,
+		"cat secrets/scripts/a-token.sh": false,
+		"cat scripts/token-prod.env":     false,
+		"(helm template x chart --set a=1 2>&1 | grep -c URL); gofmt -l .": true,
+		"helm lint chart && terraform fmt -check":                          true,
+		"helm template x chart && helm upgrade x chart":                    false,
+		"helm template x chart \\\n --post-renderer ./a.sh":                false,
+		"helm template x chart --validate":                                 false,
+		"helm template x chart | kubectl apply -f -":                       false,
+		"helm install x chart":                                             false,
+		"helm --kube-context p template x chart":                           false,
+		"terraform fmt; terraform apply":                                   false,
+		"python3 - <<'EOF'\na='{{- with .Values.profile.url }}'\nEOF":      true,
+		"python3 - <<'EOF'\na='{{ .Values.profile }}'\nEOF":                true,
+		"echo x >> ~/.profile":                                             false,
+		"echo x >> $HOME/.profile":                                         false,
+		"cd ~ && echo x >>.profile":                                        false,
+		"cp a \"$HOME\"/{.profile,.zshrc}":                                 false,
+		"cat a > ~/.zshrc":                                                 false,
+	} {
+		p := Event{"cwd": repo, "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": command}}
+		if got := talkApproved(db, root, "C1:1.1", claudeTool, p); got != want {
+			t.Errorf("%q: %v", command, got)
+		}
+	}
+}
