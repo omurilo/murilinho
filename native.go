@@ -80,6 +80,9 @@ func nativeDetails(method string, p Event) (string, string) {
 	if raw == "" || utf8.RuneCountInString(raw) > nativeLimit {
 		return "", ""
 	}
+	if p["_gate_doubt"] == true {
+		label += " · ATENÇÃO: uma das duas avaliações viu sinal de ataque"
+	}
 	if touchesSecret(detail) {
 		label += " · ATENÇÃO: pode acessar credenciais"
 	}

@@ -20,6 +20,7 @@ func gateFixture(t *testing.T, verdict string, fail error) (*commandGate, *int) 
 	db, dir, _ := panelFixture(t)
 	g, calls := newCommandGate(db, dir, "claude", 1, 9), 0
 	g.classify = func(context.Context, string, string) (string, error) { calls++; return verdict, fail }
+	g.confirm = func(context.Context, string, string) (string, error) { return verdict, fail }
 	return g, &calls
 }
 
@@ -106,7 +107,7 @@ func TestGateVerdict(t *testing.T) {
 			t.Error(raw, got, err)
 		}
 	}
-	args := strings.Join(gateArgs(), "\x00")
+	args := strings.Join(gateArgs(gateClaude), "\x00")
 	for _, need := range []string{"--tools\x00\x00", "--restricted", "--strict-mcp-config", "--no-session-persistence", gateClaude} {
 		if !strings.Contains(args, need) {
 			t.Error("missing", need)
@@ -135,7 +136,7 @@ func TestGateVerdict(t *testing.T) {
 // A dangerous command stops the request, tells the owner and is never asked.
 func TestGateDangerRun(t *testing.T) {
 	prev := gateClassify
-	gateClassify = func(string) func(context.Context, string, string) (string, error) {
+	gateClassify = func(string, bool) func(context.Context, string, string) (string, error) {
 		return func(context.Context, string, string) (string, error) { return gateDanger, nil }
 	}
 	defer func() { gateClassify = prev }()
@@ -212,5 +213,30 @@ func TestGateCodex(t *testing.T) {
 	small.at, small.list = time.Time{}, func(context.Context, string) ([]engineModel, error) { return nil, errors.New("x") }
 	if small.id(context.Background()) != "gpt-9-luna" {
 		t.Fatal("a failed refresh must keep the last model")
+	}
+}
+
+// Blocking needs both readings. One alone asks, also in a released request.
+func TestGateDoubt(t *testing.T) {
+	for _, again := range []string{gateSafe, gateUnsafe, ""} {
+		g, calls := gateFixture(t, gateDanger, nil)
+		g.confirm = func(context.Context, string, string) (string, error) {
+			if again == "" {
+				return "", errors.New("x")
+			}
+			return again, nil
+		}
+		for range 2 {
+			p := gateAction("go run example.test/tool@v1.2.3")
+			if g.decide(context.Background(), modeRisk, claudeTool, p, true) || g.danger {
+				t.Fatal("must ask", again)
+			}
+			if label, _ := nativeDetails(claudeTool, p); !strings.Contains(label, "sinal de ataque") {
+				t.Fatal(label)
+			}
+		}
+		if *calls != 1 {
+			t.Fatal("classified again")
+		}
 	}
 }
