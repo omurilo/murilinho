@@ -179,7 +179,8 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 				if messageTool(method, p.str("tool_name")) || autoApproved(mode, r.Root, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
 					return true
 				}
-				return gate.decide(ctx, mode, method, p, runApproved(r.DB, run, method, p))
+				released := runApproved(r.DB, run, method, p) || mode == modeRisk && talkApproved(r.DB, r.Root, j.Conversation, method, p)
+				return gate.decide(ctx, mode, method, p, released)
 			}
 			// A new proposal replaces the previous one, so ask one at a time.
 			var asking sync.Mutex

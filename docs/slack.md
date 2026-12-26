@@ -57,13 +57,14 @@ Respondidos pelo controlador, sem chamar a IA. O registro em `menu.go` (`dmComma
 | `steering status`, `on`, `off`, `N` | Complementos durante o turno |
 | `atualização …`, `atualizar`, `rollback` | Atualizações |
 | `prazo status`, `N`, `1h30m` | Prazo das aprovações de ferramenta |
+| `liberar conversa`, `status`, `encerrar` | Libera por 12h as edições e os comandos locais da thread |
 | `gate status`, `on`, `off` | Análise de comandos no modo perigoso |
 | `autorizar`, `negar`, `revogar #PEDIDO #AUTORIZAÇÃO` | Decisão de uma aprovação |
 
 Regras de quem pode usar:
 
 - Tudo é do dono por padrão.
-- `permissão`, `prazo`, `acesso`, `túnel`, as atualizações e as decisões de aprovação exigem uma mensagem nova do dono, na DM do bot ou no canal de trabalho, sem anexos e sem edição.
+- `permissão`, `prazo`, `liberar`, `acesso`, `túnel`, as atualizações e as decisões de aprovação exigem uma mensagem nova do dono, na DM do bot ou no canal de trabalho, sem anexos e sem edição.
 - Outras pessoas só executam o que foi delegado em `acesso`: `fila`, `economia`, `modelo`, `paralelo` e `steering`. Cada uso fica registrado em `access_audit`.
 
 Os botões do menu só valem para o dono, na DM ou no canal de trabalho, e por uma janela curta depois do clique. Todo botão que altera algo pede confirmação.

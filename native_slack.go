@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func approvalBlocks(text, target string, aid int64, whole bool) []Event {
+func approvalBlocks(text, target string, aid int64, whole, own bool) []Event {
 	plain := func(s string) Event { return Event{"type": "plain_text", "text": s, "emoji": false} }
 	value := strconv.FormatInt(aid, 10)
 	button := func(action, label, style string) Event {
@@ -19,14 +19,20 @@ func approvalBlocks(text, target string, aid int64, whole bool) []Event {
 	run := button("run", "Liberar o pedido todo", "")
 	delete(run, "style")
 	run["confirm"] = Event{"title": plain("Liberar o pedido todo"), "text": plain("As próximas ações deste pedido rodam sem perguntar até ele terminar, inclusive gravações. Mensagens em seu nome e ações que parecem acessar credenciais continuam perguntando."), "confirm": plain("Liberar tudo"), "deny": plain("Voltar")}
+	talk := button("talk", "Liberar a conversa", "")
+	delete(talk, "style")
+	talk["confirm"] = Event{"title": plain("Liberar a conversa"), "text": plain(fmt.Sprintf("Por %dh, as edições e os comandos locais desta conversa rodam sem perguntar, inclusive nos próximos pedidos dela. Push, deploy, mensagens, credenciais e outras ações externas continuam perguntando.", talkHours)), "confirm": plain("Liberar conversa"), "deny": plain("Voltar")}
 	out := []Event{{"type": "section", "text": plain(text)}}
 	if target != "" {
 		out = append(out, Event{"type": "section", "text": Event{"type": "mrkdwn", "text": target}})
 	}
-	choices := []Event{grant, run, button("deny", "Bloquear", "danger")}
+	choices := []Event{grant, run, talk, button("deny", "Bloquear", "danger")}
 	if !whole {
 		// A reader never releases a whole request.
-		choices = []Event{grant, choices[2]}
+		choices = []Event{grant, choices[3]}
+	} else if !own || target != "" {
+		// A conversation release never covers messages or another person's request.
+		choices = []Event{grant, run, choices[3]}
 	}
 	return append(out, Event{"type": "actions", "block_id": "approval_" + value, "elements": choices})
 }
@@ -67,7 +73,7 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 		return nil
 	}
 	ts := slackMap(p["container"]).str("message_ts")
-	action := map[string]string{"approval_grant": "grant", "approval_run": "grant", "approval_deny": "deny"}[a.str("action_id")]
+	action := map[string]string{"approval_grant": "grant", "approval_run": "grant", "approval_talk": "grant", "approval_deny": "deny"}[a.str("action_id")]
 	v := a.str("value")
 	aid, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || aid <= 0 || strconv.FormatInt(aid, 10) != v || action == "" || a.str("block_id") != "approval_"+v {
@@ -97,12 +103,27 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 		}
 		source = runSource
 	}
+	var until float64
+	if a.str("action_id") == "approval_talk" {
+		var key string
+		var raw string
+		if user != owner || tx.QueryRow("SELECT coalesce(conversation,''),event FROM jobs WHERE id=?", job).Scan(&key, &raw) != nil || key == "" || !panelOwner(panelDecode(raw)) {
+			return nil
+		}
+		if until, err = releaseTalk(tx, key); err != nil {
+			return nil
+		}
+		source = talkSource
+	}
 	if _, err = decideGrantAs(tx, user, job, aid, action, source, "button:"+v+":"+ts); err != nil || tx.Commit() != nil {
 		return nil
 	}
 	decision := map[string]string{"grant": "Permissão de uso único registrada", "deny": "Ação bloqueada"}[action]
 	if source == runSource {
 		decision = "Pedido liberado até terminar"
+	}
+	if source == talkSource {
+		decision = "Conversa liberada até " + talkClock(until) + ". Para parar, envie liberar encerrar na thread do pedido"
 	}
 	return Event{"channel": slackMap(p["channel"]).str("id"), "ts": ts, "text": fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", decision, job, aid), "blocks": []Event{}}
 }

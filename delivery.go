@@ -96,7 +96,7 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		}
 	}
 	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.str("kind") == "system_notice" && (ownerHome(channel) || event.has("approver")) {
-		post.Blocks = approvalBlocks(body, event.str("approval_target"), aid, !event.has("approver"))
+		post.Blocks = approvalBlocks(body, event.str("approval_target"), aid, !event.has("approver"), !event.has("approval_guest"))
 		if view := slackMap(event["approval_view"]); view.str("title") != "" {
 			post.Plain = post.Blocks
 			post.Blocks = append([]Event{viewBlock(view)}, post.Blocks[1:]...)

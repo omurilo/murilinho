@@ -31,6 +31,7 @@ var dmCommands = []commandSpec{
 	{"parallel", "Execução", "paralelo 4", "Escolha o limite de tarefas ou digite paralelo N. O padrão é 8. Valores maiores consomem mais recursos.", parallelCmd},
 	{"steering", "Execução", "steering status · steering on · steering off · steering 30", "Controla os complementos durante o turno. A janela aceita de 1 a 300 segundos.", steerCmd},
 	{"updates", "Atualizações", "atualização status · atualizar · atualização auto · atualização manual · atualização canal beta · atualização canal estável · rollback", "Troca de versão após concluir os pedidos ativos. Rollback pausa a atualização automática.", regexp.MustCompile("^(atualizar|rollback|atualiza(ção|cao) (status|manual|auto|canal (beta|est[aá]vel)))$")},
+	{"talk", "Autorizações", "liberar conversa · liberar status · liberar encerrar", "Na thread de um pedido, libera por 12 horas as edições e os comandos locais daquela conversa. Push, deploy, mensagens e credenciais continuam perguntando.", talkCmd},
 	{"approval_ttl", "Autorizações", "prazo status · prazo 90 · prazo 1h30m", "Tempo que um pedido de aprovação de ferramenta espera por você. O padrão é 1h30min. Aceita de 5 minutos a 8 horas.", approvalTTLCmd},
 	{"approval", "Autorizações", "autorizar #PEDIDO #AUTORIZAÇÃO · negar #PEDIDO #AUTORIZAÇÃO · revogar #PEDIDO #AUTORIZAÇÃO", "Substitua os dois números. Use uma mensagem nova na DM, sem anexos. A aprovação retoma o pedido se as verificações estiverem completas.", approvalText},
 }
