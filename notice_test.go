@@ -35,7 +35,7 @@ func TestEverydayReads(t *testing.T) {
 	for _, c := range []string{
 		"cat *", "head b*", "cat ./b?t_*", "sed -n 1,5p *", "sed -i s/a/b/ src/a.go", "sed -n '1w x' src/a.go", "sed -n '1e id' src/a.go", "sed -n 1p -i src/a.go", "sed 1p src/a.go", "sed -n 1,5p bot_token",
 		"grep -r x . --include='*'", "grep -r x . --include='*.go' --include='*_t*'", "grep -r x .", "rg -m 5 x", "rg -A 3 x", "rg --max-count 5 x", "grep -rm 5 x .",
-		`echo "a\"; rm x; \""`, `echo "\\"; rm x`, "./start.sh stop", "./start.sh", "./murilinho remoto access", "cd src && ./start.sh status", "sqlite3 -readonly engine.sqlite3 .tables",
+		`echo "\\"; rm x`, "./start.sh stop", "./start.sh", "./murilinho remoto access", "cd src && ./start.sh status", "sqlite3 -readonly engine.sqlite3 .tables",
 	} {
 		if readOnlyShell(root, root, c) {
 			t.Error("must ask:", c)

@@ -11,6 +11,8 @@ func TestReadOnlyShell(t *testing.T) {
 		"ls -la", "pwd && git status --short | head -30", "git -C /src/app log --oneline -5", "grep -n foo main.go 2>/dev/null",
 		"rg handler /src/app", "cd /src/app && rg handler", "cd ~/src/app 2>/dev/null && pwd", "ls\n\npwd\n", "kubectl --context exemplo -n app get pods", "gh pr view 13", "aws ec2 describe-instances --region us-east-1",
 		"./murilinho remoto status", "./murilinho remote status", "./murilinho engine status", "./murilinho permission status", "find . -name '*.go'", "sort a.txt | uniq -c", "git branch -a", "echo 'a; b > c'",
+		"cd /src/app 2>/dev/null\ngrep -n x main.go 2>/dev/null | head", "ls a 2>&1; ls b", "ls >/dev/null 2>&1 && pwd", "ls 2> /dev/null", "grep -n \"a\\\"b\\\\|c\\$d\" main.go", "echo 'x' 2>&1",
+		"echo \"a\\\"; rm x; \\\"\"", "git fetch", "git fetch -q origin main 2>&1 | tail -1", "git -C /src/app fetch origin feat/x", "kubectl config get-contexts", "./murilinho monitor", "./murilinho automation",
 	} {
 		if !readOnlyShell(root, root, c) {
 			t.Error("expected read-only:", c)
@@ -23,7 +25,9 @@ func TestReadOnlyShell(t *testing.T) {
 		"git push", "git branch -D x", "git branch novo", "git remote add x y", "git tag v1", "git diff --output=x", "git grep -Osh x", "git -c alias.x=!sh x", "git log --ext-diff",
 		"kubectl get secret x -o yaml", "kubectl get pods,secrets", "kubectl get all", "kubectl delete pod x", "kubectl exec x -- ls", "kubectl -n get delete pod x", "kubectl get --raw /x",
 		"gh api -X POST x", "gh pr merge 1", "gh api /x", "aws ssm describe-parameters", "aws ecr get-login-password", "aws ec2 terminate-instances",
-		"./murilinho permissao admin", "./murilinho permission admin", "./murilinho engine claude", "./murilinho upgrade", "./murilinho stop", "cd /tmp && ./murilinho status", "terraform output", "go test ./...", "python3 -c x", "/tmp/ls", "cat a\\ b",
+		"./murilinho permissao admin", "./murilinho permission admin", "./murilinho engine claude", "./murilinho upgrade", "./murilinho stop", "cd /tmp && ./murilinho status", "ls 2>x", "ls >/dev/nullx", "ls > /dev/null.txt", "ls >&3", "ls >>/dev/null", "ls >&2x", "ls \"2\">/dev/null", "ls 3>/dev/null", "ls a>/dev/null", "ls 2>/dev/null&", "ls 2>&1&& rm x", "echo \"\\\"$(id)\"", "echo \"\\\\\"; rm x", "echo \"\\\\$(id)\"", "ls 2>/dev/null $HOME",
+		"git fetch --upload-pack=x origin", "git fetch /tmp/repo", "git fetch https://x/y", "git fetch origin main:main", "git fetch origin +a", "git fetch --prune", "git fetch --all", "kubectl config view", "kubectl config use-context x", "./murilinho automation x", "./murilinho approval-ttl 480",
+		"terraform output", "go test ./...", "python3 -c x", "/tmp/ls", "cat a\\ b",
 	} {
 		if readOnlyShell(root, root, c) {
 			t.Error("must ask:", c)
