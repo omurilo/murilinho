@@ -68,6 +68,41 @@ func TestTalkCommands(t *testing.T) {
 	}
 }
 
+// A worktree named after a feature about credentials is not a credential.
+func TestTalkFolderNames(t *testing.T) {
+	db, root, _ := talkFixture(t)
+	repo := filepath.Join(root, "tmp", "wt", "fc-personal-credentials-gitlab-slack")
+	for _, d := range []string{"src/token", "secrets", "credentials"} {
+		if err := os.MkdirAll(filepath.Join(repo, d), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{".git", "README.md", "go.mod", "deploy.yaml", "src/token/a.go", "secrets/prod.yaml", "credentials/key.txt", "client-secret.json"} {
+		if err := os.WriteFile(filepath.Join(repo, f), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in := "cd " + repo + " && "
+	for c, want := range map[string]bool{
+		in + "git status | head -5 && ls && wc -l README.md": true, in + "cat README.md && sed -n 1,9p deploy.yaml": true, "cat " + repo + "/go.mod": true, in + "go build ./src/token/a.go": true,
+		in + "echo x >> deploy.yaml": true, "cd " + root + "/tmp && python3 - <<'EOF'\nopen('a.txt','w').write('x*')\nprint(run(env))\nEOF": true, "grep -rn 'a.*(b|.*)' tmp --include='*.ts'": true,
+		"cat <<EOF; cat *\nx\nEOF": false, "cat <<'EOF'\nx\nEOF\ncat *": false, "head -c 5 *token": false, in + "x=$(env)": false, "kubectl get deploy -o json | jq '((.env // []) | map(.name))'": true,
+		in + "cat secrets/prod.yaml": false, in + "cat credentials/*": false, in + "grep -r x secrets": false, in + "cat client-secret.json": false, in + "cat .env": false, in + "cat .env.local": false, in + "source .envrc": false,
+	} {
+		if got := talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, c)); got != want {
+			t.Error(c, got)
+		}
+	}
+	edit := func(file string) Event {
+		return Event{"cwd": root, "tool_name": "Edit", "tool_use_id": "a", "input": Event{"file_path": filepath.Join(repo, file)}}
+	}
+	for file, want := range map[string]bool{"deploy.yaml": true, "novo.json": true, "client-secret.json": false, "secrets/prod.yaml": false} {
+		if got := talkApproved(db, root, "C1:1.1", claudeTool, edit(file)); got != want {
+			t.Error(file, got)
+		}
+	}
+}
+
 func TestTalkFiles(t *testing.T) {
 	db, root, repo := talkFixture(t)
 	link := filepath.Join(repo, "link")
@@ -78,7 +113,7 @@ func TestTalkFiles(t *testing.T) {
 		return Event{"cwd": root, "tool_name": name, "tool_use_id": "a", "input": Event{"file_path": file, "content": "x"}}
 	}
 	for file, want := range map[string]bool{
-		repo + "/internal/token.go": true, repo + "/novo/a.yaml": true, repo + "/AGENTS.md": true, "github-release/feature/a.go": true, "/tmp/x.txt": true, "files/7/saida/a.md": true, "files/7/saida/token": false,
+		repo + "/internal/token.go": true, repo + "/novo/a.yaml": true, repo + "/AGENTS.md": true, "github-release/feature/a.go": true, "/tmp/x.txt": true, "files/7/saida/a.md": true, "files/7/saida/token": false, "tmp/wt/a.md": true, "tmp/../start.sh": false,
 		repo + "/.env": false, repo + "/credentials.json": false, repo + "/.git/hooks/x": false, repo + "/../../AGENTS.md": false, link + "/start.sh": false,
 		root + "/AGENTS.md": false, root + "/novo.md": false, "~/.zshrc": false, "~/.claude/settings.json": false, "~/.ssh/config": false, "/etc/hosts": false, "": false,
 	} {
