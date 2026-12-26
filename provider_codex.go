@@ -115,9 +115,15 @@ func (c *codexTransport) rpc(method string, params Event) (Event, error) {
 	return nil, providerFailure("transport_error")
 }
 
+const isolatedInstructions = "Você responde a uma consulta isolada, sem ferramentas e sem acesso a arquivos. Siga as instruções da mensagem."
+
 func codexInput(text string) []Event { return []Event{{"type": "text", "text": text}} }
 func (c *codexTransport) start(text string) error {
-	result, err := c.rpc("turn/start", Event{"threadId": c.session, "input": codexInput(text), "model": c.model, "effort": "medium"})
+	effort := "medium"
+	if c.request.Investigation && c.request.Effort != "" {
+		effort = c.request.Effort
+	}
+	result, err := c.rpc("turn/start", Event{"threadId": c.session, "input": codexInput(text), "model": c.model, "effort": effort})
 	if err != nil {
 		return err
 	}
@@ -249,7 +255,7 @@ func (c *codexTransport) item(method string, raw Event) error {
 func (s *providerStream) codex() error {
 	c := codexTransport{providerStream: s, model: s.request.Model}
 	if c.model == "" {
-		c.model = "gpt-6.2-sol"
+		c.model = codexFallback
 	}
 	initParams := Event{"clientInfo": Event{"name": "murilinho", "version": "1.0"}}
 	if s.request.Investigation {
@@ -263,7 +269,8 @@ func (s *providerStream) codex() error {
 	}
 	params := Event{"cwd": s.request.Root, "approvalPolicy": "on-request", "approvalsReviewer": "auto_review", "sandbox": "workspace-write"}
 	switch s.request.Permission {
-	case modeAsk:
+	case modeAsk, modeRisk:
+		// The controller decides every action, with the same rules of Claude.
 		params["approvalPolicy"], params["approvalsReviewer"] = "untrusted", "user"
 	case modeAdmin:
 		params["approvalsReviewer"] = "user"
@@ -285,6 +292,12 @@ func (s *providerStream) codex() error {
 		// from ThreadStartResponse before sending any user content.
 		params["ephemeral"] = true
 		params["isolatedDynamicTools"] = true
+		// Recent versions refuse an isolated thread without explicit instructions.
+		params["baseInstructions"] = isolatedInstructions
+		if s.request.Instructions != "" {
+			params["baseInstructions"] = s.request.Instructions
+		}
+		params["developerInstructions"] = "Responda só com o texto recebido. Não há ferramentas."
 		params["dynamicTools"] = []Event{}
 		params["environments"] = []Event{}
 	}

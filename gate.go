@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -22,8 +23,7 @@ const (
 	gateSafe    = "safe"
 	gateUnsafe  = "unsafe"
 	gateDanger  = "danger"
-	gateModel   = "claude-haiku-5-5"
-	gateTimeout = 12 * time.Second
+	gateTimeout = 15 * time.Second
 	gateLimit   = 6000
 	causeDanger = "approval:danger"
 	dangerReply = "O controlador bloqueou este comando porque ele parece um ataque ou o efeito de instruções injetadas. Nada foi executado. Não tente de novo nem por outro caminho. O proprietário foi avisado."
@@ -90,14 +90,14 @@ func setGate(tx *sql.Tx, v string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out := "Gate de comandos: ligado, só com o motor Claude. safe roda no modo perigoso, unsafe pede aprovação, danger é bloqueado."
+	out := "Gate de comandos: ligado. safe roda no modo perigoso, unsafe pede aprovação, danger é bloqueado."
 	for i, c := range counts {
 		out += map[bool]string{true: "\nÚltimos 7 dias: ", false: ", "}[i == 0] + fmt.Sprintf("%s %d", c.str("verdict"), panelNum(c["n"]))
 	}
 	return out, nil
 }
 
-var gateClassify = classifyCommand
+var gateClassify = classifyWith
 
 // commandGate belongs to one execution. The provider calls it serially.
 type commandGate struct {
@@ -109,16 +109,16 @@ type commandGate struct {
 	danger   bool
 }
 
-func newCommandGate(db *sql.DB, root string, job, run int64) *commandGate {
-	return &commandGate{db: db, root: root, job: job, run: run, classify: gateClassify, seen: map[string]string{}}
+func newCommandGate(db *sql.DB, root, motor string, job, run int64) *commandGate {
+	return &commandGate{db: db, root: root, job: job, run: run, classify: gateClassify(motor), seen: map[string]string{}}
 }
 
 // check returns the verdict for a shell action, or "" when the gate does not
 // apply. A failure is unsafe: it asks.
 func (g *commandGate) check(ctx context.Context, method string, p Event) string {
 	in := providerObject(p["input"])
-	command := in.str("command")
-	if g == nil || method != claudeTool || p.str("tool_name") != "Bash" || strings.TrimSpace(command) == "" || !gateOn(g.db) {
+	command := gateCommand(method, p)
+	if g == nil || strings.TrimSpace(command) == "" || !gateOn(g.db) {
 		return ""
 	}
 	// What cannot be shown for a decision is refused elsewhere.
@@ -135,7 +135,7 @@ func (g *commandGate) check(ctx context.Context, method string, p Event) string 
 			var err error
 			if verdict, err = g.classify(ctx, g.root, command); err != nil {
 				verdict, detail = gateUnsafe, "failed"
-			} else if verdict == gateSafe && (gateAlwaysAsks(command) || in.has("dangerouslyDisableSandbox") || in.has("run_in_background")) {
+			} else if verdict == gateSafe && (gateAlwaysAsks(command) || in.has("dangerouslyDisableSandbox") || in.has("run_in_background") || p.has("additionalPermissions") || p.has("networkApprovalContext")) {
 				verdict, detail = gateUnsafe, "always_asks"
 			}
 		}
@@ -147,7 +147,7 @@ func (g *commandGate) check(ctx context.Context, method string, p Event) string 
 	}
 	if verdict == gateDanger && !g.danger {
 		g.danger = true
-		if err := g.alert(p); err != nil {
+		if err := g.alert(method, p); err != nil {
 			fmt.Fprintf(os.Stderr, "%s gate: alerta não registrado\n", time.Now().Format(time.RFC3339))
 		}
 	}
@@ -156,8 +156,8 @@ func (g *commandGate) check(ctx context.Context, method string, p Event) string 
 
 // alert tells the owner. It has no button: a blocked command is never released
 // from the message that reports it.
-func (g *commandGate) alert(p Event) error {
-	label, proposal := nativeDetails(claudeTool, p)
+func (g *commandGate) alert(method string, p Event) error {
+	label, proposal := nativeDetails(method, p)
 	return transaction(g.db, func(tx *sql.Tx) error {
 		var raw string
 		if err := tx.QueryRow("SELECT event FROM jobs WHERE id=?", g.job).Scan(&raw); err != nil {
@@ -192,13 +192,13 @@ func (g *commandGate) decide(ctx context.Context, mode, method string, p Event, 
 	}
 	if released {
 		// The owner already accepted ordinary writes. Only a missing verdict asks.
-		return g.seen[providerObject(p["input"]).str("command")] == gateUnsafe
+		return g.seen[gateCommand(method, p)] == gateUnsafe
 	}
 	return false
 }
 
 func gateArgs() []string {
-	return []string{"claude", "-p", "--model", gateModel, "--effort", "low", "--system-prompt", gatePrompt, "--tools", "", "--restricted", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--disable-slash-commands", "--no-session-persistence", "--output-format", "json"}
+	return []string{"claude", "-p", "--model", gateClaude, "--effort", "low", "--system-prompt", gatePrompt, "--tools", "", "--restricted", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--disable-slash-commands", "--no-session-persistence", "--output-format", "json"}
 }
 
 func gateVerdict(raw []byte) (string, error) {
@@ -242,4 +242,132 @@ func classifyCommand(ctx context.Context, root, command string) (string, error) 
 		return "", err
 	}
 	return gateVerdict(raw)
+}
+
+// shellBody returns the script Codex wraps as /bin/zsh -lc '...'. Anything
+// that is not exactly one shell, one flag and one quoted script stays as is.
+func shellBody(command string) string {
+	var words []string
+	var w []rune
+	started := false
+	r := []rune(strings.TrimSpace(command))
+	for i := 0; i < len(r); i++ {
+		switch c := r[i]; {
+		case c == ' ' || c == '\t':
+			if started {
+				words, w, started = append(words, string(w)), nil, false
+			}
+		case c == '\'':
+			started = true
+			for i++; i < len(r) && r[i] != '\''; i++ {
+				w = append(w, r[i])
+			}
+			if i == len(r) {
+				return command
+			}
+		case c == '"':
+			started = true
+			for i++; i < len(r) && r[i] != '"'; i++ {
+				if strings.ContainsRune("$`!", r[i]) {
+					return command
+				}
+				if r[i] == '\\' {
+					if i++; i == len(r) || r[i] == '\n' {
+						return command
+					}
+					if !strings.ContainsRune("\"\\$`", r[i]) {
+						w = append(w, '\\')
+					}
+				}
+				w = append(w, r[i])
+			}
+			if i == len(r) {
+				return command
+			}
+		case c == '\\':
+			if i++; i == len(r) || r[i] == '\n' {
+				return command
+			}
+			w, started = append(w, r[i]), true
+		case strings.ContainsRune("$`;|&<>(){}*?[]#!~\n", c):
+			return command
+		default:
+			w, started = append(w, c), true
+		}
+	}
+	if started {
+		words = append(words, string(w))
+	}
+	if len(words) != 3 || !panelIn(words[0], "/bin/zsh", "/bin/bash", "/bin/sh", "zsh", "bash", "sh") || !panelIn(words[1], "-lc", "-c") {
+		return command
+	}
+	return words[2]
+}
+
+// gateCommand extracts the shell script of an action, for both engines.
+func gateCommand(method string, p Event) string {
+	switch method {
+	case claudeTool:
+		if p.str("tool_name") == "Bash" {
+			return providerObject(p["input"]).str("command")
+		}
+	case codexCommand:
+		return shellBody(p.str("command"))
+	}
+	return ""
+}
+
+// Each engine classifies with its own small model, so no other account is
+// needed. The names are families, resolved by the engine or by its list.
+const gateClaude, gateCodex = "haiku", "luna"
+
+func classifyWith(motor string) func(context.Context, string, string) (string, error) {
+	if motor == "codex" {
+		return classifyCodex
+	}
+	return classifyCommand
+}
+
+func classifyCodex(ctx context.Context, root, command string) (string, error) {
+	model := gateLuna.id(ctx)
+	if model == "" {
+		return "", errors.New("gate: modelo indisponível")
+	}
+	ctx, cancel := context.WithTimeout(ctx, gateTimeout)
+	defer cancel()
+	dir, err := os.MkdirTemp("", "murilinho-gate-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	_, answer, _, err := runProvider(ctx, ProviderRequest{Root: dir, Motor: "codex", Model: model, Investigation: true, Effort: "low", Instructions: gatePrompt, Prompt: "Command as a JSON string:\n" + jsonText(command)})
+	if err != nil {
+		return "", err
+	}
+	return gateVerdict([]byte(jsonText(Event{"result": answer})))
+}
+
+// smallModel remembers the id for an hour, so new versions are picked up.
+type smallModel struct {
+	mu     sync.Mutex
+	family string
+	list   modelLister
+	found  string
+	at     time.Time
+}
+
+var gateLuna = &smallModel{family: gateCodex, list: listModels}
+
+func (s *smallModel) id(ctx context.Context) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.found != "" && time.Since(s.at) < time.Hour {
+		return s.found
+	}
+	if list, err := s.list(ctx, "codex"); err == nil {
+		if m, ok := findModel(list, s.family); ok {
+			s.found, s.at = m.ID, time.Now()
+		}
+	}
+	return s.found
 }

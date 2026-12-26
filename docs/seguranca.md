@@ -44,10 +44,11 @@ No Claude, o controlador inicia o motor com regras que mandam toda ferramenta pe
 
 ## Gate de comandos
 
-`gate.go` avalia comandos Bash do motor Claude que `readOnlyShell` não reconhece, no modo `perigoso` ou com o pedido todo liberado.
+`gate.go` avalia os comandos de shell dos dois motores que `readOnlyShell` não reconhece, no modo `perigoso` ou com o pedido todo liberado.
 
-- **Isolamento:** `claude -p` com `--tools ""`, `--restricted`, sem MCP, sem sessão e em pasta temporária vazia. O comando vai pela entrada padrão, como dado em JSON. Nenhum trecho da conversa é enviado.
-- **Resposta:** só vale uma palavra exata, `SAFE`, `UNSAFE` ou `DANGER`. Qualquer outra resposta, erro ou mais de 12 s vira pergunta ao dono.
+- **Modelo:** o menor do próprio motor. No Claude, o alias `haiku`. No Codex, o `luna` mais novo da lista da conta.
+- **Isolamento:** no Codex, thread efêmera com `isolatedDynamicTools`, sem ferramentas nem instruções herdadas. No Claude, `claude -p` com `--tools ""`, `--restricted`, sem MCP, sem sessão e em pasta temporária vazia. O comando vai pela entrada padrão, como dado em JSON. Nenhum trecho da conversa é enviado.
+- **Resposta:** só vale uma palavra exata, `SAFE`, `UNSAFE` ou `DANGER`. Qualquer outra resposta, erro ou mais de 15 s vira pergunta ao dono.
 - **Limite do modelo:** `gateAlwaysAsks` lista ações que sempre pedem aprovação, mesmo com `safe`.
 - **`danger`:** encerra a execução com a causa `approval:danger`, sem oferecer aprovação. O alerta não tem botão de liberar.
 - **Leitura delegada:** o gate só bloqueia ataques. Um `safe` não dispensa a aprovação.

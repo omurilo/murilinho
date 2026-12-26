@@ -69,7 +69,7 @@ func autoApproved(mode, root, method string, p Event) bool {
 	case claudeTool:
 		return readOnlyTool(root, p.str("tool_name"), providerObject(p["input"]))
 	case codexCommand:
-		return !p.has("additionalPermissions") && !p.has("networkApprovalContext") && readOnlyShell(root, p.str("cwd"), p.str("command"))
+		return !p.has("additionalPermissions") && !p.has("networkApprovalContext") && readOnlyShell(root, p.str("cwd"), shellBody(p.str("command")))
 	}
 	return false
 }

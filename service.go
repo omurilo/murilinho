@@ -207,6 +207,7 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 		return tick(400*time.Millisecond, func() error { return r.handleTunnel(ctx, controlTunnel) })
 	})
 	launch(func() error { return tick(time.Second, func() error { return r.completeQuota(ctx, readLimits) }) })
+	launch(func() error { return tick(time.Second, func() error { return r.completeModels(ctx, listModels) }) })
 	launch(func() error { return tick(350*time.Millisecond, func() error { return r.deliver(ctx, s) }) })
 	if _, err = r.DB.Exec("UPDATE job_files SET status='uncertain' WHERE status='sending'"); err != nil {
 		return err

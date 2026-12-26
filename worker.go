@@ -77,7 +77,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		j.Session = ""
 		j.Since = ""
 	}
-	gate := newCommandGate(r.DB, r.Root, j.ID, run)
+	gate := newCommandGate(r.DB, r.Root, j.Motor, j.ID, run)
 	var history []Event
 	history, err = r.History(ctx, e, j.Since)
 	if err != nil {
@@ -142,7 +142,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			prompt += filesPrompt(r.Root, j.ID, files)
 		}
 		stopMessages := func() {}
-		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: j.Model, Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest && !reader, Reader: reader}
+		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest && !reader, Reader: reader}
 		req.Observe = func(v Event) error { return r.observe(j.ID, run, v) }
 		req.Denied = func() string {
 			switch {

@@ -50,7 +50,7 @@ Respondidos pelo controlador, sem chamar a IA. O registro em `menu.go` (`dmComma
 | `túnel abrir`, `status`, `fechar` | Acesso remoto ao painel |
 | `motor codex`, `claude`, `status` | Motor dos próximos pedidos |
 | `permissão status`, `perguntar`, `perigoso`, `admin` | Modo de aprovação de ferramentas |
-| `modelo status`, `sol`, `astra`, `padrão` | Modelo Codex da thread |
+| `modelos`, `modelo status`, `NOME`, `padrão` | Modelo do motor atual, para a thread ou para os novos pedidos |
 | `acesso status`, `dar`, `tirar` | Acessos delegados |
 | `canal aqui`, `#nome`, `status`, `desligar` | Canal de trabalho |
 | `paralelo N` | Limite de tarefas simultâneas |

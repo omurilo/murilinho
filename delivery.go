@@ -111,6 +111,11 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		post.Text = "*" + event.str("text") + "*\n" + body
 		post.Blocks = []Event{{"type": "markdown", "text": post.Text}}
 	}
+	if items := slackItems(event["_models"]); len(items) > 0 && ownerHome(channel) && slackOwnerRequest(event) {
+		menuPost = true
+		post.Text = body
+		post.Blocks = modelBlocks(id, body, items)
+	}
 	if cmd, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(event.str("text")), "")))); cmd == "help" && slackOwnerRequest(event) {
 		if menu, blocks := commandMenu(id); menu == body && ownerHome(channel) && event.str("channel") == channel {
 			menuPost = true

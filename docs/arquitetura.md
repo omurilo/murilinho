@@ -46,6 +46,7 @@ Tudo roda em um processo (`murilinho serve`). O watcher só grava eventos em `ev
 | `sendFiles` | 1 s | Envia arquivos de saída |
 | `cleanFiles` | 6 h | Remove pastas de arquivos antigas |
 | `notify` | 1 s | Avisos de pedidos em revisão |
+| `completeModels` | 1 s | Consulta os modelos do motor e responde `modelos` e `modelo NOME` |
 | `lapse` | 2 s | Troca a mensagem de aprovação vencida pelo alerta com **Renovar pedido** |
 | automação | conforme config | Comandos agendados e manter acordado |
 | `watchUpdates` | 3 s | Verifica pedidos de atualização |
@@ -165,7 +166,7 @@ SQLite em `engine.sqlite3`, modo WAL, driver `modernc.org/sqlite` (sem CGO). O e
 | Grupo | Tabelas |
 | --- | --- |
 | Fila | `jobs`, `job_runs`, `live_turns`, `go_background`, `steering_messages`, `engine_pauses` |
-| Sessões e contexto | `sessions`, `shared_handoffs`, `topic_models`, `thread_routes` |
+| Sessões e contexto | `sessions`, `shared_handoffs`, `engine_topic_models`, `topic_models` (antiga), `engine_models`, `thread_routes` |
 | Auditoria da execução | `execution_steps`, `execution_payloads`, `progress` |
 | Revisão | `job_reviews`, `review_audit`, `review_guard`, `review_guard_audit`, `review_notifications`, `review_outcomes`, `history_acceptance` |
 | Autorizações | `task_authorizations`, `authorization_versions`, `authorization_events`, `authorization_audit` |

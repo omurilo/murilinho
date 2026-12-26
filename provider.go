@@ -31,6 +31,7 @@ type ProviderRequest struct {
 	Ack                                 func(string, string) error
 	Messages                            []string             // local tool server for Slack messages
 	Held                                func() time.Duration // time spent waiting for the owner
+	Instructions, Effort                string               // isolated calls only: system text and reasoning effort
 }
 
 type ProviderError struct {
@@ -273,6 +274,9 @@ func providerArgs(r ProviderRequest) []string {
 		args := []string{"claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages"}
 		if r.Session != "" {
 			args = append(args, "--resume", r.Session)
+		}
+		if r.Model != "" && modelID.MatchString(r.Model) {
+			args = append(args, "--model", r.Model)
 		}
 		if r.Investigation {
 			// Claude Code --help: an empty --tools list exposes no built-ins.
