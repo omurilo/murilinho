@@ -26,7 +26,7 @@ type ProviderRequest struct {
 	Auto                                func(string, Event) bool // policy decision, before asking the owner
 	Observe                             func(Event) error
 	Approve                             func(string, Event) bool
-	Lapsed                              func() bool // the last approval ran out of time, nobody refused it
+	Denied                              func() string // why an action was not approved, when it was not a refusal
 	Controls                            func() []Event
 	Ack                                 func(string, string) error
 	Messages                            []string             // local tool server for Slack messages

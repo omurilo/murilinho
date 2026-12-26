@@ -31,6 +31,7 @@ Execute na pasta privada do seu perfil.
   engine codex|claude|status     motor dos próximos pedidos
   permission ask|dangerous|admin|status   aprovação de ferramentas
   approval-ttl status|90|1h30m   prazo das aprovações de ferramenta
+  gate status|on|off     análise de comandos no modo perigoso
   parallel N             limite de tarefas
   quota | economy        cotas e uso
   remote status|start|stop|access
@@ -323,8 +324,19 @@ func cli(args []string) error {
 			fmt.Println(body)
 		}
 		return err
-	case "motor", "economy", "parallel", "steering", "permissao", "permissão", "approval-ttl":
+	case "motor", "economy", "parallel", "steering", "permissao", "permissão", "approval-ttl", "gate":
 		return transaction(db, func(tx *sql.Tx) error {
+			if action == "gate" {
+				m := gateCmd.FindStringSubmatch(strings.TrimSpace("gate " + strings.ToLower(arg)))
+				if m == nil {
+					return errors.New("use status, on ou off")
+				}
+				reply, err := setGate(tx, m[1])
+				if err == nil {
+					fmt.Println(reply)
+				}
+				return err
+			}
 			if action == "approval-ttl" {
 				m := approvalTTLCmd.FindStringSubmatch("prazo " + strings.ToLower(arg))
 				if m == nil {

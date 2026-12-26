@@ -38,6 +38,7 @@ Rode dentro da pasta do perfil. `./murilinho help` mostra a lista.
 | `engine codex\|claude\|status` | Motor dos próximos pedidos |
 | `permission ask\|dangerous\|admin\|status` | Modo de aprovação |
 | `approval-ttl status\|90\|1h30m` | Prazo das aprovações de ferramenta |
+| `gate status\|on\|off` | Análise de comandos no modo perigoso |
 | `parallel N` | Limite de tarefas |
 | `quota`, `economy` | Cotas e uso |
 | `remote status\|start\|stop\|access` | Acesso remoto |

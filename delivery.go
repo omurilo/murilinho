@@ -102,6 +102,10 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 			post.Blocks = append([]Event{viewBlock(view)}, post.Blocks[1:]...)
 		}
 	}
+	if view := slackMap(event["alert_view"]); view.str("title") != "" && event.str("kind") == "system_notice" {
+		post.Blocks = []Event{viewBlock(view)}
+		post.Plain = []Event{{"type": "section", "text": Event{"type": "plain_text", "text": body}}}
+	}
 	menuPost := false
 	if event.has("_menu_click") {
 		post.Text = "*" + event.str("text") + "*\n" + body

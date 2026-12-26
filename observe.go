@@ -131,6 +131,8 @@ func queueReview(tx *sql.Tx, j Job, cause string) error {
 		msg = "Valide o acesso à conversa no painel."
 	case cause == "tool_permission:computer_use":
 		msg = "Autorize o aplicativo no desktop antes de retomar."
+	case cause == causeDanger:
+		msg = "Um comando foi bloqueado porque parece ataque ou prompt injection. Confira a origem antes de retomar."
 	case cause == causeLapsed:
 		msg = "A aprovação venceu sem resposta. Retome pelo painel para ela ser pedida de novo."
 	case cause == "reconciled":

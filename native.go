@@ -104,15 +104,17 @@ func (s *providerStream) claudeApproval(ev Event) error {
 		message := "Manual review required"
 		if !s.request.ReadOnly && !s.request.Investigation && s.ctx.Err() == nil {
 			p := Event{"tool_name": req["tool_name"], "input": req["input"], "tool_use_id": req["tool_use_id"], "blocked_path": req["blocked_path"], "cwd": s.request.Root}
+			// Neither the gate nor the owner spends the time of the request.
+			start := time.Now()
 			if claudeRequest(p) && safeProviderApproval(s.request.Auto, claudeTool, p) {
 				accepted = s.ctx.Err() == nil
 			} else if label, _ := nativeDetails(claudeTool, p); label != "" {
-				start := time.Now()
 				accepted = safeProviderApproval(s.request.Approve, claudeTool, p) && s.ctx.Err() == nil
-				if !accepted && s.request.Lapsed != nil && s.request.Lapsed() {
-					message = lapsedReply
+				if !accepted && s.request.Denied != nil {
+					if why := s.request.Denied(); why != "" {
+						message = why
+					}
 				}
-				s.deadline = s.deadline.Add(time.Since(start))
 			} else if s.refused < maxRefusals {
 				// Nobody denied this action: it cannot be shown for a decision.
 				// Let the turn continue so the model can explain or split it.
@@ -120,6 +122,7 @@ func (s *providerStream) claudeApproval(ev Event) error {
 				s.refused++
 				message = "Ação não executada: não pode ser exibida para aprovação remota. Não tente contornar. Divida em etapas menores e literais ou explique ao usuário o que falta."
 			}
+			s.deadline = s.deadline.Add(time.Since(start))
 		}
 		if accepted {
 			reply["response"] = Event{"behavior": "allow", "updatedInput": req["input"]}

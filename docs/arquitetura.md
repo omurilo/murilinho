@@ -173,6 +173,6 @@ SQLite em `engine.sqlite3`, modo WAL, driver `modernc.org/sqlite` (sem CGO). O e
 | Saídas | `outgoing_messages`, `job_files` |
 | Configuração | `config`, `panel_audit` |
 
-Chaves mais usadas de `config`: `motor`, `workers`, `permission_mode`, `approval_minutes`, `steering_enabled`, `steering_window_seconds`, `work_channel`, `monitor_port`, `update_mode`, `update_channel`, `offset` e `go_identity`.
+Chaves mais usadas de `config`: `motor`, `workers`, `permission_mode`, `approval_minutes`, `command_gate`, `steering_enabled`, `steering_window_seconds`, `work_channel`, `monitor_port`, `update_mode`, `update_channel`, `offset` e `go_identity`.
 
 Não edite o banco à mão com o controlador ativo.

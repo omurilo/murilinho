@@ -77,6 +77,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		j.Session = ""
 		j.Since = ""
 	}
+	gate := newCommandGate(r.DB, r.Root, j.ID, run)
 	var history []Event
 	history, err = r.History(ctx, e, j.Since)
 	if err != nil {
@@ -143,7 +144,15 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		stopMessages := func() {}
 		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: j.Model, Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest && !reader, Reader: reader}
 		req.Observe = func(v Event) error { return r.observe(j.ID, run, v) }
-		req.Lapsed = func() bool { return approvalLapsed(r.DB, run) }
+		req.Denied = func() string {
+			switch {
+			case gate.danger:
+				return dangerReply
+			case approvalLapsed(r.DB, run):
+				return lapsedReply
+			}
+			return ""
+		}
 		turn, stopTurn := context.WithCancel(ctx)
 		defer stopTurn()
 		if reader {
@@ -152,17 +161,25 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			req.Permission = modeAsk
 			req.Auto = func(method string, p Event) bool {
 				// Connectors read the owner's accounts, so those go to the owner.
-				return delegated(r.DB, e) && !strings.HasPrefix(p.str("tool_name"), "mcp__") && autoApproved(modeRisk, r.Root, method, p)
+				if delegated(r.DB, e) && !strings.HasPrefix(p.str("tool_name"), "mcp__") && autoApproved(modeRisk, r.Root, method, p) {
+					return true
+				}
+				// For a reader the gate only stops attacks. It never approves.
+				gate.check(ctx, method, p)
+				return false
 			}
 			req.Approve = func(method string, p Event) bool {
-				return delegated(r.DB, e) && r.waiting(ctx, e, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
+				return !gate.danger && delegated(r.DB, e) && r.waiting(ctx, e, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
 			}
 		} else if !readOnly {
 			req.Permission = permissionMode(r.DB)
 			// Read the mode on every action, so tightening it affects running jobs.
 			req.Auto = func(method string, p Event) bool {
 				mode := permissionMode(r.DB)
-				return messageTool(method, p.str("tool_name")) || autoApproved(mode, r.Root, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) || runApproved(r.DB, run, method, p)
+				if messageTool(method, p.str("tool_name")) || autoApproved(mode, r.Root, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
+					return true
+				}
+				return gate.decide(ctx, mode, method, p, runApproved(r.DB, run, method, p))
 			}
 			// A new proposal replaces the previous one, so ask one at a time.
 			var asking sync.Mutex
@@ -171,7 +188,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 				defer asking.Unlock()
 				return r.waiting(ctx, e, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
 			}
-			req.Approve = func(method string, p Event) bool { return ask(ctx, method, p) }
+			req.Approve = func(method string, p Event) bool { return !gate.danger && ask(ctx, method, p) }
 			if bin, binErr := os.Executable(); binErr == nil {
 				pause := &held{}
 				req.Messages, req.Held = messageCommand(bin, r.Root, run), pause.sum
@@ -228,7 +245,10 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			cause = "transport:" + pe.Reason
 		}
 	}
-	if err != nil && cause != "quota" && approvalLapsed(r.DB, run) {
+	if err != nil && gate.danger {
+		cause = causeDanger
+	}
+	if err != nil && cause != "quota" && cause != causeDanger && approvalLapsed(r.DB, run) {
 		cause = causeLapsed
 	}
 	if mode == "reconcile" && cause == "" {
