@@ -155,7 +155,7 @@ Quando o prazo vence, os botões somem e a mensagem vira um alerta com **Renovar
 - `git push`, `git reset --hard`, PRs, deploy, alterações em cluster e nuvem, envio de dados por `curl`;
 - mensagens e conectores;
 - credenciais, `rm -r`, `sudo`, `ssh`;
-- os arquivos do perfil do Murilinho e a configuração do shell, do Claude e do Codex.
+- os arquivos do perfil do Murilinho, fora `files/` e `tmp/`, e a configuração do shell, do Claude e do Codex.
 
 O gate continua bloqueando ataques. A lista reconhece formas conhecidas dessas ações: um script local que faça push ou deploy por dentro pode passar.
 

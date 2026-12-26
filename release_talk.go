@@ -137,13 +137,13 @@ var talkNever = append([]*regexp.Regexp{
 // Files that change what the agent may do, or that run by themselves.
 var protectedName = regexp.MustCompile(`(automation\.json|engine\.sqlite3|\.claude(/|\.json)|\.codex/|LaunchAgents|LaunchDaemons|\.(zshrc|zshenv|zprofile|bashrc|bash_profile|profile|gitconfig)\b|\.git/(hooks|config)|(^|[\s"'=>])/(etc|System|Library|usr)/)`)
 
-// protectedPath covers the private profile itself. The folder of attachments and
-// a repository checked out inside the profile are ordinary work.
+// protectedPath covers the private profile itself. The folders of attachments
+// and drafts, and a repository checked out inside the profile are ordinary work.
 func protectedPath(root, file string) bool {
 	root = realPath(root)
 	file = realPath(file)
 	rel, err := filepath.Rel(root, file)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "files/") {
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "files/") || strings.HasPrefix(rel, "tmp/") {
 		return false
 	}
 	for dir := filepath.Dir(file); len(dir) > len(root); dir = filepath.Dir(dir) {
@@ -169,14 +169,23 @@ func realPath(p string) string {
 
 var sourceFile = regexp.MustCompile(`(?i)\.(go|ts|tsx|js|jsx|mjs|cjs|py|rb|rs|java|kt|swift|c|h|cpp|cs|php|md|mdx|css|scss|html|proto|graphql|sql)$`)
 
-// secretFile is secretPath without source files that only talk about secrets.
+var secretFolder = regexp.MustCompile(`(?i)(^|/)\.?(tokens?|secrets?|credentials?|passwords?|senhas?)/`)
+
+// secretFile judges the file itself and folders made to hold secrets. A project
+// folder or a source file that only has such a word in its name is not one.
 func secretFile(file string) bool {
-	return hardSecret.MatchString(file) || secretPath.MatchString(file) && !sourceFile.MatchString(file)
+	if hardSecret.MatchString(file) {
+		return true
+	}
+	if sourceFile.MatchString(file) {
+		return false
+	}
+	return secretFolder.MatchString(file) || secretPath.MatchString(filepath.Base(file))
 }
 
 // hardSecret names places and commands that hand out credentials. The words
 // "token" and "credentials" alone are ordinary text in source code.
-var hardSecret = regexp.MustCompile(`(?i)((^|[\s/'"=(<])\.env\b|\.npmrc|\.netrc|\.pgpass|\.vault-token|auth\.json|\.ssh/|\.aws/|\.kube/|\.gnupg/|\.docker/|\b(app_token|bot_token|printenv)\b|(^|[;|&(\n])\s*(env|set|export)\s*($|[|;&)\n])|vault\s+(read|kv|token|login)|security\s+(find|dump)-|aws\s+configure\s+(get|export)|\bauth\s+(token|print-)|get-secret-value|get-login-password|kubectl[^;|&\n]*\ssecrets?\b|(print|log|echo|write|dump)[^\n]{0,60}(os\.environ|process\.env)|/proc/[^\s]*environ|cua\.|getAXState|domSnapshot|\.screenshot\(|getScreenshot|emitImage|emitAudio)`)
+var hardSecret = regexp.MustCompile(`(?i)((^|[\s/'"=<])\.env(rc|\.[\w.-]+)?($|[\s'"/;|&)])|\.npmrc|\.netrc|\.pgpass|\.vault-token|auth\.json|\.ssh/|\.aws/|\.kube/|\.gnupg/|\.docker/|\b(app_token|bot_token|printenv)\b|(^|[;|&\n]|\$\()\s*(env|set|export)\s*($|[|;&)\n])|vault\s+(read|kv|token|login)|security\s+(find|dump)-|aws\s+configure\s+(get|export)|\bauth\s+(token|print-)|get-secret-value|get-login-password|kubectl[^;|&\n]*\ssecrets?\b|(print|log|echo|write|dump)[^\n]{0,60}(os\.environ|process\.env)|/proc/[^\s]*environ|cua\.|getAXState|domSnapshot|\.screenshot\(|getScreenshot|emitImage|emitAudio)`)
 
 // exposesSecret looks at what the command opens, not at the words it writes.
 func exposesSecret(cwd, command string) bool {
@@ -217,6 +226,8 @@ func commandWords(s string) []string {
 var leadingCd = regexp.MustCompile(`^\s*cd\s+["']?([^\s"';&|]+)["']?\s*(&&|;|\n)`)
 var anyCd = regexp.MustCompile(`(?:^|[\s;&|(])cd\s+["']?([^\s"';&|)]+)`)
 
+var quotedText = regexp.MustCompile(`(?s)'[^']*'|"[^"]*"`)
+
 // eachFile reports whether any existing file or folder named in the command
 // satisfies the test.
 func eachFile(cwd, text string, test func(string) bool) bool {
@@ -230,15 +241,23 @@ func eachFile(cwd, text string, test func(string) bool) bool {
 	for _, m := range anyCd.FindAllStringSubmatch(text, 32) {
 		dirs = append(dirs, resolve(dirs[len(dirs)-1], m[1]))
 	}
-	for _, w := range commandWords(text) {
+	words := commandWords(text)
+	plain := len(words)
+	// The shell expands patterns only outside quotes and heredocs.
+	for _, w := range commandWords(quotedText.ReplaceAllString(dropBodies(text, anyHeredoc), " ")) {
+		if strings.ContainsAny(w, "*?") {
+			words = append(words, w)
+		}
+	}
+	for i, w := range words {
 		for _, dir := range dirs {
 			file := resolve(dir, w)
 			matches := []string{file}
-			if strings.ContainsAny(w, "*?") {
+			if i >= plain {
 				matches, _ = filepath.Glob(file)
 			}
 			for _, f := range matches {
-				if info, err := os.Stat(f); err == nil && (!info.IsDir() || secretPath.MatchString(filepath.Base(f))) && test(f) {
+				if info, err := os.Stat(f); err == nil && (!info.IsDir() || secretFolder.MatchString(f+"/")) && test(asFolder(f, info)) {
 					return true
 				}
 			}
@@ -247,16 +266,27 @@ func eachFile(cwd, text string, test func(string) bool) bool {
 	return false
 }
 
+func asFolder(f string, info os.FileInfo) string {
+	if info.IsDir() {
+		return f + "/"
+	}
+	return f
+}
+
 var fileText = regexp.MustCompile(`^[^|]*(?:^|[;&]\s*|\s)(?:cat|tee)\s[^|;&]*<<-?\s*(?:'(\w+)'|"(\w+)")[^|;&]*$`)
+
+var anyHeredoc = regexp.MustCompile(`<<-?\s*(?:\\?(\w+)|["'](\w+)["'])`)
 
 // dropFileText removes the body of a literal heredoc that is only written to a
 // file. Text fed to an interpreter, or expanded by the shell, stays.
-func dropFileText(command string) string {
+func dropFileText(command string) string { return dropBodies(command, fileText) }
+
+func dropBodies(command string, opens *regexp.Regexp) string {
 	lines := strings.Split(command, "\n")
 	var out []string
 	for i := 0; i < len(lines); i++ {
 		out = append(out, lines[i])
-		m := fileText.FindStringSubmatch(lines[i])
+		m := opens.FindStringSubmatch(lines[i])
 		if m == nil || strings.Count(lines[i], "<<") != 1 {
 			continue
 		}
