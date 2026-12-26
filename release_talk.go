@@ -190,6 +190,9 @@ func realPath(p string) string {
 
 var sourceFile = regexp.MustCompile(`(?i)\.(go|ts|tsx|js|jsx|mjs|cjs|py|rb|rs|java|kt|swift|c|h|cpp|cs|php|md|mdx|css|scss|html|proto|graphql|sql)$`)
 
+// An ExternalSecret manifest names where a secret lives, not its value.
+var secretReference = regexp.MustCompile(`(?i)^external-?secrets?\.ya?ml$`)
+
 var secretFolder = regexp.MustCompile(`(?i)(^|/)\.?(tokens?|secrets?|credentials?|passwords?|senhas?)/`)
 
 // secretFile judges the file itself and folders made to hold secrets. A project
@@ -198,7 +201,7 @@ func secretFile(file string) bool {
 	if hardSecret.MatchString(file) {
 		return true
 	}
-	if sourceFile.MatchString(file) {
+	if sourceFile.MatchString(file) || secretReference.MatchString(filepath.Base(file)) {
 		return false
 	}
 	return secretFolder.MatchString(file) || secretPath.MatchString(filepath.Base(file))

@@ -117,7 +117,7 @@ func TestTalkReads(t *testing.T) {
 		return talkApproved(db, root, "C1:1.1", claudeTool, Event{"cwd": root, "tool_name": name, "tool_use_id": "a", "input": in})
 	}
 	for file, want := range map[string]bool{
-		repo + "/ARCHITECTURE.md": true, repo + "/internal/token.go": true, repo + "/deploy.yaml": true,
+		repo + "/ARCHITECTURE.md": true, repo + "/internal/token.go": true, repo + "/deploy.yaml": true, repo + "/chart/external-secrets.yaml": true, repo + "/chart/secrets.yaml": false,
 		repo + "/notas.txt": false, repo + "/secrets/prod.yaml": false, repo + "/.env": false, repo + "/client-secret.json": false, repo + "/ca/tls.key": false,
 		root + "/token": false, root + "/bot_token": false, root + "/engine.sqlite3": false, "~/.aws/credentials": false, "~/.ssh/id_rsa": false, "": false,
 	} {
