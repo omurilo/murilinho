@@ -93,6 +93,12 @@ func talkApproved(db *sql.DB, root, conversation, method string, p Event) bool {
 		case "Edit", "Write", "NotebookEdit":
 			file := in.str("file_path") + in.str("notebook_path")
 			return file != "" && freePath(root, resolve(root, file))
+		case "Read":
+			file := in.str("file_path")
+			return file != "" && !secretPlace(resolve(root, file))
+		case "Grep":
+			dir := resolve(root, in.str("path"))
+			return !secretPlace(dir) && !holdsProfile(realPath(root), realPath(dir)) && !secretPath.MatchString(in.str("glob"))
 		case "Bash":
 			return !in.has("dangerouslyDisableSandbox") && freeCommand(root, method, p)
 		}
@@ -115,6 +121,21 @@ func freeCommand(root, method string, p Event) bool {
 		}
 	}
 	return !eachFile(p.str("cwd"), text, func(file string) bool { return protectedPath(root, file) })
+}
+
+// secretPlace is secretFile for what a tool opens: it follows links, and a
+// folder only counts when it was made to hold secrets.
+func secretPlace(p string) bool {
+	for _, p := range []string{p, realPath(p)} {
+		if info, err := os.Stat(p); err == nil && info.IsDir() {
+			if hardSecret.MatchString(p+"/") || secretFolder.MatchString(p+"/") {
+				return true
+			}
+		} else if secretFile(p) {
+			return true
+		}
+	}
+	return false
 }
 
 func freePath(root, file string) bool {
@@ -169,6 +190,9 @@ func realPath(p string) string {
 
 var sourceFile = regexp.MustCompile(`(?i)\.(go|ts|tsx|js|jsx|mjs|cjs|py|rb|rs|java|kt|swift|c|h|cpp|cs|php|md|mdx|css|scss|html|proto|graphql|sql)$`)
 
+// An ExternalSecret manifest names where a secret lives, not its value.
+var secretReference = regexp.MustCompile(`(?i)^external-?secrets?\.ya?ml$`)
+
 var secretFolder = regexp.MustCompile(`(?i)(^|/)\.?(tokens?|secrets?|credentials?|passwords?|senhas?)/`)
 
 // secretFile judges the file itself and folders made to hold secrets. A project
@@ -177,7 +201,7 @@ func secretFile(file string) bool {
 	if hardSecret.MatchString(file) {
 		return true
 	}
-	if sourceFile.MatchString(file) {
+	if sourceFile.MatchString(file) || secretReference.MatchString(filepath.Base(file)) {
 		return false
 	}
 	return secretFolder.MatchString(file) || secretPath.MatchString(filepath.Base(file))

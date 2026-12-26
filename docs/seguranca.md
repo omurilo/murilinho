@@ -71,7 +71,7 @@ O dono decide por três caminhos:
 - **Texto:** `autorizar`, `negar` ou `revogar #PEDIDO #AUTORIZAÇÃO`, em mensagem nova na DM do bot ou no canal de trabalho.
 - **Painel:** autorizar exige a senha do acesso remoto.
 
-"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale 12 horas para a thread, só em pedidos do dono e no modo `perigoso`. Cobre edição de arquivo e comando local. `talkNever` e `protectedPath` listam o que continua perguntando, e o gate ainda bloqueia `danger`. A verificação é por padrões: um script que faça push por dentro não é reconhecido.
+"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale 12 horas para a thread, só em pedidos do dono e no modo `perigoso`. Cobre edição, leitura e busca de arquivo e comando local. `talkNever` e `protectedPath` listam o que continua perguntando, e o gate ainda bloqueia `danger`. A verificação é por padrões: um script que faça push por dentro não é reconhecido.
 
 Nas duas liberações, credencial é o arquivo que o comando abre ou um comando que a entrega (`exposesSecret`). A palavra `token` no texto de um código não conta.
 
