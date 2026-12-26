@@ -25,7 +25,8 @@ var dmCommands = []commandSpec{
 	{"engine", "Motor e modelo", "motor status · motor codex · motor claude", "Consulta ou muda o motor dos próximos pedidos. Também aceita usar.", motorCmd},
 	{"permission", "Motor e modelo", "permissão status · permissão perguntar · permissão perigoso · permissão admin", "Perguntar pede cada ação. Perigoso libera só leituras conhecidas. Admin executa tudo sem perguntar, inclusive ações destrutivas.", permissionCmd},
 	{"gate", "Motor e modelo", "gate status · gate on · gate off", "No modo perigoso, um modelo pequeno avalia comandos que o filtro não reconhece. Leitura roda, alteração pede aprovação e ataque é bloqueado.", gateCmd},
-	{"model", "Motor e modelo", "modelos · modelo status · modelo padrão", "Lista os modelos do motor atual disponíveis na sua conta. Em uma thread, vale só para ela. Fora de uma thread, vale para os novos pedidos.", modelCommand},
+	{"submodel", "Motor e modelo", "", "", subagentCommand}, // shown with model: Slack allows 50 blocks
+	{"model", "Motor e modelo", "modelos · modelo status · modelo padrão · modelo subagentes", "Lista os modelos do motor atual disponíveis na sua conta. Em uma thread, vale só para ela. Fora de uma thread, vale para os novos pedidos. Subagentes do Claude podem ter um modelo próprio.", modelCommand},
 	{"access", "Acessos", "acesso status · acesso dar @pessoa leitura · acesso dar @pessoa leitura 2h · acesso tirar @pessoa leitura · acesso tirar @pessoa tudo", "Delega um acesso a outra pessoa, com prazo opcional em m, h ou d. Leitura libera ferramentas só para consulta. Os demais são fila, economia, modelo, paralelo e steering. Sem acesso, só você executa.", accessCmd},
 	{"work", "Canal de trabalho", "canal status · canal desligar · canal aqui · canal #nome", "No canal escolhido, leio suas mensagens sem menção. Para escolher, envie  canal aqui dentro dele.", workCmd},
 	{"parallel", "Execução", "paralelo 4", "Escolha o limite de tarefas ou digite paralelo N. O padrão é 8. Valores maiores consomem mais recursos.", parallelCmd},
@@ -39,7 +40,7 @@ var dmCommands = []commandSpec{
 func matchCommand(text string) (string, []string) {
 	for _, spec := range dmCommands {
 		candidate := text
-		if spec.key == "model" {
+		if spec.key == "model" || spec.key == "submodel" {
 			candidate = strings.TrimRight(text, " .!")
 		}
 		if m := spec.pattern.FindStringSubmatch(candidate); m != nil {
@@ -60,6 +61,9 @@ func commandMenu(job int64) (string, []Event) {
 	section(intro)
 	group := ""
 	for _, spec := range dmCommands {
+		if spec.usage == "" {
+			continue
+		}
 		if group != spec.group {
 			group = spec.group
 			text += "\n\n" + group
@@ -154,7 +158,7 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 			}
 		}
 	}
-	if key, _ := matchCommand(cmd); parts[0] == "menu" && (cmd == "" || key != parts[2]) {
+	if key, _ := matchCommand(cmd); parts[0] == "menu" && (cmd == "" || key != parts[2] && !(key == "submodel" && parts[2] == "model")) {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Second)

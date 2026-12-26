@@ -159,7 +159,7 @@ func TestDMMenuClick(t *testing.T) {
 			}
 		}
 	}
-	if n != 44 || picked == nil {
+	if n != 45 || picked == nil {
 		t.Fatal("wrong actions", n)
 	}
 	for _, field := range []string{"user", "channel", "team", "message", "api_app_id", "container"} {
