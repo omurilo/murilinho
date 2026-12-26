@@ -21,12 +21,16 @@ Rode `murilinho app status` para ver os escopos que faltam. `murilinho app updat
 
 ## Configurar o binário
 
-No terminal, troque o caminho do binário pelo caminho local. Para um perfil novo, escolha uma pasta vazia fora de repositórios e pastas sincronizadas.
+No terminal, troque o caminho do binário pelo caminho local. O `setup` cria o perfil em `~/.murilinho`.
 
 ```sh
-umask 077
-mkdir -p "$HOME/.local/share/assistente-slack"
-cd "$HOME/.local/share/assistente-slack"
+/caminho/murilinho setup
+```
+
+Para outra pasta, ou para mais de um perfil no mesmo Mac, defina `MURILINHO_HOME` com o caminho completo de uma pasta fora de repositórios e pastas sincronizadas, em todos os comandos:
+
+```sh
+export MURILINHO_HOME="$HOME/.murilinho-equipe"
 /caminho/murilinho setup
 ```
 

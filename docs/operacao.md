@@ -2,7 +2,17 @@
 
 ## Pasta do perfil
 
-O programa trata o diretório atual como a pasta do perfil. Ela é privada, separada do código, e nunca deve ser compartilhada.
+O padrão é `~/.murilinho`. O programa usa a primeira opção que encontrar (`home.go`):
+
+1. `MURILINHO_HOME`, com caminho completo;
+2. a pasta atual, se já for um perfil;
+3. a pasta do executável, se já for um perfil;
+4. `~/.murilinho`;
+5. `~/Library/Application Support/Murilinho`, das primeiras versões, só se `~/.murilinho` ainda não tiver um perfil.
+
+Só o `setup` cria a pasta, com permissão 700. `murilinho home` mostra qual está em uso. Perfis antigos não são movidos: as sessões do Claude Code são ligadas ao caminho da pasta e não seriam retomadas em outro lugar.
+
+A pasta é privada, separada do código, e nunca deve ser compartilhada.
 
 | Arquivo | Conteúdo |
 | --- | --- |
@@ -24,11 +34,12 @@ O programa trata o diretório atual como a pasta do perfil. Ela é privada, sepa
 
 ## Comandos de terminal
 
-Rode dentro da pasta do perfil. `./murilinho help` mostra a lista.
+Rode de qualquer pasta. `murilinho help` mostra a lista.
 
 | Comando | Efeito |
 | --- | --- |
 | `version` | Versão e formato do perfil |
+| `home` | Pasta do perfil em uso |
 | `setup` | Conecta o Slack e cria o perfil |
 | `start`, `serve`, `supervise` | Inicia em segundo plano, neste terminal, ou confere e religa |
 | `drain`, `stop` | Encerra depois dos trabalhos atuais, ou interrompe |

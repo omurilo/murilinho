@@ -9,7 +9,9 @@ Cada pessoa usa seu próprio app Slack, login de IA e perfil local. Para mudar o
 3. Descompacte o pacote, abra **Instalar.command** e conecte o Slack nos campos ocultos. O executável local não é notarizado. Se o macOS bloquear o programa, use o processo de distribuição aprovado pela sua equipe.
 4. O editor vai abrir **PERSONA.md**. Salve, volte ao Terminal e pressione Enter. Na DM do bot, envie `fila status` e depois uma pergunta curta.
 
-O instalador pode ser aberto novamente para editar a persona e iniciar a mesma versão. O computador precisa estar ligado e conectado. Para iniciar após reiniciar o Mac, abra o instalador novamente ou use `./murilinho start` no perfil.
+Tudo fica em `~/.murilinho`: o executável, `PERSONA.md`, `automation.json`, as credenciais e o histórico. A pasta começa com ponto, então o Finder não a mostra. Para abrir, use `open ~/.murilinho` no Terminal.
+
+O instalador pode ser aberto novamente para editar a persona e iniciar a mesma versão. O computador precisa estar ligado e conectado. Para iniciar após reiniciar o Mac, abra o instalador novamente ou use `~/.murilinho/murilinho start`.
 
 ## Sua persona
 
@@ -72,7 +74,7 @@ cd "$HOME/Library/Application Support/Murilinho"
 
 ### Comandos agendados e manter o computador acordado
 
-Opcional. Crie `automation.json` na pasta privada do perfil, gravável só por você (`chmod 600`). O controlador lê o arquivo ao iniciar. Use `./murilinho automation` para validar e ver o resumo.
+Opcional. Crie `~/.murilinho/automation.json`, gravável só por você (`chmod 600`). O controlador lê o arquivo ao iniciar. Use `./murilinho automation` para validar e ver o resumo.
 
 ```json
 {
