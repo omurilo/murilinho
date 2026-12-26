@@ -2,18 +2,22 @@
 set -euo pipefail
 umask 077
 base="$(cd "$(dirname "$0")" && pwd -P)"
-profile="$HOME/Library/Application Support/Murilinho"
+profile="$HOME/.murilinho"
+old="$HOME/Library/Application Support/Murilinho"
+# As primeiras versões usavam outra pasta. Um perfil que já existe continua lá.
+if [[ -e "$old/identity.json" && ! -e "$profile/identity.json" ]]; then profile="$old"; fi
 if ! command -v codex >/dev/null && ! command -v claude >/dev/null; then
   echo "Instale e autentique o Codex CLI ou o Claude Code antes de continuar."
   exit 1
 fi
 mkdir -p "$profile"
-cd "$profile"
 if [[ -L "$profile" || ! -O "$profile" ]]; then
   echo "O perfil precisa ser uma pasta local da sua conta."
   exit 1
 fi
+cd "$profile"
 chmod 700 .
+unset MURILINHO_HOME
 if [[ -e ./murilinho ]]; then
   if ! cmp -s "$base/murilinho" ./murilinho; then
     echo "Já existe outra versão aqui. Confira o README antes de atualizar."
@@ -35,6 +39,7 @@ if [[ ! -e .updates-configured ]]; then
   esac
   touch .updates-configured
 fi
+echo "Perfil em $profile"
 open -t "$profile/PERSONA.md"
 echo "Salve a persona e pressione Enter para iniciar. Ctrl+C cancela."
 read -r

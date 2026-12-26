@@ -18,13 +18,14 @@ import (
 
 const usage = `Murilinho · assistente pessoal no Slack
 
-Execute na pasta privada do seu perfil.
+O perfil fica em ~/.murilinho. Para usar outra pasta, defina MURILINHO_HOME.
   version                versão e formato do perfil
   update status | auto | manual | channel beta | channel stable
   upgrade | rollback     agendar troca com o controlador ativo
   setup                  conectar Slack e criar PERSONA.md
   app status | update    escopos do app do Slack
   start | serve          iniciar em segundo plano ou neste terminal
+  home                   pasta do perfil em uso
   status | audit         fila e consistência do histórico
   report | live          gerar STATUS.md ou acompanhar no terminal
   monitor                endereço do painel
@@ -162,9 +163,17 @@ func cli(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	root, err := os.Getwd()
-	if err != nil {
-		return err
+	if args[0] == "version" || args[0] == "--version" {
+		fmt.Println(buildVersion, profileFormat)
+		return nil
+	}
+	var root string
+	var err error
+	// The tool server receives its profile as an argument.
+	if args[0] != "mcp" {
+		if root, err = enterProfile(args[0] == "setup"); err != nil {
+			return err
+		}
 	}
 	action := args[0]
 	arg := "status"
@@ -177,9 +186,6 @@ func cli(args []string) error {
 	action = args[0]
 	path := filepath.Join(root, "engine.sqlite3")
 	switch action {
-	case "version", "--version":
-		fmt.Println(buildVersion, profileFormat)
-		return nil
 	case "mcp":
 		// Internal: started by the engine for one execution.
 		if len(args) != 3 {
@@ -195,6 +201,9 @@ func cli(args []string) error {
 		}
 		defer db.Close()
 		return serveMessages(ctx, db, run, os.Stdin, os.Stdout)
+	case "home":
+		fmt.Println(root)
+		return nil
 	case "automation":
 		return automationStatus(root)
 	case "adopt":
@@ -227,7 +236,7 @@ func cli(args []string) error {
 			if _, err = livePID(root); err == nil {
 				fmt.Println("Controlador Go ativo")
 			} else {
-				fmt.Println("Controlador Go inativo")
+				fmt.Println("Controlador Go inativo · perfil", root)
 			}
 		}
 		return inspect(action, path)
