@@ -127,7 +127,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			const ts = "1777000000.000001"
 			var button Event
 			ok, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
-				if p.Channel != place || (place != botDM && p.Thread != "8.1") || len(p.Blocks) != 2 || !strings.Contains(p.Text, "echo private-action") {
+				if p.Channel != place || (place != botDM && p.Thread != "8.1") || len(p.Blocks) != 2 || p.Blocks[0].str("type") != "rich_text" || len(p.Plain) != 2 || !strings.Contains(p.Text, "echo private-action") {
 					t.Fatal("invalid DM")
 				}
 				index := 0

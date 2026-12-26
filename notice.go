@@ -31,15 +31,21 @@ func noticeLine(s string, n int) string {
 // The proposal is already masked. The description comes from the engine, so
 // it is labelled as such and always shown next to the actual action.
 func approvalNotice(label, proposal, request string, job, aid, minutes int64) string {
-	expiry := fmt.Sprintf("\n\nExpira em %s. Também aceita autorizar #%d #%d ou negar #%d #%d.", ttlText(minutes), job, aid, job, aid)
+	return viewText(approvalView(label, proposal, request, job, aid, minutes))
+}
+
+// approvalView separates what the owner reads: who asks, why, and the action.
+func approvalView(label, proposal, request string, job, aid, minutes int64) Event {
 	p := panelDecode(proposal)
+	view := Event{
+		"title":   fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", label, job, aid),
+		"request": noticeLine(request, 120),
+		"foot":    fmt.Sprintf("Expira em %s. Também aceita autorizar #%d #%d ou negar #%d #%d.", ttlText(minutes), job, aid, job, aid),
+	}
 	if p.str("target") != "" && p.str("text") != "" && p["input"] == nil {
 		_, body := messageNotice(p)
-		out := fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", label, job, aid)
-		if v := noticeLine(request, 120); v != "" {
-			out += "\nPedido: " + v
-		}
-		return out + "\n" + body + expiry
+		view["info"], view["code"], _ = strings.Cut(body, "\n\n")
+		return view
 	}
 	in := providerObject(p["input"])
 	first := func(values ...string) string {
@@ -50,8 +56,10 @@ func approvalNotice(label, proposal, request string, job, aid, minutes int64) st
 		}
 		return ""
 	}
-	why := first(in.str("description"), p.str("reason"))
 	action := first(in.str("command"), p.str("command"), in.str("file_path"), in.str("notebook_path"), in.str("url"))
+	if in.str("command") == "" && in.str("file_path") != "" {
+		action += filePreview(in)
+	}
 	if changes := slackItems(p["changes"]); action == "" && len(changes) > 0 {
 		var paths []string
 		for _, c := range changes {
@@ -62,18 +70,90 @@ func approvalNotice(label, proposal, request string, job, aid, minutes int64) st
 	if action == "" {
 		action = panelJSON(in)
 	}
-	cut := ""
 	if r := []rune(action); len(r) > 900 {
-		action, cut = string(r[:900]), fmt.Sprintf("\n[+%d caracteres, veja no painel]", len(r)-900)
+		action, view["cut"] = string(r[:900]), fmt.Sprintf("[+%d caracteres, veja no painel]", len(r)-900)
 	}
-	out := fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", label, job, aid)
-	if v := noticeLine(request, 120); v != "" {
-		out += "\nPedido: " + v
+	view["why"], view["code"] = noticeLine(first(in.str("description"), p.str("reason")), 200), action
+	return view
+}
+
+// filePreview shows what an edit removes and adds, or what a new file holds.
+func filePreview(in Event) string {
+	mark := func(sign, text string) string {
+		if text == "" {
+			return ""
+		}
+		return "\n" + sign + strings.ReplaceAll(strings.TrimSuffix(text, "\n"), "\n", "\n"+sign)
 	}
-	if v := noticeLine(why, 200); v != "" {
-		out += "\nMotivo, segundo o motor: " + v
+	out := mark("- ", in.str("old_string")) + mark("+ ", in.str("new_string"))
+	if out == "" {
+		out = mark("+ ", in.str("content"))
 	}
-	return out + "\n\n" + action + cut + expiry
+	if out != "" {
+		out = "\n" + out
+	}
+	return out
+}
+
+// viewText is the plain version, used by notifications and as a fallback.
+func viewText(v Event) string {
+	out := v.str("title")
+	if v.str("lead") != "" {
+		out = v.str("lead") + "\n" + out
+	}
+	if v.str("request") != "" {
+		out += "\nPedido: " + v.str("request")
+	}
+	if v.str("why") != "" {
+		out += "\nMotivo, segundo o motor: " + v.str("why")
+	}
+	if v.str("info") != "" {
+		out += "\n" + v.str("info")
+	}
+	out += "\n\n" + v.str("code")
+	if v.str("cut") != "" {
+		out += "\n" + v.str("cut")
+	}
+	if v.str("foot") != "" {
+		out += "\n\n" + v.str("foot")
+	}
+	return out
+}
+
+// viewBlock uses rich text because its content is literal: nothing in a
+// command can close the code block, mention someone or become a link.
+func viewBlock(v Event) Event {
+	text := func(s string, style string) Event {
+		e := Event{"type": "text", "text": s}
+		if style != "" {
+			e["style"] = Event{style: true}
+		}
+		return e
+	}
+	line := func(parts ...Event) Event { return Event{"type": "rich_text_section", "elements": parts} }
+	out := []Event{}
+	if v.str("lead") != "" {
+		out = append(out, line(text(v.str("lead")+"\n", "")))
+	}
+	out = append(out, line(text(v.str("title")+"\n", "bold")))
+	for _, f := range [][2]string{{"request", "Pedido: "}, {"why", "Motivo, segundo o motor: "}} {
+		if v.str(f[0]) != "" {
+			out = append(out, line(text(f[1], "bold"), text(v.str(f[0])+"\n", "")))
+		}
+	}
+	if v.str("info") != "" {
+		out = append(out, line(text(v.str("info")+"\n", "")))
+	}
+	if strings.TrimSpace(v.str("code")) != "" {
+		out = append(out, Event{"type": "rich_text_preformatted", "elements": []Event{text(v.str("code"), "")}})
+	}
+	if v.str("cut") != "" {
+		out = append(out, line(text(v.str("cut")+"\n", "italic")))
+	}
+	if v.str("foot") != "" {
+		out = append(out, line(text(v.str("foot"), "italic")))
+	}
+	return Event{"type": "rich_text", "elements": out}
 }
 
 // waiting keeps the original thread informed while the decision is pending.

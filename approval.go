@@ -407,7 +407,7 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	}
 	origin := panelDecode(rawOrigin)
 	place, thread := approvalPlace(origin)
-	msg := approvalNotice(label, proposal, origin.str("text"), jobID, aid, ttl)
+	view := approvalView(label, proposal, origin.str("text"), jobID, aid, ttl)
 	notice := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID}
 	if method == messageMethod {
 		notice["approval_target"] = messageMention(params)
@@ -417,15 +417,16 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 		if readerMayApprove(method, params) {
 			// The reader answers where they asked. The owner can still decide in the DM.
 			notice["channel"], notice["thread_ts"], notice["approver"] = origin.str("channel"), origin.thread(), who
-			msg = "<@" + who + ">, preciso da sua aprovação. Seu acesso é de leitura: libere só se for consulta.\n" + msg
+			view["lead"] = "<@" + who + ">, preciso da sua aprovação. Seu acesso é de leitura: libere só se for consulta."
 			if panelExec(tx, "UPDATE task_authorizations SET actor=? WHERE id=?", who, aid) != nil {
 				return false
 			}
 		} else {
-			msg = "Pedido de <@" + who + ">, que tem acesso de leitura. Esta ação não parece consulta, por isso veio para você.\n" + msg
+			view["lead"] = "Pedido de <@" + who + ">, que tem acesso de leitura. Esta ação não parece consulta, por isso veio para você."
 		}
 	}
-	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(notice), msg, now, now, "system:"+key) != nil || tx.Commit() != nil {
+	notice["approval_view"] = view
+	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(notice), viewText(view), now, now, "system:"+key) != nil || tx.Commit() != nil {
 		return false
 	}
 	defer func() {

@@ -9,12 +9,17 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// Slack closes connections routinely. Buttons only work while one is open, so
+// reconnect at once and slow down only when it keeps failing.
+const socketRetry = time.Second
+
 func (w *slackWatcher) sockets(ctx context.Context, failures chan<- error) {
 	if slackTeam == "" || botAppID == "" {
 		return
 	}
 	started := time.Now().Add(-30 * time.Second)
 	floor := max(slackTime(w.baseline), float64(started.Unix()))
+	wait := socketRetry
 	for ctx.Err() == nil {
 		r, err := w.api(ctx, "app_token", "apps.connections.open", nil)
 		if err == nil {
@@ -26,8 +31,12 @@ func (w *slackWatcher) sockets(ctx context.Context, failures chan<- error) {
 				}
 				if err == nil {
 					w.connected.Store(true)
+					opened := time.Now()
 					err = w.socketLoop(ctx, ws, floor)
 					w.connected.Store(false)
+					if time.Since(opened) > time.Minute {
+						wait = socketRetry
+					}
 					if err != nil {
 						failures <- err
 						return
@@ -38,8 +47,9 @@ func (w *slackWatcher) sockets(ctx context.Context, failures chan<- error) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Minute):
+		case <-time.After(wait):
 		}
+		wait = min(2*wait, time.Minute)
 	}
 }
 func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor float64) error {

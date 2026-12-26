@@ -225,6 +225,11 @@ func slackSend(ctx context.Context, api slackRequest, p SlackPost) (Receipt, err
 	}
 	r, err := api(ctx, "bot_token", "chat.postMessage", params)
 	var problem *slackProblem
+	// A layout refusal means nothing was posted, so an approval is never lost to it.
+	if len(p.Plain) != 0 && errors.As(err, &problem) && panelIn(problem.Code, "invalid_blocks", "invalid_blocks_format") {
+		params["blocks"] = p.Plain
+		r, err = api(ctx, "bot_token", "chat.postMessage", params)
+	}
 	if errors.As(err, &problem) && problem.Code == "ratelimited" {
 		return Receipt{RateLimited: true, RetryAfter: problem.Delay}, nil
 	}

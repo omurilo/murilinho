@@ -28,6 +28,7 @@ type SlackPost struct {
 	Blocks   []Event `json:"blocks"`
 	ClientID string  `json:"client_msg_id"`
 	Unfurl   bool    `json:"unfurl_links"`
+	Plain    []Event `json:"-"` // simpler blocks, used only if Slack rejects the first ones
 }
 type Receipt struct {
 	OK          bool
@@ -96,6 +97,10 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	}
 	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.str("kind") == "system_notice" && (ownerHome(channel) || event.has("approver")) {
 		post.Blocks = approvalBlocks(body, event.str("approval_target"), aid, !event.has("approver"))
+		if view := slackMap(event["approval_view"]); view.str("title") != "" {
+			post.Plain = post.Blocks
+			post.Blocks = append([]Event{viewBlock(view)}, post.Blocks[1:]...)
+		}
 	}
 	menuPost := false
 	if event.has("_menu_click") {

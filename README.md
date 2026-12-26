@@ -140,7 +140,7 @@ O arquivo `Murilinho-Go.zip` de cada release contém o código correspondente ao
 
 ## Aprovação de ferramentas
 
-Quando o motor solicita uma decisão humana, a DM do proprietário mostra o pedido original, o motivo informado pelo motor e a ação. Ações longas aparecem cortadas, com o restante em **Detalhes** no painel. A thread de origem indica que há uma decisão pendente. Para decidir, use **Liberar uma vez**, **Liberar o pedido todo** ou **Bloquear** na DM, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
+Quando o motor solicita uma decisão humana, a DM do proprietário mostra o pedido original, o motivo informado pelo motor e a ação em um bloco de código. Em arquivos, mostra também o que sai e o que entra. Ações longas aparecem cortadas, com o restante em **Detalhes** no painel. A thread de origem indica que há uma decisão pendente. Para decidir, use **Liberar uma vez**, **Liberar o pedido todo** ou **Bloquear** na DM, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
 
 O pedido de aprovação de ferramenta espera 1h30min por padrão. Ajuste com `prazo 90` ou `prazo 1h30m` na DM do dono, ou `./murilinho approval-ttl 90` no Terminal, de 5 minutos a 8 horas. `prazo status` mostra o valor atual. A decisão vale até o fim desse prazo e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
 

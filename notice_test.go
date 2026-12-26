@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -132,5 +133,68 @@ func TestThreadCommands(t *testing.T) {
 	}
 	if getConf(tx, "permission_mode", modeRisk) != modeRisk {
 		t.Fatal("mode changed outside the DM")
+	}
+}
+
+func TestApprovalCard(t *testing.T) {
+	card := func(name string, in Event) (Event, string) {
+		label, raw := nativeDetails(claudeTool, Event{"tool_name": name, "tool_use_id": "t", "cwd": "/tmp", "input": in})
+		v := approvalView(label, raw, "<@UBOT> sobe a versão", 7, 9, 90)
+		block := viewBlock(v)
+		code := ""
+		for _, e := range slackItems(block["elements"]) {
+			for _, x := range slackItems(e["elements"]) {
+				if x.str("type") != "text" || x.str("text") == "" {
+					t.Error("only literal text is allowed", x)
+				}
+				if e.str("type") == "rich_text_preformatted" {
+					code += x.str("text")
+				}
+			}
+		}
+		if v.str("title") == "" || !strings.Contains(viewText(v), code) {
+			t.Error("the plain version must carry the same action")
+		}
+		return block, code
+	}
+	const cmd = "echo '```' <!channel>\n\nls | head"
+	block, code := card("Bash", Event{"command": cmd, "description": "Ver *a* pasta"})
+	if code != cmd {
+		t.Fatal(code)
+	}
+	if shown := panelJSON(block); !strings.Contains(shown, "Ver *a* pasta") || !strings.Contains(shown, "sobe a versão") || !strings.Contains(shown, "Expira em 1h30min.") {
+		t.Fatal(shown)
+	}
+	if _, code = card("Edit", Event{"file_path": "/x/a.go", "old_string": "a\nb", "new_string": "c\n"}); code != "/x/a.go\n\n- a\n- b\n+ c" {
+		t.Fatal(code)
+	}
+	if _, code = card("Write", Event{"file_path": "/x/a.txt", "content": "um\ndois\n"}); code != "/x/a.txt\n\n+ um\n+ dois" {
+		t.Fatal(code)
+	}
+	if _, code = card("Read", Event{"file_path": "/x/a.txt"}); code != "/x/a.txt" {
+		t.Fatal(code)
+	}
+	if _, code = card("Bash", Event{"command": strings.Repeat("echo um; ", 400)}); len([]rune(code)) != 900 {
+		t.Fatal(len(code))
+	}
+}
+
+// An approval still arrives if Slack refuses the layout, and only then.
+func TestApprovalLayoutFallback(t *testing.T) {
+	for code, want := range map[string]int{"invalid_blocks": 2, "channel_not_found": 1} {
+		calls := 0
+		r, err := slackSend(context.Background(), func(_ context.Context, _, _ string, p map[string]any) (Event, error) {
+			calls++
+			if calls == 1 {
+				return Event{"ok": false}, &slackProblem{Code: code}
+			}
+			if p["blocks"].([]Event)[0].str("type") != "section" {
+				t.Error("not the simple version")
+			}
+			return Event{"ok": true, "ts": "1.1"}, nil
+		}, SlackPost{Channel: "D1", Text: "x", Blocks: []Event{{"type": "rich_text"}}, Plain: []Event{{"type": "section"}}})
+		if calls != want || r.OK != (want == 2) || (err == nil) != (want == 2) {
+			t.Fatal(code, calls, r, err)
+		}
 	}
 }
