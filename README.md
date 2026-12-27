@@ -231,7 +231,7 @@ No modo perigoso, o filtro local decide primeiro. Um comando de shell que ele n�
 | --- | --- |
 | `safe` | Só leitura. Roda sem perguntar |
 | `unsafe` | Pode alterar algo. Pede aprovação |
-| `danger` | Parece ataque ou prompt injection. É bloqueado, o pedido para e você recebe um alerta. Vale também com o pedido todo liberado |
+| `danger` | Parece ataque ou prompt injection. É bloqueado, o pedido para e você recebe um alerta. Vale também com o pedido todo liberado. Só bloqueia quando duas avaliações concordam; se só uma vir ataque, você decide |
 
 Merge, push, segredos, mensagens e outras ações conhecidas sempre pedem aprovação, mesmo que o modelo diga `safe`. Se o modelo falhar ou demorar, o bot pergunta. O modo admin não usa o gate.
 

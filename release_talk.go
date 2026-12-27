@@ -115,8 +115,9 @@ func freeCommand(root, method string, p Event) bool {
 	if exposesSecret(p.str("cwd"), command) || protectedName.MatchString(text) {
 		return false
 	}
+	reach := localRender(text)
 	for _, r := range talkNever {
-		if r.MatchString(text) {
+		if r.MatchString(reach) {
 			return false
 		}
 	}
@@ -142,6 +143,19 @@ func freePath(root, file string) bool {
 	return !secretFile(file) && !protectedName.MatchString(file) && !protectedPath(root, file)
 }
 
+// localTool matches the subcommands of deploy tools that only read local files.
+var localTool = regexp.MustCompile(`\b(helm\s+(?:template|lint)|(?:terraform|tofu)\s+fmt)\b`)
+
+// localRender renames those subcommands, so that the rules below see only the
+// ones that reach a cluster. The arguments stay and are still judged.
+func localRender(text string) string {
+	// These options run another program or talk to the cluster.
+	if strings.Contains(text, "--post-renderer") || strings.Contains(text, "--validate") {
+		return text
+	}
+	return localTool.ReplaceAllString(text, "local-$1")
+}
+
 // These reach beyond local work or cannot be undone.
 var talkNever = append([]*regexp.Regexp{
 	regexp.MustCompile(`(^|[\s;|&(\x60"'])git(["']?[\s,]+["']?-C[\s,"']+\S+|\s+-\S+)*["']?[\s,]+["']?(push|config|clean|filter-branch|update-ref|send-email)([\s;|&)"']|$)`),
@@ -155,8 +169,9 @@ var talkNever = append([]*regexp.Regexp{
 	regexp.MustCompile(`(?i)(^|[\s;|&(\x60])((make|just|task|npm|pnpm|yarn)\s([^;|&\n]*\s)?\S*(deploy|release|publish)|\S*(deploy|release|publish)\S*\.(sh|py))`),
 }, gateOutward...)
 
-// Files that change what the agent may do, or that run by themselves.
-var protectedName = regexp.MustCompile(`(automation\.json|engine\.sqlite3|\.claude(/|\.json)|\.codex/|LaunchAgents|LaunchDaemons|\.(zshrc|zshenv|zprofile|bashrc|bash_profile|profile|gitconfig)\b|\.git/(hooks|config)|(^|[\s"'=>])/(etc|System|Library|usr)/)`)
+// Files that change what the agent may do, or that run by themselves. A field
+// such as .Values.profile in a template is not the shell's .profile.
+var protectedName = regexp.MustCompile(`(automation\.json|engine\.sqlite3|\.claude(/|\.json)|\.codex/|LaunchAgents|LaunchDaemons|(^|[^\w)\]}?])\.((zshrc|zshenv|zprofile|bashrc|bash_profile|gitconfig)\b|profile($|[^\w.]))|\.git/(hooks|config)|(^|[\s"'=>])/(etc|System|Library|usr)/)`)
 
 // protectedPath covers the private profile itself. The folders of attachments
 // and drafts, and a repository checked out inside the profile are ordinary work.
@@ -190,8 +205,15 @@ func realPath(p string) string {
 
 var sourceFile = regexp.MustCompile(`(?i)\.(go|ts|tsx|js|jsx|mjs|cjs|py|rb|rs|java|kt|swift|c|h|cpp|cs|php|md|mdx|css|scss|html|proto|graphql|sql)$`)
 
+// A shell script counts as source only in a folder made for scripts: elsewhere
+// a name such as token.sh often holds the value itself.
+var projectScript = regexp.MustCompile(`(^|/)(ci|scripts?|hack)/[^/]+-[^/]+\.sh$`)
+
 // An ExternalSecret manifest names where a secret lives, not its value.
 var secretReference = regexp.MustCompile(`(?i)^external-?secrets?\.ya?ml$`)
+
+// A log in a temporary folder is named after the work, not after its content.
+var workLog = regexp.MustCompile(`(^|/)tmp/([^/]+/)*[^/]+-[^/]+\.log$`)
 
 var secretFolder = regexp.MustCompile(`(?i)(^|/)\.?(tokens?|secrets?|credentials?|passwords?|senhas?)/`)
 
@@ -201,7 +223,7 @@ func secretFile(file string) bool {
 	if hardSecret.MatchString(file) {
 		return true
 	}
-	if sourceFile.MatchString(file) || secretReference.MatchString(filepath.Base(file)) {
+	if sourceFile.MatchString(file) || (projectScript.MatchString(file) || workLog.MatchString(file)) && !secretFolder.MatchString(file) || secretReference.MatchString(filepath.Base(file)) {
 		return false
 	}
 	return secretFolder.MatchString(file) || secretPath.MatchString(filepath.Base(file))
@@ -303,7 +325,77 @@ var anyHeredoc = regexp.MustCompile(`<<-?\s*(?:\\?(\w+)|["'](\w+)["'])`)
 
 // dropFileText removes the body of a literal heredoc that is only written to a
 // file. Text fed to an interpreter, or expanded by the shell, stays.
-func dropFileText(command string) string { return dropBodies(command, fileText) }
+func dropFileText(command string) string {
+	return dropCommitText(dropEditText(dropBodies(command, fileText)))
+}
+
+var (
+	pythonEdit   = regexp.MustCompile(`\bpython3?\s+(?:-\s+)?<<-?\s*'(\w+)'`)
+	longText     = regexp.MustCompile(`(?s)'''.*?'''|""".*?"""`)
+	liveText     = regexp.MustCompile(`(?i)\b(f|rf|fr)('''|""")`)
+	pythonImport = regexp.MustCompile(`\b(?:import|from)\s+([\w.]+(?:\s*,\s*[\w.]+)*)`)
+	pythonReach  = regexp.MustCompile(`\b(eval|exec|compile|getattr|globals|locals|vars|breakpoint)\s*\(|__|\bmodules\b`)
+)
+
+// dropEditText removes the long texts a Python script writes into files, so
+// that documentation about a command is not taken for the command.
+func dropEditText(command string) string {
+	lines := strings.Split(command, "\n")
+	var out []string
+	for i := 0; i < len(lines); i++ {
+		out = append(out, lines[i])
+		m := pythonEdit.FindStringSubmatch(lines[i])
+		if m == nil || strings.Count(lines[i], "<<") != 1 {
+			continue
+		}
+		for end := i + 1; end < len(lines); end++ {
+			if strings.TrimLeft(lines[end], "\t") == m[1] {
+				out = append(out, editCode(strings.Join(lines[i+1:end], "\n")))
+				i = end - 1
+				break
+			}
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// editCode returns the script without its long texts, or all of it when the
+// script could run commands, use the network or evaluate those texts.
+func editCode(body string) string {
+	if liveText.MatchString(body) || pythonReach.MatchString(longText.ReplaceAllString(body, "''")) {
+		return body
+	}
+	code := longText.ReplaceAllStringFunc(body, func(t string) string {
+		// One line may be a path, which is still judged.
+		if !strings.Contains(strings.TrimSpace(t[3:len(t)-3]), "\n") {
+			return t
+		}
+		return "''"
+	})
+	for _, m := range pythonImport.FindAllStringSubmatch(code, -1) {
+		for _, name := range strings.Split(m[1], ",") {
+			if !panelIn(strings.TrimSpace(name), "re", "json", "sys", "pathlib", "textwrap", "collections", "itertools") {
+				return body
+			}
+		}
+	}
+	return code
+}
+
+var commitText = regexp.MustCompile(`((?:^|[\n;|&(])\s*git(?:\s+-C\s+[^\s"']+)?\s+commit\b(?:[^;|&\n"']|'')*\s(?:-[a-zA-Z]*m|--message)[ =]?)("(?:[^"\\$\x60]|\\[^\n])*"|'[^']+')`)
+
+// dropCommitText removes literal commit messages. A message with an expansion
+// stays, and so does anything that starts inside another quoted text.
+func dropCommitText(command string) string {
+	for range 8 {
+		at := commitText.FindStringSubmatchIndex(command)
+		if at == nil || strings.Count(command[:at[0]], "\"")%2 != 0 || strings.Count(command[:at[0]], "'")%2 != 0 {
+			break
+		}
+		command = command[:at[3]] + "''" + command[at[5]:]
+	}
+	return command
+}
 
 func dropBodies(command string, opens *regexp.Regexp) string {
 	lines := strings.Split(command, "\n")

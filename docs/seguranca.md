@@ -50,7 +50,7 @@ No Claude, o controlador inicia o motor com regras que mandam toda ferramenta pe
 - **Isolamento:** no Codex, thread efêmera com `isolatedDynamicTools`, sem ferramentas nem instruções herdadas. No Claude, `claude -p` com `--tools ""`, `--restricted`, sem MCP, sem sessão e em pasta temporária vazia. O comando vai pela entrada padrão, como dado em JSON. Nenhum trecho da conversa é enviado.
 - **Resposta:** só vale uma palavra exata, `SAFE`, `UNSAFE` ou `DANGER`. Qualquer outra resposta, erro ou mais de 15 s vira pergunta ao dono.
 - **Limite do modelo:** `gateAlwaysAsks` lista ações que sempre pedem aprovação, mesmo com `safe`.
-- **`danger`:** encerra a execução com a causa `approval:danger`, sem oferecer aprovação. O alerta não tem botão de liberar.
+- **`danger`:** encerra a execução com a causa `approval:danger`, sem oferecer aprovação. O alerta não tem botão de liberar. O bloqueio exige duas leituras: a segunda usa o Sonnet no Claude e repete o modelo pequeno no Codex. Se ela discordar ou falhar, o comando pede aprovação com um aviso, mesmo com a conversa liberada (`doubt` no `gate status`).
 - **Leitura delegada:** o gate só bloqueia ataques. Um `safe` não dispensa a aprovação.
 - **Registro:** `gate_decisions` guarda veredito, motivo e tempo, sem o comando.
 
@@ -71,7 +71,7 @@ O dono decide por três caminhos:
 - **Texto:** `autorizar`, `negar` ou `revogar #PEDIDO #AUTORIZAÇÃO`, em mensagem nova na DM do bot ou no canal de trabalho.
 - **Painel:** autorizar exige a senha do acesso remoto.
 
-"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale 12 horas para a thread, só em pedidos do dono e no modo `perigoso`. Cobre edição, leitura e busca de arquivo e comando local. `talkNever` e `protectedPath` listam o que continua perguntando, e o gate ainda bloqueia `danger`. A verificação é por padrões: um script que faça push por dentro não é reconhecido.
+"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale 12 horas para a thread, só em pedidos do dono e no modo `perigoso`. Cobre edição, leitura e busca de arquivo e comando local. `talkNever` e `protectedPath` listam o que continua perguntando, e o gate ainda bloqueia `danger`. A verificação é por padrões: um script que faça push por dentro não é reconhecido. Mensagem de commit literal e texto longo que um script Python sem acesso a comandos ou rede só grava em arquivo não contam como comando.
 
 Nas duas liberações, credencial é o arquivo que o comando abre ou um comando que a entrega (`exposesSecret`). A palavra `token` no texto de um código não conta.
 
