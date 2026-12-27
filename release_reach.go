@@ -190,7 +190,12 @@ func scratchOnly(root, dir, args, whole string) bool {
 }
 
 func inScratch(root, file string) bool {
-	for _, base := range []string{"/tmp", filepath.Join(root, "tmp"), filepath.Join(root, "files")} {
+	bases := []string{filepath.Join(root, "tmp"), filepath.Join(root, "files")}
+	// A profile kept in /tmp is still a profile.
+	if real := realPath(root); !strings.HasPrefix(file+"/", real+"/") && !strings.HasPrefix(real+"/", file+"/") {
+		bases = append(bases, "/tmp")
+	}
+	for _, base := range bases {
 		if strings.HasPrefix(file, realPath(base)+"/") {
 			return true
 		}
