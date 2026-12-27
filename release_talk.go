@@ -1,20 +1,23 @@
 package main
 
 import (
+	"context"
 	"database/sql"
-	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 )
 
-// A conversation release spares the owner from approving each edit of a long
-// task. It covers local work only, ends by itself and can be ended at any time.
+// A conversation release means what it says: from then on the conversation runs
+// without asking, until the owner ends it. Only what is hard to take back or
+// reaches production, credentials and messages still ask.
 const (
 	talkSource = "slack-talk"
-	talkHours  = 12
+	talkYears  = 100
+	talkAsks   = "Continuam perguntando: merge, push na main ou forçado, deploy e mudança em cluster ou nuvem, credenciais, mensagens, apagar pastas fora da área de trabalho e as regras do próprio bot."
 )
 
 var talkCmd = regexp.MustCompile(`^(?:liberar|libera[cç][aã]o)(?: (conversa|status|encerrar))?$`)
@@ -29,13 +32,10 @@ func talkUntil(q interface {
 	return until
 }
 
-func releaseTalk(tx *sql.Tx, conversation string) (float64, error) {
-	until := panelNow() + talkHours*3600
-	_, err := tx.Exec("INSERT OR REPLACE INTO conversation_grants(conversation,created,until) VALUES(?,?,?)", conversation, panelNow(), until)
-	return until, err
+func releaseTalk(tx *sql.Tx, conversation string) error {
+	_, err := tx.Exec("INSERT OR REPLACE INTO conversation_grants(conversation,created,until) VALUES(?,?,?)", conversation, panelNow(), panelNow()+talkYears*365*86400)
+	return err
 }
-
-func talkClock(until float64) string { return time.Unix(int64(until), 0).Format("02/01 15:04") }
 
 func talkCommand(tx *sql.Tx, id int64, e Event, v string) (string, error) {
 	key := e.conversation()
@@ -49,11 +49,10 @@ func talkCommand(tx *sql.Tx, id int64, e Event, v string) (string, error) {
 	}
 	switch v {
 	case "conversa":
-		until, err := releaseTalk(tx, key)
-		if err != nil {
+		if err := releaseTalk(tx, key); err != nil {
 			return "", err
 		}
-		out := "Conversa liberada até " + talkClock(until) + ". Edições e comandos locais rodam sem perguntar. Push, deploy, mensagens, credenciais e outras ações externas continuam perguntando. Para parar: liberar encerrar."
+		out := "Conversa liberada daqui para frente. " + talkAsks + " Para parar: liberar encerrar."
 		if canonicalMode(getConf(tx, "permission_mode", modeRisk)) != modeRisk {
 			out += " Isso só tem efeito no modo perigoso."
 		}
@@ -64,14 +63,14 @@ func talkCommand(tx *sql.Tx, id int64, e Event, v string) (string, error) {
 		}
 		return "Liberação encerrada. As próximas ações desta conversa voltam a pedir aprovação.", authAudit(tx, id, 0, "talk_end", "slack")
 	}
-	if until := talkUntil(tx, key); until > 0 {
-		return "Esta conversa está liberada até " + talkClock(until) + ". Para parar: liberar encerrar.", nil
+	if talkUntil(tx, key) > 0 {
+		return "Esta conversa está liberada. " + talkAsks + " Para parar: liberar encerrar.", nil
 	}
-	return "Esta conversa não está liberada. Para liberar por " + fmt.Sprint(talkHours) + "h, envie liberar conversa na thread do pedido.", nil
+	return "Esta conversa não está liberada. Para liberar, envie liberar conversa na thread do pedido.", nil
 }
 
 // talkApproved reports whether the conversation release covers this action.
-// Connectors and unknown tools never are: they act on other systems.
+// Unknown tools never are, and connectors only when their name is harmless.
 func talkApproved(db *sql.DB, root, conversation, method string, p Event) bool {
 	if talkUntil(db, conversation) == 0 {
 		return false
@@ -102,6 +101,7 @@ func talkApproved(db *sql.DB, root, conversation, method string, p Event) bool {
 		case "Bash":
 			return !in.has("dangerouslyDisableSandbox") && freeCommand(root, method, p)
 		}
+		return freeConnector(p.str("tool_name"))
 	}
 	return false
 }
@@ -115,7 +115,7 @@ func freeCommand(root, method string, p Event) bool {
 	if exposesSecret(p.str("cwd"), command) || protectedName.MatchString(text) {
 		return false
 	}
-	reach := localRender(text)
+	reach := workReach(root, p.str("cwd"), localRender(text))
 	for _, r := range talkNever {
 		if r.MatchString(reach) {
 			return false
@@ -226,7 +226,23 @@ func secretFile(file string) bool {
 	if sourceFile.MatchString(file) || (projectScript.MatchString(file) || workLog.MatchString(file)) && !secretFolder.MatchString(file) || secretReference.MatchString(filepath.Base(file)) {
 		return false
 	}
-	return secretFolder.MatchString(file) || secretPath.MatchString(filepath.Base(file))
+	if secretFolder.MatchString(file) {
+		return true
+	}
+	return secretPath.MatchString(filepath.Base(file)) && !trackedTemplate(file)
+}
+
+var templateFile = regexp.MustCompile(`(?i)\.(ya?ml|tpl|tmpl)$`)
+
+// trackedTemplate reports a manifest under version control, such as
+// google-credentials.yaml in a chart: it says where a secret comes from.
+func trackedTemplate(file string) bool {
+	if !templateFile.MatchString(file) || !filepath.IsAbs(file) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "git", "-C", filepath.Dir(file), "ls-files", "--error-unmatch", "--", filepath.Base(file)).Run() == nil
 }
 
 // hardSecret names places and commands that hand out credentials. The words
@@ -274,6 +290,9 @@ var anyCd = regexp.MustCompile(`(?:^|[\s;&|(])cd\s+["']?([^\s"';&|)]+)`)
 
 var quotedText = regexp.MustCompile(`(?s)'[^']*'|"[^"]*"`)
 
+// searchFilter limits a search by extension. It is not expanded by the shell.
+var searchFilter = regexp.MustCompile(`\s--(include|exclude|glob)=["']?\*\.\w+["']?`)
+
 // eachFile reports whether any existing file or folder named in the command
 // satisfies the test.
 func eachFile(cwd, text string, test func(string) bool) bool {
@@ -287,6 +306,7 @@ func eachFile(cwd, text string, test func(string) bool) bool {
 	for _, m := range anyCd.FindAllStringSubmatch(text, 32) {
 		dirs = append(dirs, resolve(dirs[len(dirs)-1], m[1]))
 	}
+	text = searchFilter.ReplaceAllString(text, " ")
 	words := commandWords(text)
 	plain := len(words)
 	// The shell expands patterns only outside quotes and heredocs.
@@ -321,12 +341,35 @@ func asFolder(f string, info os.FileInfo) string {
 
 var fileText = regexp.MustCompile(`^[^|]*(?:^|[;&]\s*|\s)(?:cat|tee)\s[^|;&]*<<-?\s*(?:'(\w+)'|"(\w+)")[^|;&]*$`)
 
+// searchText is the literal pattern of a search: what it looks for is not what
+// it opens. Options that take a file or a value before the pattern stay.
+var searchText = regexp.MustCompile(`(\b(?:grep|egrep|rg)(?:[ \t]+-[a-eg-zB-Z]+)*[ \t]+)('[^']*'|"[^"$\x60\\]*")`)
+
+func dropSearchText(command string) string {
+	for from := 0; from < len(command); {
+		at := searchText.FindStringSubmatchIndex(command[from:])
+		if at == nil {
+			break
+		}
+		start, end := from+at[4], from+at[5]
+		if strings.Count(command[:start], "\"")%2 == 0 && strings.Count(command[:start], "'")%2 == 0 {
+			command = command[:start] + "''" + command[end:]
+			end = start + 2
+		}
+		from = end
+	}
+	return command
+}
+
+// noteText opens a literal text given as a commit message or PR description.
+var noteText = regexp.MustCompile(`\s(?:-m|-b|-d|--message|--body|--description)[ =]?"\$\(cat\s+<<-?\s*(?:'(\w+)'|"(\w+)")\s*$`)
+
 var anyHeredoc = regexp.MustCompile(`<<-?\s*(?:\\?(\w+)|["'](\w+)["'])`)
 
 // dropFileText removes the body of a literal heredoc that is only written to a
 // file. Text fed to an interpreter, or expanded by the shell, stays.
 func dropFileText(command string) string {
-	return dropCommitText(dropEditText(dropBodies(command, fileText)))
+	return dropSearchText(dropCommitText(dropEditText(dropBodies(dropBodies(command, fileText), noteText))))
 }
 
 var (
@@ -379,15 +422,23 @@ func editCode(body string) string {
 			}
 		}
 	}
-	return code
+	return lineText.ReplaceAllStringFunc(code, func(t string) string {
+		if strings.Contains(strings.TrimSpace(t[1:len(t)-1]), " ") {
+			return "''"
+		}
+		return t
+	})
 }
 
-var commitText = regexp.MustCompile(`((?:^|[\n;|&(])\s*git(?:\s+-C\s+[^\s"']+)?\s+commit\b(?:[^;|&\n"']|'')*\s(?:-[a-zA-Z]*m|--message)[ =]?)("(?:[^"\\$\x60]|\\[^\n])*"|'[^']+')`)
+// lineText is a one-line string. With spaces it is prose, not a file name.
+var lineText = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`)
+
+var commitText = regexp.MustCompile(`((?:^|[\n;|&(])\s*(?:git(?:\s+-C\s+[^\s"']+)?\s+commit\b(?:[^;|&\n"']|'')*\s(?:-[a-zA-Z]*m|--message)|(?:gh|glab)\s+(?:pr|mr|issue)\s+(?:create|edit|update|comment|note)\b(?:\\\n|[^;|&\n"']|'')*\s(?:-[tbdm]|--(?:title|body|description|message)))[ =]?)("(?:[^"\\$\x60]|\\[^\n])*"|'[^']+')`)
 
 // dropCommitText removes literal commit messages. A message with an expansion
 // stays, and so does anything that starts inside another quoted text.
 func dropCommitText(command string) string {
-	for range 8 {
+	for range 12 {
 		at := commitText.FindStringSubmatchIndex(command)
 		if at == nil || strings.Count(command[:at[0]], "\"")%2 != 0 || strings.Count(command[:at[0]], "'")%2 != 0 {
 			break

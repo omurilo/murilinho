@@ -131,7 +131,7 @@ func TestRenewExpiredApproval(t *testing.T) {
 		t.Fatal("the message must change exactly once", len(c.updates))
 	}
 	shown := panelJSON(c.updates[0])
-	if u := c.updates[0]; u.str("ts") != renewTS || u.str("channel") != botDM || !strings.Contains(shown, "venceu sem resposta") || !strings.Contains(shown, "Renovar pedido") || !strings.Contains(shown, "Pedido: ajustar regra") {
+	if u := c.updates[0]; u.str("ts") != renewTS || u.str("channel") != botDM || !strings.Contains(shown, "venceu sem resposta") || !strings.Contains(shown, "Renovar pedido") || !strings.Contains(shown, "Pedido #1") {
 		t.Fatal(shown)
 	}
 	for _, gone := range []string{"approval_grant", "approval_run", "approval_deny", "touch um-arquivo", "Expira em"} {

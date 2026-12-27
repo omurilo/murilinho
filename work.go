@@ -81,6 +81,9 @@ func approvalPlace(origin Event) (string, string) {
 	if ch != botDM && workChannel() != "" {
 		return workChannel(), ""
 	}
+	if ch == botDM {
+		return botDM, origin.thread()
+	}
 	return botDM, ""
 }
 

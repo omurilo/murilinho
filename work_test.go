@@ -137,7 +137,7 @@ func TestWorkPolling(t *testing.T) {
 func TestWorkApprovalPlace(t *testing.T) {
 	useWork(t, workTest)
 	for _, c := range []struct{ from, thread, ch, want string }{
-		{workTest, "9.1", workTest, "9.1"}, {"C0OUTRO0001", "9.1", workTest, ""}, {botDM, "9.1", botDM, ""},
+		{workTest, "9.1", workTest, "9.1"}, {"C0OUTRO0001", "9.1", workTest, ""}, {botDM, "9.1", botDM, "9.1"},
 	} {
 		if ch, th := approvalPlace(Event{"channel": c.from, "thread_ts": c.thread, "ts": "9.2"}); ch != c.ch || th != c.want {
 			t.Error(c, ch, th)
@@ -146,6 +146,9 @@ func TestWorkApprovalPlace(t *testing.T) {
 	notice := Event{"kind": "system_notice", "channel": workTest, "thread_ts": "9.1"}
 	if ch, th := notice.destination(); ch != workTest || th != "9.1" {
 		t.Fatal(ch, th)
+	}
+	if ch, th := (Event{"kind": "system_notice", "channel": botDM, "thread_ts": "9.1"}).destination(); ch != botDM || th != "9.1" {
+		t.Fatal("an approval in the DM stays in its thread", ch, th)
 	}
 	useWork(t, "")
 	if ch, th := notice.destination(); ch != botDM || th != "" {

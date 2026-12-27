@@ -142,27 +142,30 @@ O arquivo `Murilinho-Go.zip` de cada release contém o código correspondente ao
 
 ## Aprovação de ferramentas
 
-Quando o motor solicita uma decisão humana, a DM do proprietário mostra o pedido original, o motivo informado pelo motor e a ação em um bloco de código. Em arquivos, mostra também o que sai e o que entra. Ações longas aparecem cortadas, com o restante em **Detalhes** no painel. A thread de origem indica que há uma decisão pendente. Para decidir, use **Liberar uma vez**, **Liberar o pedido todo**, **Liberar a conversa** ou **Bloquear** na DM, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
+Quando o motor solicita uma decisão humana, a aprovação chega na própria thread do pedido, marcando o dono, com o motivo informado pelo motor e a ação em um bloco de código. Depois da decisão a mensagem some, e a próxima aparece no lugar dela. Em arquivos, mostra também o que sai e o que entra. Ações longas aparecem cortadas, com o restante em **Detalhes** no painel. Se o pedido veio de um canal com outras pessoas, a aprovação vai para o canal de trabalho ou a DM, e a thread de origem recebe um link que só o dono vê. Para decidir, use **Liberar uma vez**, **Liberar o pedido todo**, **Liberar a conversa** ou **Bloquear**, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
 
 O pedido de aprovação de ferramenta espera 1h30min por padrão. Ajuste com `prazo 90` ou `prazo 1h30m` na DM do dono, ou `./murilinho approval-ttl 90` no Terminal, de 5 minutos a 8 horas. `prazo status` mostra o valor atual. A decisão vale até o fim desse prazo e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
 
 Quando o prazo vence, os botões somem e a mensagem vira um alerta com **Renovar pedido**. O clique devolve o pedido à fila de onde parou, e a ação pendente pede aprovação de novo. Renovar não libera nada por si só.
 
+Enquanto trabalha, o bot mostra no status da thread a etapa atual, como `Validando o build · Rodar os testes`. O status é temporário e some com a resposta. Em threads que outras pessoas leem, ele mostra só que está trabalhando.
+
 **Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.
 
-**Liberar a conversa** serve para tarefas longas. Por 12 horas, as edições, as leituras de arquivo e os comandos locais daquela thread rodam sem perguntar, inclusive nos próximos pedidos dela. Vale só no modo perigoso. Continuam perguntando:
+**Liberar a conversa** vale daquele momento em diante, sem prazo, até você enviar `liberar encerrar`. Edições, comandos, commits, push em branch de trabalho, abrir e editar PR e organizar cards rodam sem perguntar, inclusive nos próximos pedidos da thread. Se houver uma aprovação pendente que a liberação cobre, ela é respondida na hora. Vale só no modo perigoso. Continuam perguntando:
 
-- `git push`, `git reset --hard`, PRs, deploy, alterações em cluster e nuvem, envio de dados por `curl`;
-- mensagens e conectores;
-- credenciais, `rm -r`, `sudo`, `ssh`;
+- merge, aprovação de PR, push na `main` e em outras branches compartilhadas, push forçado, tags;
+- deploy, alterações em cluster e nuvem, `terraform`, `helm`, envio de dados por `curl` para fora da máquina;
+- mensagens, e conectores que falam com pessoas, apagam ou controlam o navegador;
+- credenciais, `sudo`, `ssh`, `git reset --hard` e `rm -r` fora de `/tmp` e da área de trabalho do bot;
 - os arquivos do perfil do Murilinho, fora `files/` e `tmp/`, e a configuração do shell, do Claude e do Codex.
 
-O gate continua bloqueando ataques. A lista reconhece formas conhecidas dessas ações: um script local que faça push ou deploy por dentro pode passar.
+O gate continua bloqueando ataques. A lista reconhece formas conhecidas dessas ações: um script local que faça merge ou deploy por dentro pode passar.
 
 | Comando na thread | O que faz |
 | --- | --- |
 | `liberar conversa` | Libera sem esperar uma aprovação |
-| `liberar status` | Mostra até quando vale |
+| `liberar status` | Mostra se está liberada |
 | `liberar encerrar` | Volta a perguntar na próxima ação |
 
 - O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência.

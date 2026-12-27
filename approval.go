@@ -408,7 +408,12 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	origin := panelDecode(rawOrigin)
 	place, thread := approvalPlace(origin)
 	view := approvalView(label, proposal, origin.str("text"), jobID, aid, ttl)
-	notice := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID}
+	notice := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID, "_tidy": true}
+	if place == origin.str("channel") {
+		// Inside its own thread the request is already on screen.
+		delete(view, "request")
+	}
+	view["ping"] = owner
 	if method == messageMethod {
 		notice["approval_target"] = messageMention(params)
 	}
@@ -418,6 +423,7 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 		if readerMayApprove(method, params) {
 			// The reader answers where they asked. The owner can still decide in the DM.
 			notice["channel"], notice["thread_ts"], notice["approver"] = origin.str("channel"), origin.thread(), who
+			delete(view, "ping")
 			view["lead"] = "<@" + who + ">, preciso da sua aprovação. Seu acesso é de leitura: libere só se for consulta."
 			if panelExec(tx, "UPDATE task_authorizations SET actor=? WHERE id=?", who, aid) != nil {
 				return false
