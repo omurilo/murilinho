@@ -147,7 +147,7 @@ A execução tem limite de 30 minutos, descontado o tempo esperando aprovação 
 
 ### O que leva a revisão
 
-O pedido vai para `needs_review`, com aviso e link do painel, quando há: falha de transporte ou resposta vazia do motor, contexto do Slack que não pôde ser lido, autorização inválida, negativa de Computer Use, aprovação que exige ação manual ou venceu sem resposta, cota esgotada depois de ferramentas já terem rodado, ou reinício no meio da execução.
+O pedido vai para `needs_review`, com aviso e link do painel, quando há: falha de transporte ou resposta vazia do motor, contexto do Slack que não pôde ser lido, autorização inválida, negativa de Computer Use, aprovação que exige ação manual ou venceu sem resposta, cota esgotada depois de ferramentas já terem rodado, ou reinício no meio da execução. Na DM do bot e no canal de trabalho o aviso é uma mensagem comum. Em qualquer outra conversa ele sai efêmero, só para o dono; se o Slack recusar (o dono não está na conversa), vai para a DM do bot.
 
 Cota esgotada sem efeitos pendentes não vai para revisão: o motor fica em pausa (`engine_pauses`) até o horário de renovação, ou por 30 minutos se o horário não for informado, e o pedido aguarda em `retry_wait`.
 
