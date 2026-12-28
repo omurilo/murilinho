@@ -53,12 +53,14 @@ var gateNever = append([]*regexp.Regexp{
 }, gateOutward...)
 
 // Changes on other systems. A conversation release does not cover them either.
-var gateOutward = []*regexp.Regexp{
-	regexp.MustCompile(`(^|[\s;|&(\x60"'])(gh|glab)\s+\S+\s+(merge|create|new|edit|update|close|delete|comment|note|review|approve|ready|reopen|rerun|retry|cancel|run|play|enable|disable|set|upload|lock|unlock|transfer|archive|fork|sync)([\s;|&)]|$)`),
-	regexp.MustCompile(`(^|[\s;|&(\x60"'])(gh|glab)\s+api(\s[^;|&\n]*)?(\s-(X|f|F)|\s--(method|field|raw-field|input|form))`),
-	regexp.MustCompile(`(?i)(slack\.com|discord\.com/api|api\.telegram\.org|\bsendmail\b|\bosascript\b)`),
-	regexp.MustCompile(`(^|[\s;|&(\x60"'])kubectl(\s[^;|&\n]*)?\s(apply|create|delete|edit|patch|replace|scale|set|rollout|exec|cp|drain|cordon|uncordon|taint|label|annotate|run|expose|autoscale|port-forward|proxy)([\s;|&)]|$)`),
-}
+var (
+	gateRemote  = regexp.MustCompile(`(^|[\s;|&(\x60"'])(gh|glab)\s+\S+\s+(merge|create|new|edit|update|close|delete|comment|note|review|approve|ready|reopen|rerun|retry|cancel|run|play|enable|disable|set|upload|lock|unlock|transfer|archive|fork|sync)([\s;|&)]|$)`)
+	gateAPI     = regexp.MustCompile(`(^|[\s;|&(\x60"'])(gh|glab)\s+api(\s[^;|&\n]*)?(\s-(X|f|F)|\s--(method|field|raw-field|input|form))`)
+	gateMessage = regexp.MustCompile(`(?i)(slack\.com|discord\.com/api|api\.telegram\.org|\bsendmail\b|\bosascript\b)`)
+	gateKube    = regexp.MustCompile(`(^|[\s;|&(\x60"'])kubectl(\s[^;|&\n]*)?\s(apply|create|delete|edit|patch|replace|scale|set|rollout|exec|cp|drain|cordon|uncordon|taint|label|annotate|run|expose|autoscale|port-forward|proxy)([\s;|&)]|$)`)
+)
+
+var gateOutward = []*regexp.Regexp{gateRemote, gateAPI, gateMessage, gateKube}
 
 func gateAlwaysAsks(command string) bool {
 	if sensitiveCommand.MatchString(command) {

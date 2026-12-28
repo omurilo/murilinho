@@ -155,16 +155,21 @@ Enquanto trabalha, o bot mostra no status da thread a etapa atual, como `Validan
 **Liberar a conversa** vale daquele momento em diante, sem prazo, até você enviar `liberar encerrar`. Edições, comandos, commits, push em branch de trabalho, abrir e editar PR e organizar cards rodam sem perguntar, inclusive nos próximos pedidos da thread. Se houver uma aprovação pendente que a liberação cobre, ela é respondida na hora. Vale só no modo perigoso. Continuam perguntando:
 
 - merge, aprovação de PR, push na `main` e em outras branches compartilhadas, push forçado, tags;
-- deploy, alterações em cluster e nuvem, `terraform`, `helm`, envio de dados por `curl` para fora da máquina;
+- deploy, alterações em nuvem, `terraform`, envio de dados por `curl` para fora da máquina;
 - mensagens, e conectores que falam com pessoas, apagam ou controlam o navegador;
 - credenciais, `sudo`, `ssh`, `git reset --hard` e `rm -r` fora de `/tmp` e da área de trabalho do bot;
-- os arquivos do perfil do Murilinho, fora `files/` e `tmp/`, e a configuração do shell, do Claude e do Codex.
+- alterações nos arquivos do perfil do Murilinho, fora `files/`, `tmp/` e `scratchpad/`, e a configuração do shell, do Claude e do Codex.
+
+Mudança em cluster pergunta uma vez. O aviso traz **Liberar cluster na conversa**, que vale para `apply`, `patch`, `scale`, `exec` e `helm upgrade` em qualquer ambiente, inclusive produção. Apagar recursos continua perguntando. Clusters locais, com `--context kind-…` e semelhantes, não perguntam.
+
+Numa conversa liberada, o aviso diz por que ainda pergunta. Consultar o próprio Murilinho (banco em modo leitura, log e comandos de status) não pergunta.
 
 O gate continua bloqueando ataques. A lista reconhece formas conhecidas dessas ações: um script local que faça merge ou deploy por dentro pode passar.
 
 | Comando na thread | O que faz |
 | --- | --- |
 | `liberar conversa` | Libera sem esperar uma aprovação |
+| `liberar cluster` | Libera também mudança em cluster, depois de `liberar conversa` |
 | `liberar status` | Mostra se está liberada |
 | `liberar encerrar` | Volta a perguntar na próxima ação |
 

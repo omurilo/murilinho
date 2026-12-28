@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"reflect"
 	"strings"
@@ -95,7 +96,7 @@ func TestNativeSlackButtons(t *testing.T) {
 	prevTeam, prevApp := slackTeam, botAppID
 	slackTeam, botAppID = "TTEST", "ATEST"
 	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
-	for _, name := range []string{"grant", "run", "talk", "deny", "expired", "ended", "work-grant", "work-deny"} {
+	for _, name := range []string{"grant", "run", "talk", "cluster", "deny", "expired", "ended", "work-grant", "work-deny"} {
 		t.Run(name, func(t *testing.T) {
 			mode := strings.TrimPrefix(name, "work-")
 			db, _, e := panelFixture(t)
@@ -114,8 +115,13 @@ func TestNativeSlackButtons(t *testing.T) {
 				t.Fatal(err)
 			}
 			done := make(chan bool, 1)
+			asked := Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "action", "input": Event{"command": "echo private-action"}}
+			if mode == "cluster" {
+				panelDo(t, db, func(tx *sql.Tx) error { return releaseTalk(tx, e.conversation()) })
+				asked["_held"] = []string{heldCluster}
+			}
 			go func() {
-				done <- nativeApproval(ctx, db, 1, 2, claudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "action", "input": Event{"command": "echo private-action"}})
+				done <- nativeApproval(ctx, db, 1, 2, claudeTool, asked)
 			}()
 			var aid int64
 			for db.QueryRow("SELECT id FROM task_authorizations WHERE provider_run_id=2").Scan(&aid) != nil {
@@ -134,7 +140,7 @@ func TestNativeSlackButtons(t *testing.T) {
 				switch mode {
 				case "run":
 					index = 1
-				case "talk":
+				case "talk", "cluster":
 					index = 2
 				case "deny":
 					index = 3
@@ -175,7 +181,7 @@ func TestNativeSlackButtons(t *testing.T) {
 				t.Fatal(err)
 			}
 			result := nativeClick(ctx, db, payload)
-			if (result != nil) != panelIn(mode, "grant", "run", "talk", "deny") {
+			if (result != nil) != panelIn(mode, "grant", "run", "talk", "cluster", "deny") {
 				t.Fatal("incorrect decision")
 			}
 			if nativeClick(ctx, db, payload) != nil {
@@ -184,10 +190,10 @@ func TestNativeSlackButtons(t *testing.T) {
 			if mode == "ended" {
 				cancel()
 			}
-			if <-done != panelIn(mode, "grant", "run", "talk") {
+			if <-done != panelIn(mode, "grant", "run", "talk", "cluster") {
 				t.Fatal("incorrect provider response")
 			}
-			if (talkUntil(db, e.conversation()) > 0) != (mode == "talk") {
+			if (talkUntil(db, e.conversation()) > 0) != panelIn(mode, "talk", "cluster") || clusterReleased(db, e.conversation()) != (mode == "cluster") {
 				t.Fatal("conversation grant")
 			}
 			next := Event{"cwd": "/tmp", "input": Event{"command": "touch x"}}

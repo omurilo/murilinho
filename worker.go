@@ -195,6 +195,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 				if gate.danger {
 					return false
 				}
+				if permissionMode(r.DB) == modeRisk && talkUntil(r.DB, j.Conversation) > 0 {
+					p["_held"] = talkHeld(r.Root, method, p)
+				}
 				ctx, stop := context.WithCancel(ctx)
 				defer stop()
 				go r.follow(ctx, j, run, func() bool {

@@ -414,6 +414,10 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 		delete(view, "request")
 	}
 	view["ping"] = owner
+	if held, ok := params["_held"].([]string); ok {
+		view["info"] = heldNote(held)
+		notice["approval_held"] = map[bool]string{true: "cluster", false: "fixed"}[onlyCluster(held)]
+	}
 	if method == messageMethod {
 		notice["approval_target"] = messageMention(params)
 	}

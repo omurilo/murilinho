@@ -111,7 +111,19 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 		if user != owner || tx.QueryRow("SELECT coalesce(conversation,''),event FROM jobs WHERE id=?", job).Scan(&key, &raw) != nil || key == "" || !panelOwner(panelDecode(raw)) {
 			return nil
 		}
-		if err = releaseTalk(tx, key); err != nil {
+		var held string
+		if tx.QueryRow("SELECT coalesce(json_extract(event,'$.approval_held'),'') FROM jobs WHERE event_key='notice:approval:'||?", aid).Scan(&held) != nil || held == "fixed" {
+			return nil
+		}
+		if held == "cluster" {
+			if talkUntil(tx, key) == 0 {
+				return nil
+			}
+			err = releaseCluster(tx, key)
+		} else {
+			err = releaseTalk(tx, key)
+		}
+		if err != nil {
 			return nil
 		}
 		source = talkSource
