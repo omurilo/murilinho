@@ -228,7 +228,7 @@ func TestMessageRelay(t *testing.T) {
 	if r := ask("initialize", Event{"protocolVersion": "2025-06-18"}); r["protocolVersion"] != "2025-06-18" {
 		t.Fatal(r)
 	}
-	if r := ask("tools/list", nil); len(slackItems(r["tools"])) != 3 {
+	if r := ask("tools/list", nil); len(slackItems(r["tools"])) != 4 {
 		t.Fatal(r)
 	}
 	r := ask("tools/call", Event{"name": messageSend, "arguments": Event{"destino": "CGERAL0001", "texto": "oi"}})
@@ -289,5 +289,78 @@ func TestHeld(t *testing.T) {
 	h := &held{}
 	if !h.while(func() bool { time.Sleep(20 * time.Millisecond); return h.sum() >= 15*time.Millisecond }) || h.sum() < 15*time.Millisecond {
 		t.Fatal(h.sum())
+	}
+}
+
+func TestMessageDelete(t *testing.T) {
+	m, calls, asked := messageFixture(t, modeRisk)
+	api := m.api
+	m.api = func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
+		if method == "conversations.replies" {
+			*calls = append(*calls, sentCall{identity, method, Event(p)})
+			if p["ts"] == "1700000000.000009" {
+				return Event{"messages": []any{map[string]any{"ts": "1700000000.000001", "text": "outra"}}}, nil
+			}
+			return Event{"messages": []any{map[string]any{"ts": p["ts"], "text": "aviso <!here> antigo"}}}, nil
+		}
+		return api(ctx, identity, method, p)
+	}
+	del := func(canal, ts string) Event {
+		return Event{"tool": messageDelete, "input": Event{"canal": canal, "ts": ts, "como": "dono"}}
+	}
+	for name, request := range map[string]Event{
+		"pessoa": del("UMARIA001", "1700000000.000001"),
+		"sem ts": del("CGERAL0001", ""),
+		"ts":     del("CGERAL0001", "ontem"),
+		"outra":  del("CGERAL0001", "1700000000.000009"),
+	} {
+		if out, err := m.handle(context.Background(), 1, request); err == nil || strings.Contains(err.Error(), "enviado") {
+			t.Error(name, out, err)
+		}
+	}
+	if len(posts(*calls)) != 0 || len(*asked) != 0 {
+		t.Fatal(*calls)
+	}
+	// A grant for the whole request covers sending, never deleting.
+	if _, err := m.db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", nativeScope, runSource); err != nil || !runApproved(m.db, 5, messageMethod, Event{}) {
+		t.Fatal(err)
+	}
+	out, err := m.handle(context.Background(), 1, del("CGERAL0001", "1700000000.000002"))
+	if err != nil || !strings.Contains(out, "Mensagem apagada") {
+		t.Fatal(out, err)
+	}
+	sent := posts(*calls)
+	if len(sent) != 1 || sent[0].identity != "bot_token" || sent[0].method != "chat.delete" || sent[0].params["ts"] != "1700000000.000002" || len(sent[0].params) != 2 {
+		t.Fatal(sent)
+	}
+	if len(*asked) != 1 || !(*asked)[0].has("delete") || (*asked)[0].str("as") != "bot" || (*asked)[0].str("text") != "aviso <!here> antigo" {
+		t.Fatal(*asked)
+	}
+	label, body := messageNotice((*asked)[0])
+	if label != "APAGAR mensagem · como bot" || !strings.Contains(body, "Para: #geral (CGERAL0001)\nMensagem: 1700000000.000002\n\naviso") {
+		t.Fatal(label, body)
+	}
+	if l, raw := nativeDetails(messageMethod, (*asked)[0]); l != label || raw == "" {
+		t.Fatal(l, raw)
+	}
+	m.approve = func(Event) bool { return false }
+	if _, err := m.handle(context.Background(), 1, del("CGERAL0001", "1700000000.000003")); err == nil || !strings.Contains(err.Error(), "Nada foi apagado") || len(posts(*calls)) != 1 {
+		t.Fatal(err, posts(*calls))
+	}
+	m.approve = func(Event) bool { return true }
+	m.api = func(_ context.Context, _, method string, p map[string]any) (Event, error) {
+		switch method {
+		case "conversations.replies":
+			return Event{"messages": []any{map[string]any{"ts": p["ts"], "text": "x"}}}, nil
+		case "chat.delete":
+			return nil, &slackProblem{Code: "cant_delete_message"}
+		}
+		return Event{"channel": Event{"name": "geral"}}, nil
+	}
+	if _, err := m.handle(context.Background(), 1, del("CGERAL0001", "1700000000.000004")); err == nil || !strings.Contains(err.Error(), "do próprio bot. Nada foi apagado") {
+		t.Fatal(err)
+	}
+	if !messageTool(claudeTool, "mcp__"+messageServer+"__"+messageDelete) {
+		t.Fatal("tool not recognized")
 	}
 }

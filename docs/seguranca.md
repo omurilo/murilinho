@@ -93,10 +93,11 @@ Leituras seguras passam sozinhas, exceto ferramentas MCP, que leriam as contas d
 
 O motor não tem as credenciais do Slack. Para falar com outra pessoa ou canal, ele usa o servidor MCP `murilinho_slack` (`message.go`), que o controlador sobe por execução (`murilinho mcp`):
 
-- `procurar_destino`, `enviar_mensagem` e `editar_mensagem`.
+- `procurar_destino`, `enviar_mensagem`, `editar_mensagem` e `apagar_mensagem`.
 - O servidor só grava o pedido em `outgoing_messages`. Quem valida, pede aprovação e envia é o controlador.
 - Limites: 2400 caracteres, destino por ID do Slack, sem texto com cara de credencial, e não pode postar na thread do próprio pedido.
 - Como bot, o envio pode ser coberto pela liberação do pedido inteiro. Em nome do dono, sempre pergunta, exceto no modo `admin`.
+- `apagar_mensagem` só apaga mensagem do próprio bot: a credencial do dono não chama `chat.delete`. O controlador lê a mensagem, mostra o texto na aprovação e sempre pergunta, mesmo com o pedido liberado, exceto no modo `admin`. Se não conseguir ler a mensagem, não apaga.
 
 ## Arquivos
 
