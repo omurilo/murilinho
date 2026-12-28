@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -135,7 +136,12 @@ func viewBlock(v Event) Event {
 	if v.str("lead") != "" {
 		out = append(out, line(text(v.str("lead")+"\n", "")))
 	}
-	out = append(out, line(text(v.str("title")+"\n", "bold")))
+	title := line(text(v.str("title")+"\n", "bold"))
+	if v.str("ping") != "" {
+		// Without a mention, Slack may not notify a reply in a thread.
+		title = line(Event{"type": "user", "user_id": v.str("ping")}, text(" "+v.str("title")+"\n", "bold"))
+	}
+	out = append(out, title)
 	for _, f := range [][2]string{{"request", "Pedido: "}, {"why", "Motivo, segundo o motor: "}} {
 		if v.str(f[0]) != "" {
 			out = append(out, line(text(f[1], "bold"), text(v.str(f[0])+"\n", "")))
@@ -156,42 +162,122 @@ func viewBlock(v Event) Event {
 	return Event{"type": "rich_text", "elements": out}
 }
 
-// waiting keeps the original thread informed while the decision is pending.
-func (r Runtime) waiting(ctx context.Context, e Event, ask func() bool) bool {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	set := func(status string) {
-		c, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer stop()
-		_, _ = (Slack{Root: r.Root}).Call(c, "assistant.threads.setStatus", Event{"channel_id": e.str("channel"), "thread_ts": e.thread(), "status": status})
-	}
+// waiting tells the original thread that a decision is pending.
+func (r Runtime) waiting(ctx context.Context, e Event, job int64, n *narrator, ask func() bool) bool {
 	where := "na DM"
-	if place, _ := approvalPlace(e); place == e.str("channel") {
+	place, _ := approvalPlace(e)
+	if place == e.str("channel") {
 		where = "aqui"
 	} else if place != botDM {
 		where = "no canal de trabalho"
 	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		tick := time.NewTicker(time.Minute)
-		defer tick.Stop()
-		for {
-			if slackOwnerRequest(e) {
-				set("aguardando tua aprovação " + where + "…")
-			} else {
-				set("aguardando aprovação…")
-			}
-			select {
-			case <-ctx.Done():
-				set("está pensando…")
-				return
-			case <-tick.C:
-			}
+	if slackOwnerRequest(e) {
+		n.wait("aguardando tua aprovação " + where + "…")
+	} else {
+		n.wait("aguardando aprovação…")
+	}
+	defer n.wait("")
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if where != "aqui" && slackOwnerRequest(e) {
+		go r.point(ctx, (Slack{Root: r.Root}).request, e, job, panelNow())
+	}
+	return ask()
+}
+
+// follow answers the pending approval when the owner releases the conversation
+// by message instead of by button.
+func (r Runtime) follow(ctx context.Context, j Job, run int64, released func() bool) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
 		}
-	}()
-	ok := ask()
-	cancel()
-	<-done
-	return ok
+		if talkUntil(r.DB, j.Conversation) == 0 || !released() {
+			continue
+		}
+		_ = transaction(r.DB, func(tx *sql.Tx) error {
+			var aid int64
+			if err := tx.QueryRow("SELECT id FROM task_authorizations WHERE job_id=? AND provider_run_id=? AND scope=? AND status='pending'", j.ID, run, nativeScope).Scan(&aid); err != nil {
+				return err
+			}
+			_, err := decideGrant(tx, j.ID, aid, "grant", talkSource, "")
+			return err
+		})
+	}
+}
+
+// point leaves, in a thread other people can read, a note only the owner sees
+// with the link to the approval.
+func (r Runtime) point(ctx context.Context, api slackRequest, e Event, job int64, since float64) {
+	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
+	for range 60 {
+		var ch, ts string
+		if r.DB.QueryRow(`SELECT json_extract(event,'$.channel'),json_extract(event,'$.delivery_ts') FROM jobs
+ WHERE event_key LIKE 'notice:approval:%' AND json_extract(event,'$.approval_job')=? AND status='done' AND created>=? AND json_extract(event,'$.approver') IS NULL AND json_extract(event,'$.delivery_ts') IS NOT NULL ORDER BY id DESC LIMIT 1`, job, since).Scan(&ch, &ts) == nil {
+			link, err := api(ctx, "bot_token", "chat.getPermalink", Event{"channel": ch, "message_ts": ts})
+			if err == nil && link.str("permalink") != "" {
+				_, _ = api(ctx, "bot_token", "chat.postEphemeral", Event{"channel": e.str("channel"), "thread_ts": e.thread(), "user": owner, "text": "Preciso da tua aprovação para continuar: <" + link.str("permalink") + "|abrir o pedido>"})
+			}
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// settle tidies the thread after a decision, however it was made: an approval
+// that was used disappears, and only a refusal or a wider release stays.
+func (r Runtime) settle(ctx context.Context, api slackRequest) error {
+	var notice, aid, job, tries int64
+	var raw, status, source string
+	err := r.DB.QueryRow(`SELECT n.id,n.event,a.id,a.job_id,a.status,a.source,coalesce(json_extract(n.event,'$._settle_tries'),0) FROM task_authorizations a
+ JOIN jobs n ON n.event_key='notice:approval:'||a.id AND n.kind='system_notice' AND n.status='done'
+ WHERE a.scope=? AND a.status IN ('granted','consumed','denied','revoked') AND a.created>? AND json_extract(n.event,'$.delivery_ts') IS NOT NULL
+ AND json_extract(n.event,'$._tidy')=1 AND coalesce(json_extract(n.event,'$._settle_after'),0)<=?
+ ORDER BY a.id LIMIT 1`, nativeScope, panelNow()-86400, panelNow()).Scan(&notice, &raw, &aid, &job, &status, &source, &tries)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	e := panelDecode(raw)
+	method, update := settled(e.str("channel"), e.str("delivery_ts"), status, source, job, aid)
+	call, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_, err = api(call, "bot_token", method, update)
+	if ctx.Err() != nil {
+		return nil
+	}
+	var problem *slackProblem
+	gone := errors.As(err, &problem) && problem.Code == "message_not_found"
+	if err == nil || gone || tries+1 >= lapseTries {
+		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._tidy',0) WHERE id=?", notice)
+		return err
+	}
+	_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._settle_tries',?,'$._settle_after',?) WHERE id=?", tries+1, panelNow()+float64(tries+1)*30, notice)
+	return err
+}
+
+func settled(channel, ts, status, source string, job, aid int64) (string, Event) {
+	text := ""
+	switch {
+	case status == "denied":
+		text = "Ação bloqueada"
+	case status != "revoked" && source == runSource:
+		text = "Pedido liberado até terminar"
+	case status != "revoked" && source == talkSource:
+		text = "Conversa liberada. Para parar, envie liberar encerrar nesta thread"
+	default:
+		return "chat.delete", Event{"channel": channel, "ts": ts}
+	}
+	return "chat.update", Event{"channel": channel, "ts": ts, "text": fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", text, job, aid), "blocks": []Event{}}
 }

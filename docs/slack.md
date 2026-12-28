@@ -58,7 +58,7 @@ Respondidos pelo controlador, sem chamar a IA. O registro em `menu.go` (`dmComma
 | `steering status`, `on`, `off`, `N` | Complementos durante o turno |
 | `atualização …`, `atualizar`, `rollback` | Atualizações |
 | `prazo status`, `N`, `1h30m` | Prazo das aprovações de ferramenta |
-| `liberar conversa`, `status`, `encerrar` | Libera por 12h as edições e os comandos locais da thread |
+| `liberar conversa`, `status`, `encerrar` | Libera a thread daí em diante, menos merge, deploy, mensagens e credenciais |
 | `gate status`, `on`, `off` | Análise de comandos no modo perigoso |
 | `autorizar`, `negar`, `revogar #PEDIDO #AUTORIZAÇÃO` | Decisão de uma aprovação |
 

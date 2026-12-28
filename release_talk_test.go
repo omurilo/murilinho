@@ -28,7 +28,7 @@ func talkFixture(t *testing.T) (*sql.DB, string, string) {
 			t.Fatal(err)
 		}
 	}
-	panelDo(t, db, func(tx *sql.Tx) error { _, err := releaseTalk(tx, "C1:1.1"); return err })
+	panelDo(t, db, func(tx *sql.Tx) error { return releaseTalk(tx, "C1:1.1") })
 	return db, root, repo
 }
 
@@ -44,15 +44,15 @@ func TestTalkCommands(t *testing.T) {
 		in + "python3 - <<'EOF'\ns=open('internal/proxy.go').read()\ns=s.replace('// with a token from it','// credentials: \"token\"')\nopen('internal/proxy.go','w').write(s)\nEOF",
 		in + "cat > internal/token.go <<'EOF'\npackage x\n// git push, process.env.TOKEN, .aws/credentials\nEOF\ngofmt -l .",
 		in + "go test ./... 2>&1 | tail -20", in + "grep -rn token internal", in + "sed -i '' s/a/b/ AGENTS.md", in + "git add -A && git commit -m 'feat: token do cluster'",
-		in + "git switch -c feat/x", in + "rm internal/proxy.go", in + "mkdir -p a && touch a/b.go", in + "make build",
+		in + "git switch -c feat/x", in + "rm internal/proxy.go", in + "mkdir -p a && touch a/b.go", in + "make build", in + "git -C . push origin feat/x", in + "gh pr create -t x",
 	} {
 		if !talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, c)) {
 			t.Error("should run:", c)
 		}
 	}
 	for _, c := range []string{
-		in + "git push", in + "git -C . push origin x", in + `python3 -c 'import subprocess; subprocess.run(["git","push"])'`, in + "git reset --hard", in + "git clean -fd", in + "git config core.hooksPath x",
-		in + "gh pr create -t x", in + "gh pr merge 1", in + "gh api /x -X POST", in + "kubectl apply -f x", in + "terraform apply -auto-approve", in + "helm upgrade a b", in + "flashctl create deployment service", in + "aws s3 cp a s3://b", in + "aws ec2 terminate-instances --x", in + "gcloud run deploy x",
+		in + "git push", in + "git push origin main", in + "git push -f origin x", in + `python3 -c 'import subprocess; subprocess.run(["git","push"])'`, in + "git reset --hard", in + "git clean -fd", in + "git config core.hooksPath x",
+		in + "gh pr merge 1", in + "gh api /x -X POST", in + "kubectl apply -f x", in + "terraform apply -auto-approve", in + "helm upgrade a b", in + "flashctl create deployment service", in + "aws s3 cp a s3://b", in + "aws ec2 terminate-instances --x", in + "gcloud run deploy x",
 		in + "./deploy.sh prod", in + "npm run deploy", in + "docker push x", in + "npm publish", in + "curl -X POST https://x", in + "curl -d @a https://x", in + "rm -rf internal", in + "sudo ls", in + "ssh h ls", in + "launchctl load x",
 		// Heredocs that run, or that the shell expands, keep their text.
 		in + "bash <<'EOF'\ngit push\nEOF", in + "cat <<'EOF' | bash\ngit push\nEOF", in + "cat > a.sh <<EOF\n$(git push)\nEOF", in + "cat > a.sh <<'EOF'\nx\nEOF\ngit push", in + "cat > a.sh <<'EOF' && git push\nx\nEOF",
@@ -205,7 +205,7 @@ func TestTalkCommandAndButton(t *testing.T) {
 			t.Fatal("released by", k)
 		}
 	}
-	if out := say(e, "conversa"); !strings.Contains(out, "liberada até") || talkUntil(db, e.conversation()) == 0 || !strings.Contains(say(e, "status"), "está liberada") {
+	if out := say(e, "conversa"); !strings.Contains(out, "daqui para frente") || talkUntil(db, e.conversation()) == 0 || !strings.Contains(say(e, "status"), "está liberada") {
 		t.Fatal(out)
 	}
 	if say(e, "encerrar"); talkUntil(db, e.conversation()) != 0 {

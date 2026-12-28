@@ -81,6 +81,9 @@ func (e Event) destination() (string, string) {
 		if ch := e.str("channel"); ch != "" && ch != botDM && ch == workChannel() {
 			return ch, e.str("thread_ts")
 		}
+		if e.str("kind") == "system_notice" && e.str("channel") == botDM {
+			return botDM, e.str("thread_ts")
+		}
 		return botDM, ""
 	}
 	if e.str("kind") == "incoming" || e.str("kind") == "mention" {

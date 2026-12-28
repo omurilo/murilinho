@@ -77,6 +77,8 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		j.Session = ""
 		j.Since = ""
 	}
+	voice := r.narrate(e)
+	defer voice.start()()
 	gate := newCommandGate(r.DB, r.Root, j.Motor, j.ID, run)
 	var history []Event
 	history, err = r.History(ctx, e, j.Since)
@@ -143,7 +145,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		}
 		stopMessages := func() {}
 		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest && !reader, Reader: reader}
-		req.Observe = func(v Event) error { return r.observe(j.ID, run, v) }
+		req.Observe = func(v Event) error { voice.hear(v); return r.observe(j.ID, run, v) }
 		req.Denied = func() string {
 			switch {
 			case gate.danger:
@@ -169,7 +171,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 				return false
 			}
 			req.Approve = func(method string, p Event) bool {
-				return !gate.danger && delegated(r.DB, e) && r.waiting(ctx, e, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
+				return !gate.danger && delegated(r.DB, e) && r.waiting(ctx, e, j.ID, voice, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
 			}
 		} else if !readOnly {
 			req.Permission = permissionMode(r.DB)
@@ -187,9 +189,19 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			ask := func(ctx context.Context, method string, p Event) bool {
 				asking.Lock()
 				defer asking.Unlock()
-				return r.waiting(ctx, e, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
+				return r.waiting(ctx, e, j.ID, voice, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
 			}
-			req.Approve = func(method string, p Event) bool { return !gate.danger && ask(ctx, method, p) }
+			req.Approve = func(method string, p Event) bool {
+				if gate.danger {
+					return false
+				}
+				ctx, stop := context.WithCancel(ctx)
+				defer stop()
+				go r.follow(ctx, j, run, func() bool {
+					return permissionMode(r.DB) == modeRisk && talkApproved(r.DB, r.Root, j.Conversation, method, p) && gate.passed(method, p)
+				})
+				return ask(ctx, method, p)
+			}
 			if bin, binErr := os.Executable(); binErr == nil {
 				pause := &held{}
 				req.Messages, req.Held = messageCommand(bin, r.Root, run), pause.sum
@@ -351,7 +363,7 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 		p += "\nSOMENTE LEITURA. Não altere estado, não envie mensagens. Não revele dados privados a terceiros."
 	}
 	if !readonly && !j.Background {
-		p += messagePrompt
+		p += messagePrompt + narratePrompt
 	}
 	if j.Background {
 		p += "\nInvestigação independente. Responda somente ao pedido indicado em sessão isolada."

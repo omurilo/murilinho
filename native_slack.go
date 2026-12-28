@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strconv"
 	"time"
 )
@@ -21,7 +20,7 @@ func approvalBlocks(text, target string, aid int64, whole, own bool) []Event {
 	run["confirm"] = Event{"title": plain("Liberar o pedido todo"), "text": plain("As próximas ações deste pedido rodam sem perguntar até ele terminar, inclusive gravações. Mensagens em seu nome e ações que parecem acessar credenciais continuam perguntando."), "confirm": plain("Liberar tudo"), "deny": plain("Voltar")}
 	talk := button("talk", "Liberar a conversa", "")
 	delete(talk, "style")
-	talk["confirm"] = Event{"title": plain("Liberar a conversa"), "text": plain(fmt.Sprintf("Por %dh, as edições e os comandos locais desta conversa rodam sem perguntar, inclusive nos próximos pedidos dela. Push, deploy, mensagens, credenciais e outras ações externas continuam perguntando.", talkHours)), "confirm": plain("Liberar conversa"), "deny": plain("Voltar")}
+	talk["confirm"] = Event{"title": plain("Liberar a conversa"), "text": plain("Daqui para frente, esta conversa roda sem perguntar: edições, comandos, commits, push em branch de trabalho e PRs, inclusive nos próximos pedidos dela. " + talkAsks), "confirm": plain("Liberar conversa"), "deny": plain("Voltar")}
 	out := []Event{{"type": "section", "text": plain(text)}}
 	if target != "" {
 		out = append(out, Event{"type": "section", "text": Event{"type": "mrkdwn", "text": target}})
@@ -103,14 +102,13 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 		}
 		source = runSource
 	}
-	var until float64
 	if a.str("action_id") == "approval_talk" {
 		var key string
 		var raw string
 		if user != owner || tx.QueryRow("SELECT coalesce(conversation,''),event FROM jobs WHERE id=?", job).Scan(&key, &raw) != nil || key == "" || !panelOwner(panelDecode(raw)) {
 			return nil
 		}
-		if until, err = releaseTalk(tx, key); err != nil {
+		if err = releaseTalk(tx, key); err != nil {
 			return nil
 		}
 		source = talkSource
@@ -118,12 +116,7 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 	if _, err = decideGrantAs(tx, user, job, aid, action, source, "button:"+v+":"+ts); err != nil || tx.Commit() != nil {
 		return nil
 	}
-	decision := map[string]string{"grant": "Permissão de uso único registrada", "deny": "Ação bloqueada"}[action]
-	if source == runSource {
-		decision = "Pedido liberado até terminar"
-	}
-	if source == talkSource {
-		decision = "Conversa liberada até " + talkClock(until) + ". Para parar, envie liberar encerrar na thread do pedido"
-	}
-	return Event{"channel": slackMap(p["channel"]).str("id"), "ts": ts, "text": fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", decision, job, aid), "blocks": []Event{}}
+	state := map[string]string{"grant": "granted", "deny": "denied"}[action]
+	_, update := settled(slackMap(p["channel"]).str("id"), ts, state, source, job, aid)
+	return update
 }

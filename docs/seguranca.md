@@ -71,7 +71,11 @@ O dono decide por três caminhos:
 - **Texto:** `autorizar`, `negar` ou `revogar #PEDIDO #AUTORIZAÇÃO`, em mensagem nova na DM do bot ou no canal de trabalho.
 - **Painel:** autorizar exige a senha do acesso remoto.
 
-"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale 12 horas para a thread, só em pedidos do dono e no modo `perigoso`. Cobre edição, leitura e busca de arquivo e comando local. `talkNever` e `protectedPath` listam o que continua perguntando, e o gate ainda bloqueia `danger`. A verificação é por padrões: um script que faça push por dentro não é reconhecido. Mensagem de commit literal e texto longo que um script Python sem acesso a comandos ou rede só grava em arquivo não contam como comando.
+"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale para a thread até `liberar encerrar`, só em pedidos do dono e no modo `perigoso`. `talkNever` e `protectedPath` listam o que continua perguntando, e o gate ainda bloqueia `danger`. `workReach` (`release_reach.go`) reconhece antes o que é trabalho comum: push simples para branch que não é compartilhada, criar e editar PR, `rm -r` em pasta temporária, chamada a `localhost`. O que ele não reconhece por completo, como opção desconhecida, variável ou expansão, pergunta. A verificação é por padrões: um script que faça merge por dentro não é reconhecido. Mensagem de commit, descrição de PR, padrão de busca e texto que um script Python sem acesso a comandos ou rede só grava em arquivo não contam como comando.
+
+Quando a liberação chega por texto com uma aprovação pendente, `follow` responde essa aprovação se ela estiver coberta e se o gate já tiver avaliado a ação.
+
+O aviso de aprovação fica na thread do pedido (`approvalPlace`). Depois da decisão, por qualquer caminho, `settle` apaga a mensagem; recusas e liberações amplas ficam registradas em uma linha. A auditoria continua no banco.
 
 Nas duas liberações, credencial é o arquivo que o comando abre ou um comando que a entrega (`exposesSecret`). A palavra `token` no texto de um código não conta.
 

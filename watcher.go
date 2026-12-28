@@ -310,7 +310,11 @@ func (w *slackWatcher) ackLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case update := <-w.decisions:
-			_, _ = w.api(ctx, "bot_token", "chat.update", update)
+			method := "chat.update"
+			if !update.has("text") {
+				method = "chat.delete"
+			}
+			_, _ = w.api(ctx, "bot_token", method, update)
 		case e := <-w.ack:
 			a, why := e.decision()
 			if why == "acknowledgement" && e.str("channel") == workChannel() {

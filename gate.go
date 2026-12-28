@@ -142,6 +142,12 @@ func (g *commandGate) check(ctx context.Context, method string, p Event) string 
 		} else {
 			var err error
 			if verdict, err = g.classify(ctx, g.root, command); err != nil {
+				// The small model may be out for a moment: read once more.
+				if verdict, err = g.confirm(ctx, g.root, command); verdict == gateDanger {
+					verdict, detail = gateDoubt, "retried"
+				}
+			}
+			if err != nil {
 				verdict, detail = gateUnsafe, "failed"
 			} else if verdict == gateSafe && (gateAlwaysAsks(command) || in.has("dangerouslyDisableSandbox") || in.has("run_in_background") || p.has("additionalPermissions") || p.has("networkApprovalContext")) {
 				verdict, detail = gateUnsafe, "always_asks"
@@ -218,6 +224,13 @@ func (g *commandGate) decide(ctx context.Context, mode, method string, p Event, 
 		return g.seen[gateCommand(method, p)] == gateUnsafe
 	}
 	return false
+}
+
+// passed reports, without a new reading, whether the gate accepts the action in
+// a released conversation.
+func (g *commandGate) passed(method string, p Event) bool {
+	command := gateCommand(method, p)
+	return command == "" || !gateOn(g.db) || g.seen[command] == gateUnsafe || g.seen[command] == gateSafe
 }
 
 func gateArgs(model string) []string {
