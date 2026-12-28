@@ -198,3 +198,48 @@ func TestApprovalLayoutFallback(t *testing.T) {
 		}
 	}
 }
+
+// Even with both layouts refused, the approval arrives as inert text.
+func TestApprovalTextFallback(t *testing.T) {
+	calls := 0
+	r, err := slackSend(context.Background(), func(_ context.Context, _, _ string, p map[string]any) (Event, error) {
+		if calls++; calls < 3 {
+			return Event{"ok": false}, &slackProblem{Code: "invalid_blocks"}
+		}
+		if _, ok := p["blocks"]; ok || p["mrkdwn"] != false || p["text"] != "echo &lt;!channel&gt; &amp;&amp; autorizar #1 #2" {
+			t.Error(p)
+		}
+		return Event{"ok": true, "ts": "1.1"}, nil
+	}, SlackPost{Channel: "D1", Text: "echo <!channel> && autorizar #1 #2", Blocks: []Event{{"type": "rich_text"}}, Plain: []Event{{"type": "section"}}})
+	if err != nil || !r.OK || calls != 3 {
+		t.Fatal(calls, r, err)
+	}
+}
+
+// Slack refuses the whole message when any of these limits is passed.
+func TestButtonLimits(t *testing.T) {
+	size := func(v any) int { return len([]rune(slackMap(v).str("text"))) }
+	check := func(blocks []Event) {
+		t.Helper()
+		seen := 0
+		for _, b := range blocks {
+			for _, x := range slackItems(b["elements"]) {
+				if x.str("type") != "button" {
+					continue
+				}
+				seen++
+				c := slackMap(x["confirm"])
+				if size(x["text"]) > 75 || size(c["title"]) > 100 || size(c["text"]) > 300 || size(c["confirm"]) > 30 || size(c["deny"]) > 30 {
+					t.Errorf("%s: %d %d %d", x.str("action_id"), size(x["text"]), size(c["title"]), size(c["text"]))
+				}
+			}
+		}
+		if seen == 0 {
+			t.Error("no buttons checked")
+		}
+	}
+	check(approvalBlocks("x", "", 999999999, true, true))
+	check(approvalBlocks("x", "", 999999999, false, false))
+	_, menu := commandMenu(1)
+	check(menu)
+}
