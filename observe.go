@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -181,7 +182,7 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 		_, err = s.Call(ctx, "chat.update", Event{"channel": ch, "ts": ts, "text": body})
 		receipt = Receipt{OK: err == nil, TS: ts}
 	} else {
-		receipt, err = s.Send(ctx, SlackPost{Channel: ch, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []Event{{"type": "markdown", "text": body}}})
+		receipt, err = reviewNotice(ctx, s.Call, s.Send, e, SlackPost{Channel: ch, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []Event{{"type": "markdown", "text": body}}})
 	}
 	if receipt.RateLimited {
 		_, err = r.DB.Exec("UPDATE review_notifications SET status=?,not_before=? WHERE key=?", state, unixNow()+max(1, receipt.RetryAfter.Seconds()), key)
@@ -196,6 +197,33 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 	}
 	_, err = r.DB.Exec("UPDATE review_notifications SET status=?,message_ts=?,reactions_done=1 WHERE key=?", next, receipt.TS, key)
 	return err
+}
+
+// Outside the bot DM and the work channel other people read the thread, so the
+// notice is shown to the owner alone. If Slack refuses it, usually because the
+// owner is not in that conversation, nothing was posted and it goes to the bot DM.
+func reviewNotice(ctx context.Context, call func(context.Context, string, map[string]any) (Event, error), send Sender, e Event, p SlackPost) (Receipt, error) {
+	if ownerHome(p.Channel) || owner == "" {
+		return send(ctx, p)
+	}
+	params := Event{"channel": p.Channel, "user": owner, "text": p.Text}
+	if p.Thread != "" {
+		params["thread_ts"] = p.Thread
+	}
+	r, err := call(ctx, "chat.postEphemeral", params)
+	var problem *slackProblem
+	if !errors.As(err, &problem) {
+		return Receipt{OK: err == nil && r["ok"] == true}, err
+	}
+	if problem.Code == "ratelimited" {
+		return Receipt{RateLimited: true, RetryAfter: problem.Delay}, nil
+	}
+	if strings.HasPrefix(p.Channel, "C") || strings.HasPrefix(p.Channel, "G") {
+		p.Text += "\nOrigem: <#" + p.Channel + ">"
+		p.Blocks = []Event{{"type": "markdown", "text": p.Text}}
+	}
+	p.Channel, p.Thread = botDM, e.str("mirror_thread_ts")
+	return send(ctx, p)
 }
 func (r Runtime) mark(ctx context.Context, s Slack, e Event, warning bool) {
 	if e.str("kind") == "system_notice" || e.has("_menu_click") {
