@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -142,6 +143,10 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	now := clock()
 	next := "delivery_uncertain"
 	var cause any = "slack:unconfirmed"
+	var refused *slackProblem
+	if errors.As(sendErr, &refused) {
+		cause = "slack:" + refused.Code
+	}
 	switch {
 	case sendErr == nil && receipt.OK && !receipt.RateLimited && receipt.TS != "":
 		next = "done"

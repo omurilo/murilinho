@@ -230,6 +230,13 @@ func slackSend(ctx context.Context, api slackRequest, p SlackPost) (Receipt, err
 		params["blocks"] = p.Plain
 		r, err = api(ctx, "bot_token", "chat.postMessage", params)
 	}
+	if len(p.Plain) != 0 && errors.As(err, &problem) && panelIn(problem.Code, "invalid_blocks", "invalid_blocks_format") {
+		// Last resort: no buttons, but the text says how to answer. Escaped,
+		// because outside a block a command could mention people.
+		delete(params, "blocks")
+		params["text"], params["mrkdwn"] = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(p.Text), false
+		r, err = api(ctx, "bot_token", "chat.postMessage", params)
+	}
 	if errors.As(err, &problem) && problem.Code == "ratelimited" {
 		return Receipt{RateLimited: true, RetryAfter: problem.Delay}, nil
 	}

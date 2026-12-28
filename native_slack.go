@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// Slack refuses the whole message when a confirmation passes 300 characters.
+const talkConfirm = "Daqui para frente, esta conversa roda sem perguntar: edições, comandos, push em branch de trabalho e PRs. Continuam perguntando: merge, push na main, deploy, mudança em cluster ou nuvem, credenciais e mensagens."
+
 func approvalBlocks(text, target string, aid int64, whole, own bool) []Event {
 	plain := func(s string) Event { return Event{"type": "plain_text", "text": s, "emoji": false} }
 	value := strconv.FormatInt(aid, 10)
@@ -20,7 +23,7 @@ func approvalBlocks(text, target string, aid int64, whole, own bool) []Event {
 	run["confirm"] = Event{"title": plain("Liberar o pedido todo"), "text": plain("As próximas ações deste pedido rodam sem perguntar até ele terminar, inclusive gravações. Mensagens em seu nome e ações que parecem acessar credenciais continuam perguntando."), "confirm": plain("Liberar tudo"), "deny": plain("Voltar")}
 	talk := button("talk", "Liberar a conversa", "")
 	delete(talk, "style")
-	talk["confirm"] = Event{"title": plain("Liberar a conversa"), "text": plain("Daqui para frente, esta conversa roda sem perguntar: edições, comandos, commits, push em branch de trabalho e PRs, inclusive nos próximos pedidos dela. " + talkAsks), "confirm": plain("Liberar conversa"), "deny": plain("Voltar")}
+	talk["confirm"] = Event{"title": plain("Liberar a conversa"), "text": plain(talkConfirm), "confirm": plain("Liberar conversa"), "deny": plain("Voltar")}
 	out := []Event{{"type": "section", "text": plain(text)}}
 	if target != "" {
 		out = append(out, Event{"type": "section", "text": Event{"type": "mrkdwn", "text": target}})
