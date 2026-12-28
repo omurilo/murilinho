@@ -110,7 +110,10 @@ func (s *providerStream) claude() error {
 			if ev.str("subtype") == "init" {
 				if s.request.Investigation {
 					tools, ok := ev["tools"].([]any)
-					if !ok || len(tools) > 0 || ev.has("mcp_servers") || ev.has("plugins") {
+					// Plugins sempre aparecem (embutidos e gerenciados pela organização
+					// não têm como ser desligados); o isolamento é medido pelo que o
+					// modelo consegue acionar: ferramentas, MCP, skills e comandos.
+					if !ok || len(tools) > 0 || ev.has("mcp_servers") || ev.has("skills") || ev.has("slash_commands") {
 						return providerFailure("isolation_unconfirmed")
 					}
 					isolated = true

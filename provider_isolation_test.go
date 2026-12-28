@@ -66,6 +66,19 @@ func TestProviderClaudeInvestigation(t *testing.T) {
 			t.Fatal(err, tools)
 		}
 	}
+	// O init real traz plugins embutidos/gerenciados mesmo sem nada acionável;
+	// skills, comandos ou MCP expostos continuam reprovando o isolamento.
+	for extra, isolated := range map[string]bool{"plugins": true, "skills": false, "slash_commands": false, "mcp_servers": false} {
+		p := fakeProvider(t, "claude")
+		p.request.Investigation = true
+		p.hook = func(ev Event) {
+			p.incoming <- Event{"type": "system", "subtype": "init", "tools": []any{}, "mcp_servers": []any{}, "skills": []any{}, extra: []any{Event{"name": "x"}}, "session_id": "temporary"}
+			p.incoming <- Event{"type": "result", "subtype": "success", "result": "analysis"}
+		}
+		if err := p.execute(); (err == nil) != isolated {
+			t.Fatal(err, extra)
+		}
+	}
 	for _, motor := range []string{"codex", "claude"} {
 		p := fakeProvider(t, motor)
 		p.request.Investigation = true
