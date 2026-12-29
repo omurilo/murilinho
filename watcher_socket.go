@@ -75,6 +75,8 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 				if err := w.emit(e); err != nil {
 					return err
 				}
+			} else if ok, link := parallelClick(ctx, w.db, payload); ok {
+				go dismissQuestion(ctx, link)
 			} else if update := approvalClick(ctx, w.db, payload); update != nil {
 				select {
 				case w.decisions <- update:

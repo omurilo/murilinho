@@ -148,6 +148,8 @@ O pedido de aprovação de ferramenta espera 1h30min por padrão. Ajuste com `pr
 
 Quando o prazo vence, os botões somem e a mensagem vira um alerta com **Renovar pedido**. O clique devolve o pedido à fila de onde parou, e a ação pendente pede aprovação de novo. Renovar não libera nada por si só.
 
+Se você manda outra mensagem numa thread que já tem um pedido rodando, depois da janela de steering, o bot pergunta só para você o que fazer: **Processar em paralelo** ou **Aguardar a vez**. A pergunta some com o clique. Em paralelo, o pedido roda na hora, em sessão própria, com o histórico da thread e o contexto compartilhado, mas sem ver o que o outro pedido está fazendo. Sem resposta, ele espera a vez, como antes.
+
 Enquanto trabalha, o bot mostra no status da thread a etapa atual, como `Validando o build · Rodar os testes`. O status é temporário e some com a resposta. Em threads que outras pessoas leem, ele mostra só que está trabalhando.
 
 **Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.

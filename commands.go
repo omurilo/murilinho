@@ -158,9 +158,11 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 		return delegateRead(tx, id, stamp)
 	}
 	if getConf(tx, "steering_enabled", "1") == "1" {
-		return steer(tx, id, e, "message", "")
+		if err := steer(tx, id, e, "message", ""); err != nil {
+			return err
+		}
 	}
-	return nil
+	return offerParallel(tx, id, e, stamp)
 }
 func steer(tx *sql.Tx, id int64, e Event, kind, model string) error {
 	var parent int64
