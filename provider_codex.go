@@ -42,6 +42,7 @@ func (c *codexTransport) server(ev Event) (bool, error) {
 			approved = (safeProviderApproval(c.request.Auto, method, params) || safeProviderApproval(c.request.Approve, method, params)) && c.ctx.Err() == nil
 		}
 		c.deadline = c.deadline.Add(time.Since(start))
+		c.alive()
 		decision := "decline"
 		if approved {
 			decision = "accept"

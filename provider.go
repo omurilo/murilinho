@@ -117,6 +117,8 @@ type providerStream struct {
 	refused         int
 	tools           map[string]string
 	deadline, beat  time.Time
+	active          time.Time
+	activeHeld      time.Duration
 }
 
 func (s *providerStream) observe(v Event) error {
@@ -193,13 +195,31 @@ func providerReset(raw any) float64 {
 	visit(raw)
 	return latest
 }
-func (s *providerStream) check() error {
-	deadline := s.deadline
-	if s.request.Held != nil {
-		deadline = deadline.Add(s.request.Held())
+
+// A request stops when the engine goes quiet, not because the work is long.
+// The time waiting for the owner counts in neither limit.
+const (
+	quietLimit = 30 * time.Minute
+	runLimit   = 3 * time.Hour
+	reasonTime = "time_limit"
+)
+
+func (s *providerStream) waited() time.Duration {
+	if s.request.Held == nil {
+		return 0
 	}
-	if s.ctx.Err() != nil || time.Now().After(deadline) {
+	return s.request.Held()
+}
+
+func (s *providerStream) alive() { s.active, s.activeHeld = time.Now(), s.waited() }
+
+func (s *providerStream) check() error {
+	if s.ctx.Err() != nil {
 		return providerFailure("transport_error")
+	}
+	held := s.waited()
+	if now := time.Now(); now.After(s.deadline.Add(held)) || !s.active.IsZero() && now.After(s.active.Add(quietLimit+held-s.activeHeld)) {
+		return providerFailure(reasonTime)
 	}
 	if time.Since(s.beat) >= 3*time.Second {
 		s.beat = time.Now()
@@ -218,6 +238,7 @@ func (s *providerStream) read() (Event, error) {
 		if !ok {
 			return nil, providerFailure("transport_error")
 		}
+		s.alive()
 		return ev, nil
 	case <-time.After(100 * time.Millisecond):
 		return nil, nil
@@ -236,7 +257,11 @@ func (s *providerStream) execute() (err error) {
 	}
 	s.tracked = map[string]string{}
 	s.beat = time.Now()
-	s.deadline = s.beat.Add(30 * time.Minute)
+	s.deadline = s.beat.Add(runLimit)
+	if s.request.Investigation {
+		s.deadline = s.beat.Add(quietLimit)
+	}
+	s.alive()
 	s.session = s.request.Session
 	defer func() {
 		for id, st := range s.tracked {

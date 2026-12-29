@@ -143,7 +143,7 @@ O histórico vem de `conversations.replies`, só o que é mais novo que a últim
 
 Cada conversa tem uma sessão por motor (tabela `sessions`), então trocar de motor não mistura os históricos. O que acompanha a troca é o contexto compartilhado: ao fim de cada resposta, o motor devolve o bloco `murilinho_context_v1` com objetivo, resumo, decisões, concluídos, pendências e referências, que o controlador guarda em `shared_handoffs` e entrega ao próximo atendimento.
 
-A execução tem limite de 30 minutos, descontado o tempo esperando aprovação do dono.
+A execução para depois de 30 minutos sem nenhum evento do motor, ou de 3 horas no total. O tempo esperando aprovação do dono não conta. Consultas em paralelo têm limite total de 30 minutos. A causa é `run:time_limit`, que pode se repetir sem travar a retomada, e o aviso traz o botão **Continuar** (`timelimit.go`), que recoloca o pedido na fila sem conceder permissão.
 
 ### O que leva a revisão
 

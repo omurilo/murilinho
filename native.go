@@ -126,6 +126,7 @@ func (s *providerStream) claudeApproval(ev Event) error {
 				message = "Ação não executada: não pode ser exibida para aprovação remota. Não tente contornar. Divida em etapas menores e literais ou explique ao usuário o que falta."
 			}
 			s.deadline = s.deadline.Add(time.Since(start))
+			s.alive()
 		}
 		if accepted {
 			reply["response"] = Event{"behavior": "allow", "updatedInput": req["input"]}

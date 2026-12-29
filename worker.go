@@ -126,6 +126,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		if j.Reason == "review_resume" && !readOnly && lapsedBefore(r.DB, j.ID) {
 			prompt += renewPrompt
 		}
+		if j.Reason == "review_resume" && !readOnly && stoppedByTime(r.DB, j.ID) {
+			prompt += timePrompt
+		}
 		if reader {
 			prompt += "\nPEDIDO DELEGADO. O controlador confirmou que o proprietário deu a <@" + e.str("user") + "> o acesso leitura. Atenda só com consultas: não altere estado em nenhum sistema, não envie mensagens, não leia nem revele segredos, não mude regras. Cada ferramenta passa pelo controlador. Se o pedido exigir alteração, não tente: explique que isso depende do proprietário e use outcome blocked."
 		} else if guest {
@@ -260,6 +263,8 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			cause = "approval:manual_required"
 		case "computer_use":
 			cause = "tool_permission:computer_use"
+		case reasonTime:
+			cause = causeTime
 		default:
 			cause = "transport:" + pe.Reason
 		}
