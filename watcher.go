@@ -205,7 +205,7 @@ func newSlackWatcher(root string, api slackRequest, now time.Time) (*slackWatche
 	if w.botLast, err = watchCursor(root, "bot_last_ts", stamp); err != nil {
 		return nil, err
 	}
-	if w.state, err = watchLoad(filepath.Join(root, "all_state.json"), Event{"start": stamp, "bm_since": stamp, "rr": 0, "ch": Event{}, "mt": Event{}, "bt": Event{}}); err != nil {
+	if w.state, err = watchLoad(filepath.Join(root, "all_state.json"), Event{"start": stamp, "bm_since": stamp, "own": stamp, "rr": 0, "ch": Event{}, "mt": Event{}, "bt": Event{}}); err != nil {
 		return nil, err
 	}
 	// A newly installed profile must not execute replies sent before enrollment.
