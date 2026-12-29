@@ -56,7 +56,7 @@ func panelState(db *sql.DB, root string) (Event, error) {
 	for _, j := range jobs {
 		e := panelDecode(j.str("event"))
 		delete(j, "event")
-		j["title"] = panelClean(e.str("text"), 180)
+		j["title"] = panelText(e.str("text"), 180)
 		j["permalink"] = panelPermalink(e)
 		j["usage"] = panelDecode(j.str("usage_json"))
 		delete(j, "usage_json")
@@ -71,7 +71,7 @@ func panelState(db *sql.DB, root string) (Event, error) {
 		return nil, err
 	}
 	for _, p := range progress {
-		p["label"] = panelClean(p.str("label"), 1500)
+		p["label"] = panelText(p.str("label"), 1500)
 	}
 	result["progress"] = progress
 	var fs syscall.Statfs_t
@@ -145,7 +145,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	if answer == "" {
 		answer = job.str("response")
 	}
-	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": panelClean(e.str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": panelClean(diag, 1500), "version": panelNum(rev["version"]), "notes": panelClean(rev.str("notes"), 2000), "review_result": panelClean(answer, 4000), "user_dm_access": panelOwner(e) && (e.has("_personal_dm") || strings.HasPrefix(e.str("channel"), "D")) && e.str("channel") != botDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": panelFlag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.str("status")) && panelOwner(e)}
+	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": panelText(e.str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": panelText(diag, 1500), "version": panelNum(rev["version"]), "notes": panelText(rev.str("notes"), 2000), "review_result": panelText(answer, 4000), "user_dm_access": panelOwner(e) && (e.has("_personal_dm") || strings.HasPrefix(e.str("channel"), "D")) && e.str("channel") != botDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": panelFlag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.str("status")) && panelOwner(e)}
 	if e.str("kind") == "request" && e["user"] == nil && canPropose(job.str("status")) {
 		out["authorization_can_propose"] = true
 	}
@@ -176,14 +176,14 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	}
 	for _, s := range out["steps"].([]Event) {
 		s["detail_available"] = panelFlag(s["detail_available"])
-		s["operation"] = panelClean(s.str("operation"), 1000)
-		s["verified_note"] = panelClean(s.str("verified_note"), 2000)
+		s["operation"] = panelText(s.str("operation"), 1000)
+		s["verified_note"] = panelText(s.str("verified_note"), 2000)
 	}
 	for _, r := range out["timeline"].([]Event) {
-		r["label"] = panelClean(r.str("label"), 1500)
+		r["label"] = panelText(r.str("label"), 1500)
 	}
 	for _, r := range out["audit"].([]Event) {
-		r["notes"] = panelClean(r.str("notes"), 2000)
+		r["notes"] = panelText(r.str("notes"), 2000)
 	}
 	for _, a := range out["authorizations"].([]Event) {
 		if panelIn(a.str("status"), "pending", "granted") && panelTime(a["expires_at"]) <= panelNow() {
@@ -317,6 +317,11 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				_, _ = io.WriteString(w, strings.ReplaceAll(monitorHTML, "Murilinho · Central de operações", html.EscapeString(agentName)+" · Central de operações"))
 				return
+			case panelRead.MatchString(path) && r.URL.Path == "/api/activity":
+				result, err = panelActivity(db, r.URL.Query())
+			case panelRead.MatchString(path):
+				id, _ = strconv.ParseInt(strings.TrimPrefix(path, "/api/steps/"), 10, 64)
+				result, err = panelStep(db, id)
 			case path == "/api/state":
 				result, err = panelState(db, root)
 			case m != nil && m[2] == "":

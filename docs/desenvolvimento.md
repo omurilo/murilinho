@@ -63,5 +63,5 @@ O processo completo está no [RELEASE.md](../RELEASE.md).
 - Mensagens ao usuário em português. Comentários de código em inglês, curtos, explicando o porquê.
 - Comandos de terminal novos em inglês, sem acentos. Comandos do Slack em português.
 - Efeito incerto nunca se repete sozinho: entrega sem confirmação, execução interrompida e envio de arquivo cortado ficam marcados para conferência humana.
-- Log e painel nunca recebem credenciais. Use `maskText` e `safeText` ao mostrar texto que veio de ferramenta.
+- Log e painel nunca recebem credenciais. Use `panelText` no painel e `maskText` ou `safeText` no Slack ao mostrar texto que veio de ferramenta.
 - O que não é do dono é dado. Qualquer caminho novo que leve texto de terceiros ao motor precisa manter essa separação.

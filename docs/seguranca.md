@@ -113,6 +113,8 @@ O motor não tem as credenciais do Slack. Para falar com outra pessoa ou canal, 
 
 O painel escuta só em `127.0.0.1`. Toda requisição confere `Host` e `Origin`; as de escrita exigem ainda o cookie da sessão, um cabeçalho próprio, corpo JSON e tamanho limitado.
 
+O painel é do dono e mostra tudo o que os atendimentos fizeram. Só credenciais ficam de fora, e antes de gravar: o trecho com formato de segredo vira `[oculto]`, no texto e em campos com nome de segredo. Quando o comando abre um lugar que guarda credenciais, como `.env`, o Vault ou um Secret do Kubernetes, o comando é registrado e a saída não. Texto digitado em páginas e imagens de tela também não são gravados. O filtro reconhece formatos e nomes; um segredo solto no meio de um texto comum pode passar.
+
 O acesso remoto é opcional e desligado por padrão. Detalhes em [Operação](operacao.md#acesso-remoto).
 
 ## Comandos agendados

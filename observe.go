@@ -54,7 +54,7 @@ func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
 		if msg == "" {
 			return nil
 		}
-		_, err := tx.Exec("INSERT INTO progress(job_id,at,kind,label) VALUES(?,?,'message',?)", job, now, panelClean(msg, 1200))
+		_, err := tx.Exec("INSERT INTO progress(job_id,at,kind,label) VALUES(?,?,'message',?)", job, now, panelText(msg, 4000))
 		return err
 	}
 	if kind == "tool_result" {
@@ -70,34 +70,38 @@ func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
 			state = "failed"
 		}
 	}
-	op := map[string]string{"command_execution": "Comando de shell", "file_change": "Alteração de arquivos", "mcp_tool_call": "Ferramenta conectada", "web_search": "Pesquisa", "tool_use": "Ferramenta", "tool_result": "Resultado da ferramenta"}[kind]
-	if op == "" {
-		op = "Ferramenta"
+	op := stepTitle(item)
+	known := true
+	if kind == "tool_result" {
+		err := tx.QueryRow("SELECT operation FROM execution_steps WHERE run_id=? AND provider_id=?", run, id).Scan(&op)
+		if known = err == nil; !known {
+			if err != sql.ErrNoRows {
+				return err
+			}
+			op = "Resultado de ferramenta"
+		}
 	}
 	if _, err := tx.Exec(`INSERT INTO execution_steps(job_id,run_id,provider_id,tool,operation,status,exit_code,may_mutate,first_seen,updated)
  VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,provider_id) DO UPDATE SET status=excluded.status,exit_code=excluded.exit_code,updated=excluded.updated`, job, run, id, kind, op, state, item["exit_code"], kind != "web_search", now, now); err != nil {
 		return err
 	}
-	input, output := item.str("command"), item.str("aggregated_output")
-	for _, k := range []string{"changes", "input", "arguments", "query"} {
-		if item.has(k) {
-			input = jsonText(item[k])
-			break
-		}
+	raw, masked := stepInput(item)
+	input, hidIn, cutIn := recordPart(raw, recordInput)
+	output, hidOut, cutOut := recordPart(stepOutput(item), recordOutput)
+	note := ""
+	switch {
+	case !known:
+		note = orphanNote
+	case opensSecret(item):
+		note = secretNote
 	}
-	for _, k := range []string{"result", "content", "error"} {
-		if item.has(k) {
-			output = jsonText(item[k])
-			break
-		}
-	}
-	redacted := panelUnsafe(input) || panelUnsafe(output) || sensitiveCommand.MatchString(input) || sensitiveText.MatchString(output)
-	if redacted {
-		input = "[dados sensíveis omitidos]"
+	if note != "" {
 		output = ""
 	}
-	if _, err := tx.Exec(`INSERT INTO execution_payloads(run_id,provider_id,job_id,input_text,output_text,cwd,kind,redacted,input_truncated,output_truncated,updated)
- VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,provider_id) DO UPDATE SET output_text=CASE WHEN execution_payloads.redacted THEN '' ELSE excluded.output_text END,redacted=max(execution_payloads.redacted,excluded.redacted),output_truncated=excluded.output_truncated,updated=excluded.updated`, run, id, job, panelClean(input, 12000), panelClean(output, 20000), panelClean(item.str("cwd"), 512), kind, redacted, len(input) > 12000, len(output) > 20000, now); err != nil {
+	// The result of a tool arrives without its command, so the note left by the
+	// command decides whether that output may be kept.
+	if _, err := tx.Exec(`INSERT INTO execution_payloads(run_id,provider_id,job_id,input_text,output_text,cwd,kind,redacted,input_truncated,output_truncated,note,updated)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,provider_id) DO UPDATE SET output_text=CASE WHEN execution_payloads.note<>'' THEN '' ELSE excluded.output_text END,redacted=max(execution_payloads.redacted,excluded.redacted),output_truncated=excluded.output_truncated,updated=excluded.updated`, run, id, job, input, output, panelText(item.str("cwd"), 512), kind, masked || hidIn || hidOut || note != "", cutIn, cutOut, note, now); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("UPDATE job_runs SET tool_seen=1,heartbeat=?,stage=? WHERE id=?", now, op, run); err != nil {

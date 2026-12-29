@@ -65,7 +65,9 @@ Para manutenção sem cortar trabalho: `drain`, esperar `status` mostrar o contr
 
 ## Painel
 
-Local, em `http://127.0.0.1:8765` por padrão (a porta fica em `config`). Mostra a fila, as execuções, a capacidade, as atualizações e a atividade recente. No detalhe de um pedido ficam as etapas, as autorizações, o diagnóstico e o formulário de revisão.
+Local, em `http://127.0.0.1:8765` por padrão (a porta fica em `config`). Mostra a fila, as execuções, a capacidade, as atualizações e a atividade recente. A tela **Atividade** lista mensagens, ferramentas e aprovações de todos os atendimentos, com filtros, busca por texto, comando ou `#pedido` e histórico completo em **Carregar mais antigas**. Clicar em uma linha abre a entrada, a saída, a pasta, a duração e a execução; o número leva ao pedido.
+
+No detalhe de um pedido ficam as etapas, as autorizações, o diagnóstico e o formulário de revisão.
 
 Ações de revisão: retomar, conferir, salvar, concluir, validar a leitura do contexto e registrar a resolução. Se a mesma causa de falha se repete depois de uma retomada, a próxima fica bloqueada até alguém registrar o que mudou.
 
