@@ -24,7 +24,7 @@ O Murilinho é um controlador em Go, de um único processo e um único pacote (`
 | Slack | `slack.go`, `slack_app.go`, `slack_context.go`, `watcher.go`, `watcher_poll.go`, `watcher_socket.go`, `watcher_mirror.go`, `delivery.go` |
 | Permissões e aprovações | `permission.go`, `approval.go`, `native.go`, `native_slack.go`, `notice.go`, `access.go` |
 | Mensagens e arquivos | `message.go`, `files.go`, `work.go` |
-| Painel e acesso remoto | `panel.go`, `panel_review.go`, `monitor.html`, `remote.go`, `tunnel.go`, `observe.go`, `report.go` |
+| Painel e acesso remoto | `panel.go`, `activity.go`, `panel_review.go`, `monitor.html`, `remote.go`, `tunnel.go`, `observe.go`, `report.go` |
 | Atualização e release | `updates.go`, `upgrade.go`, `release.go`, `release_key.go`, `package.sh`, `check-release.sh` |
 
 ## Como manter
