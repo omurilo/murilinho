@@ -8,6 +8,7 @@ O princípio do projeto: só o dono dá ordens, e o controlador decide o que o m
 | --- | --- |
 | Dono | Completo, sujeito ao modo de permissão |
 | Pessoa com `leitura` delegada | Só leitura; toda ferramenta passa pelo controlador |
+| Pessoa com `implementar` delegado | Consulta e mudança de código em cópia de trabalho; toda ferramenta passa pelo controlador |
 | Outra pessoa | Sem ferramentas |
 | Consulta independente, conferência e perfis legados | Só leitura |
 
@@ -91,7 +92,17 @@ Quando a execução termina, a rotina `lapse` (`renew.go`) troca a mensagem no S
 
 ### Pessoa com leitura delegada
 
-Leituras seguras passam sozinhas, exceto ferramentas MCP, que leriam as contas do dono. A própria pessoa pode aprovar um comando de shell que não pareça alteração nem toque segredos; o aviso chega na thread dela, só com liberar e bloquear. Todo o resto vai para o dono.
+Leituras seguras passam sozinhas, exceto ferramentas MCP, que leriam as contas do dono. A própria pessoa pode aprovar um comando de shell que não pareça alteração nem toque segredos; o aviso chega na thread dela, só com liberar e bloquear. Todo o resto vai para o dono. Se ele escolher "Liberar o pedido todo", as próximas ações daquela execução rodam, menos credenciais e arquivos privados do perfil.
+
+`guestPrivate` (`access_build.go`) fecha os arquivos do perfil, como `events.log`, o banco e os anexos de outros pedidos, mesmo para leitura: eles guardam conversas do dono. Só os `.md` da raiz ficam abertos.
+
+### Pessoa com `implementar` delegado
+
+Inclui a leitura delegada. Além disso, `buildHeld` libera o que uma conversa liberada libera (`talkHeld`), com três limites a mais: conectores sempre perguntam, edição de arquivo só em `tmp/`, `/tmp` ou nos arquivos do próprio pedido, e cluster nunca é liberado. O gate faz a segunda leitura, e `SERIOUS` ou `CLUSTER` perguntam. Toda pergunta vai para o dono, com o motivo.
+
+O acesso é conferido de novo a cada ação, então retirar vale para o pedido em andamento. No modo `perguntar`, nada passa sozinho. O motor não recebe a ferramenta de mensagens, o navegador nem a sessão do dono. Cada pedido fica em `access_audit`.
+
+Limites conhecidos: a trava de pasta vale para as ferramentas de edição. Um comando de shell que escreva em outro checkout depende da instrução do prompt e do gate. Testes e builds executam código do repositório com a conta do dono.
 
 ## Envio de mensagens
 

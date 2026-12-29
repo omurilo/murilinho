@@ -426,7 +426,8 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 		delete(view, "request")
 	}
 	view["ping"] = owner
-	if held, ok := params["_held"].([]string); ok {
+	held, asked := params["_held"].([]string)
+	if asked && panelOwner(origin) {
 		view["info"] = heldNote(held)
 		notice["approval_held"] = map[bool]string{true: "cluster", false: "fixed"}[onlyCluster(held)]
 	}
@@ -436,7 +437,12 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	if !panelOwner(origin) {
 		who := origin.str("user")
 		notice["approval_guest"] = true
-		if readerMayApprove(method, params) {
+		if builds(tx, origin) {
+			view["lead"] = "Pedido de <@" + who + ">, que tem acesso para implementar. Esta ação fica com você."
+			if len(held) > 0 {
+				view["info"] = "Por que pergunta: " + strings.Join(held, "; ") + "."
+			}
+		} else if params["_private"] != true && readerMayApprove(method, params) {
 			// The reader answers where they asked. The owner can still decide in the DM.
 			notice["channel"], notice["thread_ts"], notice["approver"] = origin.str("channel"), origin.thread(), who
 			delete(view, "ping")

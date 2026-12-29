@@ -283,7 +283,7 @@ func (s *providerStream) codex() error {
 		params["sandbox"] = "read-only"
 		params["approvalPolicy"] = "never"
 	}
-	if s.request.Reader {
+	if s.request.Reader && !s.request.Builder {
 		// Nothing is written without a decision, not even in the workspace.
 		params["sandbox"] = "read-only"
 	}
