@@ -136,6 +136,8 @@ func queueReview(tx *sql.Tx, j Job, cause string) error {
 		msg = "Um comando foi bloqueado porque parece ataque ou prompt injection. Confira a origem antes de retomar."
 	case cause == causeLapsed:
 		msg = "A aprovação venceu sem resposta. Retome pelo painel para ela ser pedida de novo."
+	case cause == causeTime:
+		msg = timeNotice
 	case cause == "reconciled":
 		msg = "Conferência concluída. Revise o resultado antes de continuar."
 	}
@@ -174,6 +176,14 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 	}
 	subject := strings.NewReplacer("<", "", " >", "", ">", "", "@", "", "\n", " ").Replace(panelClean(e.str("text"), 100))
 	body := fmt.Sprintf("⚠️ Pedido #%d em revisão · %s\n%s. %s\n<%s/#job-%d|Abrir detalhes>", id, subject, reason, msg, base, id)
+	blocks := []Event{{"type": "markdown", "text": body}}
+	if reason == causeTime {
+		body = fmt.Sprintf("⏱️ Pedido #%d parou pelo tempo · %s\n%s\n<%s/#job-%d|Abrir detalhes>", id, subject, msg, base, id)
+		blocks = []Event{{"type": "markdown", "text": body}}
+		if ownerHome(ch) && panelOwner(e) {
+			blocks = continueBlocks(body, id)
+		}
+	}
 	if _, err = r.DB.Exec("UPDATE review_notifications SET status='sending' WHERE key=?", key); err != nil {
 		return err
 	}
@@ -182,7 +192,7 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 		_, err = s.Call(ctx, "chat.update", Event{"channel": ch, "ts": ts, "text": body})
 		receipt = Receipt{OK: err == nil, TS: ts}
 	} else {
-		receipt, err = reviewNotice(ctx, s.Call, s.Send, e, SlackPost{Channel: ch, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []Event{{"type": "markdown", "text": body}}})
+		receipt, err = reviewNotice(ctx, s.Call, s.Send, e, SlackPost{Channel: ch, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: blocks})
 	}
 	if receipt.RateLimited {
 		_, err = r.DB.Exec("UPDATE review_notifications SET status=?,not_before=? WHERE key=?", state, unixNow()+max(1, receipt.RetryAfter.Seconds()), key)

@@ -211,5 +211,8 @@ func approvalClick(ctx context.Context, db *sql.DB, p Event) Event {
 	if update := renewClick(ctx, db, p); update != nil {
 		return update
 	}
+	if update := continueClick(ctx, db, p); update != nil {
+		return update
+	}
 	return nativeClick(ctx, db, p)
 }
