@@ -170,7 +170,7 @@ func TestMessageNotice(t *testing.T) {
 	if n := len([]rune(msg)); n > 3000 {
 		t.Fatal("Slack would refuse the approval", n)
 	}
-	for _, want := range []string{"EM SEU NOME", "notifica um grupo", "Maria Teste (UMARIA001)", text} {
+	for _, want := range []string{"EM SEU NOME", "notifica um grupo", "Para: <@UMARIA001>", text} {
 		if !strings.Contains(msg, want) {
 			t.Error("missing", want[:min(20, len(want))])
 		}

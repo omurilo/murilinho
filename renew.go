@@ -64,7 +64,7 @@ func renewBlocks(text string, aid int64) []Event {
 	plain := func(s string) Event { return Event{"type": "plain_text", "text": s, "emoji": false} }
 	value := strconv.FormatInt(aid, 10)
 	return []Event{
-		{"type": "section", "text": plain(text)},
+		{"type": "rich_text", "elements": []Event{{"type": "rich_text_section", "elements": people(text, "")}}},
 		{"type": "actions", "block_id": "approval_" + value, "elements": []Event{{"type": "button", "action_id": "approval_renew", "text": plain("Renovar pedido"), "value": value, "style": "primary"}}},
 	}
 }

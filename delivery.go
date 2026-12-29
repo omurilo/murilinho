@@ -103,7 +103,12 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		}
 		if view := slackMap(event["approval_view"]); view.str("title") != "" {
 			post.Plain = post.Blocks
-			post.Blocks = append([]Event{viewBlock(view)}, post.Blocks[1:]...)
+			rest := post.Blocks[1:]
+			if view.str("to") != "" {
+				// The view already names the person, so only the buttons follow.
+				rest = rest[len(rest)-1:]
+			}
+			post.Blocks = append([]Event{viewBlock(view)}, rest...)
 		}
 	}
 	if view := slackMap(event["alert_view"]); view.str("title") != "" && event.str("kind") == "system_notice" {

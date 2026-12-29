@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -24,9 +25,55 @@ func noticeLine(s string, n int) string {
 	s, _ = maskText(strings.Join(strings.Fields(mention.ReplaceAllString(s, "")), " "))
 	r := []rune(s)
 	if len(r) > n {
-		return string(r[:n]) + "…"
+		s = string(r[:n])
+		// Half a mention would show as a raw ID.
+		if i := strings.LastIndex(s, "<@"); i >= 0 && !strings.Contains(s[i:], ">") {
+			s = s[:i]
+		}
+		return s + "…"
 	}
 	return s
+}
+
+var personMention = regexp.MustCompile(`<@([UW][A-Z0-9]{5,})(?:\|[^<>]*)?>`)
+
+// people turns the person mentions of a line into elements Slack shows by
+// name. Everything else stays literal, including channel and group mentions.
+func people(s, style string) []Event {
+	var out []Event
+	text := func(s string) {
+		if s == "" {
+			return
+		}
+		e := Event{"type": "text", "text": s}
+		if style != "" {
+			e["style"] = Event{style: true}
+		}
+		out = append(out, e)
+	}
+	at := 0
+	for _, m := range personMention.FindAllStringSubmatchIndex(s, -1) {
+		text(s[at:m[0]])
+		out = append(out, Event{"type": "user", "user_id": s[m[2]:m[3]]})
+		at = m[1]
+	}
+	text(s[at:])
+	return out
+}
+
+// mentioned lists, once each, the people a message notifies.
+func mentioned(s string) string {
+	var out []string
+	for _, m := range personMention.FindAllStringSubmatch(s, -1) {
+		if who := "<@" + m[1] + ">"; !panelIn(who, out...) {
+			out = append(out, who)
+		}
+	}
+	// The plain layout has a size limit, and the text itself is always complete.
+	if n := len(out) - 10; n > 0 {
+		return fmt.Sprintf("%s e mais %d", strings.Join(out[:10], ", "), n)
+	}
+	return strings.Join(out, ", ")
 }
 
 // The proposal is already masked. The description comes from the engine, so
@@ -46,6 +93,13 @@ func approvalView(label, proposal, request string, job, aid, minutes int64) Even
 	if p.str("target") != "" && p.str("text") != "" && p["input"] == nil {
 		_, body := messageNotice(p)
 		view["info"], view["code"], _ = strings.Cut(body, "\n\n")
+		if id := p.str("person"); personMention.MatchString("<@" + id + ">") {
+			// The mention replaces the name and the ID of the first line.
+			view["to"] = "<@" + id + ">"
+			_, view["info"], _ = strings.Cut(view.str("info"), "\n")
+		}
+		// The text below is literal, so the people in it are named apart.
+		view["tags"] = mentioned(p.str("text"))
 		return view
 	}
 	in := providerObject(p["input"])
@@ -108,8 +162,14 @@ func viewText(v Event) string {
 	if v.str("why") != "" {
 		out += "\nMotivo, segundo o motor: " + v.str("why")
 	}
+	if v.str("to") != "" {
+		out += "\nPara: " + v.str("to")
+	}
 	if v.str("info") != "" {
 		out += "\n" + v.str("info")
+	}
+	if v.str("tags") != "" {
+		out += "\nMarca no texto: " + v.str("tags")
 	}
 	out += "\n\n" + v.str("code")
 	if v.str("cut") != "" {
@@ -122,7 +182,8 @@ func viewText(v Event) string {
 }
 
 // viewBlock uses rich text because its content is literal: nothing in a
-// command can close the code block, mention someone or become a link.
+// command can close the code block, mention someone or become a link. Only the
+// lines around it name people.
 func viewBlock(v Event) Event {
 	text := func(s string, style string) Event {
 		e := Event{"type": "text", "text": s}
@@ -134,7 +195,7 @@ func viewBlock(v Event) Event {
 	line := func(parts ...Event) Event { return Event{"type": "rich_text_section", "elements": parts} }
 	out := []Event{}
 	if v.str("lead") != "" {
-		out = append(out, line(text(v.str("lead")+"\n", "")))
+		out = append(out, line(people(v.str("lead")+"\n", "")...))
 	}
 	title := line(text(v.str("title")+"\n", "bold"))
 	if v.str("ping") != "" {
@@ -142,13 +203,19 @@ func viewBlock(v Event) Event {
 		title = line(Event{"type": "user", "user_id": v.str("ping")}, text(" "+v.str("title")+"\n", "bold"))
 	}
 	out = append(out, title)
-	for _, f := range [][2]string{{"request", "Pedido: "}, {"why", "Motivo, segundo o motor: "}} {
-		if v.str(f[0]) != "" {
-			out = append(out, line(text(f[1], "bold"), text(v.str(f[0])+"\n", "")))
+	for _, f := range [][2]string{{"request", "Pedido: "}, {"why", "Motivo, segundo o motor: "}, {"to", "Para: "}, {"info", ""}, {"tags", "Marca no texto: "}} {
+		if v.str(f[0]) == "" {
+			continue
 		}
-	}
-	if v.str("info") != "" {
-		out = append(out, line(text(v.str("info")+"\n", "")))
+		parts := people(v.str(f[0])+"\n", "")
+		if f[0] == "info" {
+			// It may carry a name someone chose. Only "to" says who receives.
+			parts = []Event{text(v.str("info")+"\n", "")}
+		}
+		if f[1] != "" {
+			parts = append([]Event{text(f[1], "bold")}, parts...)
+		}
+		out = append(out, line(parts...))
 	}
 	if strings.TrimSpace(v.str("code")) != "" {
 		out = append(out, Event{"type": "rich_text_preformatted", "elements": []Event{text(v.str("code"), "")}})
