@@ -11,11 +11,14 @@ import (
 
 // Everything belongs to the owner. A grant delegates one capability to one
 // Slack user, optionally for a limited time. Nothing else is delegable.
-const capRead = "leitura"
+const (
+	capRead  = "leitura"
+	capBuild = "implementar" // includes consulting
+)
 
-// Capability name to the local command it unlocks. capRead unlocks tools.
-var capabilities = map[string]string{capRead: "", "fila": "queue", "economia": "economy", "modelo": "model", "paralelo": "parallel", "steering": "steering"}
-var capabilityOrder = []string{capRead, "fila", "economia", "modelo", "paralelo", "steering"}
+// Capability name to the local command it unlocks. capRead and capBuild unlock tools.
+var capabilities = map[string]string{capRead: "", capBuild: "", "fila": "queue", "economia": "economy", "modelo": "model", "paralelo": "parallel", "steering": "steering"}
+var capabilityOrder = []string{capRead, capBuild, "fila", "economia", "modelo", "paralelo", "steering"}
 
 var accessCmd = regexp.MustCompile(`^acesso(?: status| (dar|tirar) <@([a-z0-9]+)(?:\|[^>]*)?> ([a-zà-ú]+)(?: ([0-9]{1,3})(m|h|d))?)?$`)
 
@@ -32,7 +35,12 @@ func holds(q querier, user, capability string) bool {
 func guestEvent(e Event) bool {
 	return panelIn(e.str("kind"), "bot_dm", "bot_mention") && slackID.MatchString(e.str("user")) && e.str("user") != owner && e.str("user") != botUser && !e.has("bot_id") && !e.has("bot")
 }
-func delegated(q querier, e Event) bool { return guestEvent(e) && holds(q, e.str("user"), capRead) }
+func delegated(q querier, e Event) bool {
+	return guestEvent(e) && (holds(q, e.str("user"), capRead) || holds(q, e.str("user"), capBuild))
+}
+
+// builds reports a request of someone who may change code and open pull requests.
+func builds(q querier, e Event) bool { return guestEvent(e) && holds(q, e.str("user"), capBuild) }
 
 func accessAudit(tx *sql.Tx, action, user, capability string, expires float64, source string) error {
 	_, err := tx.Exec("INSERT INTO access_audit(at,action,user,capability,expires_at,source) VALUES(?,?,?,?,?,?)", panelNow(), action, user, capability, expires, source)
@@ -96,10 +104,13 @@ func capabilityNote(capability string) string {
 	if capability == capRead {
 		return "Os pedidos dessa pessoa rodam com ferramentas só para consulta. Leituras conhecidas passam, comandos de consulta não reconhecidos ela mesma aprova, e alterações, arquivos e credenciais continuam vindo para você."
 	}
+	if capability == capBuild {
+		return "Ela pode me pedir mudanças de código em qualquer repositório: editar numa cópia de trabalho, testar, dar push em branch de trabalho e abrir ou editar PR. Inclui consultas. Merge, aprovação de PR, deploy, cluster, credenciais, mensagens, conectores e os arquivos do bot continuam vindo para você. Commits e PRs saem com a sua conta do GitHub."
+	}
 	return "Ela pode usar esse comando me chamando por DM ou menção."
 }
 func accessHelp() string {
-	return "Acessos que você pode delegar: " + strings.Join(capabilityOrder, ", ") + ". Exemplo: acesso dar @pessoa leitura 2h. Para retirar: acesso tirar @pessoa leitura, ou tudo."
+	return "Acessos que você pode delegar: " + strings.Join(capabilityOrder, ", ") + ". Exemplo: acesso dar @pessoa leitura 2h, ou acesso dar @pessoa implementar 7d para mudança de código e PR. Para retirar: acesso tirar @pessoa leitura, ou tudo."
 }
 func accessStatus(tx *sql.Tx) (string, error) {
 	rows, err := panelRows(tx, "SELECT user,capability,expires_at FROM access_grants WHERE expires_at=0 OR expires_at>? ORDER BY user,capability", panelNow())
@@ -177,7 +188,16 @@ func ownerAsk(tx *sql.Tx, j Job, e Event) error {
 	if link := e.str("permalink"); strings.HasPrefix(link, "https://") && !strings.ContainsAny(link, " <>|") {
 		body += "\n" + link
 	}
-	body += fmt.Sprintf("\nRespondi sem ferramentas. Para liberar consultas por um tempo, envie acesso dar <@%s> leitura 1h e peça para a pessoa repetir. Para fazer você mesmo, me peça nesta conversa.", e.str("user"))
+	who := e.str("user")
+	switch {
+	case builds(tx, e):
+		body += "\nIsso ficou fora do acesso implementar dessa pessoa."
+	case delegated(tx, e):
+		body += fmt.Sprintf("\nO acesso dessa pessoa é só de leitura. Para liberar mudança de código e PR, envie acesso dar <@%s> implementar 1d e peça para ela repetir.", who)
+	default:
+		body += fmt.Sprintf("\nRespondi sem ferramentas. Para liberar por um tempo, envie acesso dar <@%s> leitura 1h para consultas, ou acesso dar <@%s> implementar 1d para mudança de código e PR, e peça para a pessoa repetir.", who, who)
+	}
+	body += " Para fazer você mesmo, me peça nesta conversa."
 	key := fmt.Sprintf("access:%d", j.ID)
 	_, err := tx.Exec("INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": ""}), body, now, now, "system:"+key)
 	return err

@@ -21,6 +21,7 @@ type ProviderRequest struct {
 	Root, Motor, Model, Session, Prompt string
 	ReadOnly                            bool
 	Reader                              bool   // delegated request: consult only, every action reaches the controller
+	Builder                             bool   // delegated request that may also change code; always with Reader
 	Subagents                           string // model of Claude's subagents, empty keeps the model of the request
 	Investigation                       bool   // context-only background task, no tools or durable session
 	Permission                          string

@@ -66,7 +66,7 @@ Regras de quem pode usar:
 
 - Tudo é do dono por padrão.
 - `permissão`, `prazo`, `liberar`, `acesso`, `túnel`, as atualizações e as decisões de aprovação exigem uma mensagem nova do dono, na DM do bot ou no canal de trabalho, sem anexos e sem edição.
-- Outras pessoas só executam o que foi delegado em `acesso`: `fila`, `economia`, `modelo`, `paralelo` e `steering`. Cada uso fica registrado em `access_audit`.
+- Outras pessoas só executam o que foi delegado em `acesso`: `fila`, `economia`, `modelo`, `paralelo` e `steering`. Com `leitura` ou `implementar`, os pedidos delas usam ferramentas, nos limites de [Segurança](seguranca.md). Cada uso de comando ou de `implementar` fica registrado em `access_audit`.
 
 Os botões do menu só valem para o dono, na DM ou no canal de trabalho, e por uma janela curta depois do clique. Todo botão que altera algo pede confirmação.
 

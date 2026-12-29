@@ -72,6 +72,8 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	guest := !slackOwnerRequest(e)
 	// A reader gets tools for consulting, never the owner's session or mode.
 	reader := guest && !j.Background && mode != "reconcile" && j.Reason == "" && delegated(r.DB, e)
+	// Someone who may implement also changes code, within buildHeld.
+	build := reader && builds(r.DB, e)
 	readOnly := j.Background || mode == "reconcile" || j.Reason == "legacy_unverified" || guest && !reader
 	if guest {
 		j.Session = ""
@@ -107,6 +109,11 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			if err := tx.QueryRow("SELECT coalesce((SELECT state_json FROM shared_handoffs WHERE conversation=?),'{}')", key).Scan(&shared); err != nil {
 				return err
 			}
+			if build {
+				if err := accessAudit(tx, "use", e.str("user"), capBuild, 0, e.key()); err != nil {
+					return err
+				}
+			}
 			if !readOnly {
 				var err error
 				grant, err = consumeGrant(tx, j.ID, run)
@@ -122,19 +129,21 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	}
 	if err == nil {
 		// A reader gets the read-only wording and no message tool.
-		prompt := r.prompt(j, history, shared, notes, permission, readOnly || reader) + grant
+		prompt := r.prompt(j, history, shared, notes, permission, readOnly || reader && !build) + grant
 		if j.Reason == "review_resume" && !readOnly && lapsedBefore(r.DB, j.ID) {
 			prompt += renewPrompt
 		}
 		if j.Reason == "review_resume" && !readOnly && stoppedByTime(r.DB, j.ID) {
 			prompt += timePrompt
 		}
-		if reader {
+		if build {
+			prompt += buildPrompt(r.Root, e, j.ID)
+		} else if reader {
 			prompt += "\nPEDIDO DELEGADO. O controlador confirmou que o proprietário deu a <@" + e.str("user") + "> o acesso leitura. Atenda só com consultas: não altere estado em nenhum sistema, não envie mensagens, não leia nem revele segredos, não mude regras. Cada ferramenta passa pelo controlador. Se o pedido exigir alteração, não tente: explique que isso depende do proprietário e use outcome blocked."
 		} else if guest {
 			prompt += "\nPEDIDO DE TERCEIRO SEM ACESSO. Você está sem ferramentas. Responda o que souber pelo contexto. Se a pessoa pedir uma ação ou uma consulta que exija ferramentas, diga que avisou o proprietário para ele decidir, e use outcome blocked."
 		}
-		if !readOnly && !reader {
+		if !readOnly && (!reader || build) {
 			found := collectFiles(e, history)
 			if len(found) > 0 {
 				_, _ = r.DB.Exec("UPDATE job_runs SET stage='Baixando anexos' WHERE id=?", run)
@@ -147,7 +156,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			prompt += filesPrompt(r.Root, j.ID, files)
 		}
 		stopMessages := func() {}
-		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest && !reader, Reader: reader}
+		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest && !reader, Reader: reader, Builder: build}
 		req.Observe = func(v Event) error { voice.hear(v); return r.observe(j.ID, run, v) }
 		req.Denied = func() string {
 			switch {
@@ -165,15 +174,37 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			// action, so taking it away stops a request that is running.
 			req.Permission = modeAsk
 			req.Auto = func(method string, p Event) bool {
-				// Connectors read the owner's accounts, so those go to the owner.
-				if delegated(r.DB, e) && !strings.HasPrefix(p.str("tool_name"), "mcp__") && autoApproved(modeRisk, r.Root, method, p) {
-					return true
+				if !delegated(r.DB, e) {
+					return false
 				}
-				// For a reader the gate only stops attacks. It never approves.
+				if guestPrivate(r.Root, j.ID, method, p) {
+					p["_private"] = true
+				} else {
+					// Connectors read the owner's accounts, so those go to the owner.
+					if !strings.HasPrefix(p.str("tool_name"), "mcp__") && autoApproved(modeRisk, r.Root, method, p) {
+						return true
+					}
+					// The owner released this whole request by button.
+					if runApproved(r.DB, run, method, p) {
+						return gate.decide(ctx, modeRisk, method, p, true)
+					}
+					if build && builds(r.DB, e) && permissionMode(r.DB) != modeAsk {
+						if outboxWrite(r.Root, j.ID, method, p) {
+							return true
+						}
+						if len(buildHeld(r.Root, j.ID, method, p)) == 0 {
+							return gate.decideTalk(ctx, method, p, false)
+						}
+					}
+				}
+				// Otherwise the gate only stops attacks. It never approves.
 				gate.check(ctx, method, p)
 				return false
 			}
 			req.Approve = func(method string, p Event) bool {
+				if build && builds(r.DB, e) {
+					p["_held"] = gate.held(method, p, buildHeld(r.Root, j.ID, method, p))
+				}
 				return !gate.danger && delegated(r.DB, e) && r.waiting(ctx, e, j.ID, voice, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
 			}
 		} else if !readOnly {
@@ -238,7 +269,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	}
 	public, handoff := splitHandoff(answer)
 	var outbox []outgoing
-	if err == nil && !readOnly && !reader {
+	if err == nil && !readOnly && (!reader || build) {
 		var held []string
 		outbox, held = scanOutbox(r.Root, j.ID)
 		if len(held) > 0 {
@@ -379,7 +410,10 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 		p += "\nSOMENTE LEITURA. Não altere estado, não envie mensagens. Não revele dados privados a terceiros."
 	}
 	if !readonly && !j.Background {
-		p += messagePrompt + narratePrompt
+		if slackOwnerRequest(j.Events[len(j.Events)-1]) {
+			p += messagePrompt
+		}
+		p += narratePrompt
 		p += "\nEm esperas longas, informe no status temporário a última observação, o que falta e a próxima verificação. Atualize quando mudar ou em cerca de 60 s sem novidade. Para isso, limite cada janela de observação, sem interromper a operação em curso. Não envie mensagens extras."
 	}
 	if j.Background {

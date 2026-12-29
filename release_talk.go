@@ -363,9 +363,13 @@ var searchFilter = regexp.MustCompile(`\s--(include|exclude|glob)=["']?\*\.\w+["
 // eachFile reports whether any existing file or folder named in the command
 // satisfies the test.
 func eachFile(cwd, text string, test func(string) bool) bool {
-	if cwd == "" {
-		return true
-	}
+	return cwd == "" || eachPath(cwd, text, func(f string, info os.FileInfo) bool {
+		return (!info.IsDir() || secretFolder.MatchString(f+"/")) && test(asFolder(f, info))
+	})
+}
+
+// eachPath is eachFile for every existing file and folder.
+func eachPath(cwd, text string, test func(string, os.FileInfo) bool) bool {
 	dirs := []string{cwd}
 	if m := leadingCd.FindStringSubmatch(text); m != nil {
 		dirs[0] = resolve(cwd, m[1])
@@ -390,7 +394,7 @@ func eachFile(cwd, text string, test func(string) bool) bool {
 				matches, _ = filepath.Glob(file)
 			}
 			for _, f := range matches {
-				if info, err := os.Stat(f); err == nil && (!info.IsDir() || secretFolder.MatchString(f+"/")) && test(asFolder(f, info)) {
+				if info, err := os.Stat(f); err == nil && test(f, info) {
 					return true
 				}
 			}
