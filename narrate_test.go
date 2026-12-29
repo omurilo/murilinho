@@ -184,3 +184,24 @@ func TestWaitGuidance(t *testing.T) {
 		}
 	}
 }
+
+// The history reader writes to the event while the status is being sent.
+func TestNarrateDoesNotShareEvent(t *testing.T) {
+	e := Event{"channel": "D1", "ts": "1.0"}
+	n := Runtime{Root: t.TempDir()}.narrate(e) // no token: nothing leaves the machine
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 2000 {
+			n.set(idleStatus)
+		}
+	}()
+	for writing := true; writing; {
+		select {
+		case <-done:
+			writing = false
+		default:
+			e["_context_access"] = "bot"
+		}
+	}
+}
