@@ -167,6 +167,16 @@ func scratchOnly(root, dir, args, whole string) bool {
 		}
 		some = true
 		if m := scratchVar.FindStringSubmatch(a); m != nil {
+			// What a heredoc writes sets no variable here.
+			whole := dropBodies(whole, anyHeredoc)
+			if lit := regexp.MustCompile(`(?:^|[\n;&(]|\bexport[ \t])[ \t]*` + m[1] + `=(/[\w./@+-]+)[ \t]*(?:[;&\n]|$)`).FindStringSubmatch(whole); lit != nil {
+				// A plain path in a variable set once is that path.
+				set := regexp.MustCompile(`(?:^|[^\w$])` + m[1] + `=|\b(?:read|for|local|declare|typeset|printf|getopts|mapfile|eval|unset)\b[^;|&\n]*\b` + m[1] + `\b`)
+				if len(set.FindAllString(whole, 2)) != 1 || !removable(root, lit[1]+m[2]) {
+					return false
+				}
+				continue
+			}
 			made := regexp.MustCompile(`(?:^|[\s;|&(])` + m[1] + `=`)
 			temp := regexp.MustCompile(`(?:^|[\s;|&(])` + m[1] + `="?\$\(mktemp -d\)"?`)
 			if strings.Contains(m[2], "..") || len(made.FindAllString(whole, 2)) != 1 || !temp.MatchString(whole) {
@@ -178,15 +188,20 @@ func scratchOnly(root, dir, args, whole string) bool {
 		if !plainPath.MatchString(a) || !filepath.IsAbs(a) && (dir == "" || len(anyCd.FindAllString(whole, 2)) != 1) {
 			return false
 		}
-		file := realPath(resolve(dir, a))
-		if !inScratch(root, file) {
-			return false
-		}
-		if _, err := os.Stat(filepath.Join(file, ".git")); err == nil || filepath.Base(file) == ".git" {
+		if !removable(root, resolve(dir, a)) {
 			return false
 		}
 	}
 	return some
+}
+
+func removable(root, file string) bool {
+	file = realPath(file)
+	if !inScratch(root, file) || filepath.Base(file) == ".git" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(file, ".git"))
+	return err != nil
 }
 
 func inScratch(root, file string) bool {
@@ -215,5 +230,5 @@ func freeConnector(name string) bool {
 
 var (
 	connectorWork  = regexp.MustCompile(`(?i)(^|_)(create|update|edit|add|bind|move|comment|resolve|complete)(_|$)`)
-	connectorReach = regexp.MustCompile(`(?i)(send|post|message|slack|mail|calendar|chat|sms|call|invite|share|public|publish|delete|remove|merge|deploy|approve|release|pay|purchase|order|transfer|run|exec|script|browser|chrome|computer|click|token|secret|credential|key|password|permission|role|user|member|rule|webhook|vault|terraform|kube|aws|gcloud)`)
+	connectorReach = regexp.MustCompile(`(?i)(send|post|message|slack|mail|calendar|chat|sms|call|invite|share|public|publish|delete|remove|merge|deploy|approve|release|pay|purchase|order|transfer|run|exec|script|browser|chrome|computer|click(_|$)|token|secret|credential|key|password|permission|role|user|member|rule|webhook|vault|terraform|kube|aws|gcloud)`)
 )

@@ -17,10 +17,10 @@ import (
 const (
 	talkSource = "slack-talk"
 	talkYears  = 100
-	talkAsks   = "Continuam perguntando: merge, push na main ou forçado, deploy e mudança em cluster ou nuvem, credenciais, mensagens, apagar pastas fora da área de trabalho e as regras do próprio bot."
+	talkAsks   = "Continuam perguntando: merge, push na main ou forçado, deploy, mudança em cluster (uma vez) ou em nuvem, credenciais, mensagens, apagar pastas fora da área de trabalho e as regras do próprio bot."
 )
 
-var talkCmd = regexp.MustCompile(`^(?:liberar|libera[cç][aã]o)(?: (conversa|status|encerrar))?$`)
+var talkCmd = regexp.MustCompile(`^(?:liberar|libera[cç][aã]o)(?: (conversa|cluster|status|encerrar))?$`)
 
 func talkUntil(q interface {
 	QueryRow(string, ...any) *sql.Row
@@ -39,7 +39,7 @@ func releaseTalk(tx *sql.Tx, conversation string) error {
 
 func talkCommand(tx *sql.Tx, id int64, e Event, v string) (string, error) {
 	key := e.conversation()
-	if v == "conversa" || v == "encerrar" {
+	if v == "conversa" || v == "cluster" || v == "encerrar" {
 		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
@@ -57,13 +57,27 @@ func talkCommand(tx *sql.Tx, id int64, e Event, v string) (string, error) {
 			out += " Isso só tem efeito no modo perigoso."
 		}
 		return out, authAudit(tx, id, 0, "talk_release", "slack")
+	case "cluster":
+		if talkUntil(tx, key) == 0 {
+			return "Libere a conversa antes: liberar conversa.", nil
+		}
+		if err := releaseCluster(tx, key); err != nil {
+			return "", err
+		}
+		return "Mudança em cluster liberada nesta conversa, em qualquer ambiente. Apagar recursos continua perguntando. Para parar: liberar encerrar.", authAudit(tx, id, 0, "talk_cluster", "slack")
 	case "encerrar":
+		if _, err := tx.Exec("DELETE FROM config WHERE key=?", clusterKey(key)); err != nil {
+			return "", err
+		}
 		if _, err := tx.Exec("DELETE FROM conversation_grants WHERE conversation=?", key); err != nil {
 			return "", err
 		}
 		return "Liberação encerrada. As próximas ações desta conversa voltam a pedir aprovação.", authAudit(tx, id, 0, "talk_end", "slack")
 	}
 	if talkUntil(tx, key) > 0 {
+		if clusterReleased(tx, key) {
+			return "Esta conversa está liberada, inclusive para mudança em cluster. Para parar: liberar encerrar.", nil
+		}
 		return "Esta conversa está liberada. " + talkAsks + " Para parar: liberar encerrar.", nil
 	}
 	return "Esta conversa não está liberada. Para liberar, envie liberar conversa na thread do pedido.", nil
@@ -75,53 +89,83 @@ func talkApproved(db *sql.DB, root, conversation, method string, p Event) bool {
 	if talkUntil(db, conversation) == 0 {
 		return false
 	}
+	held := talkHeld(root, method, p)
+	return len(held) == 0 || onlyCluster(held) && clusterReleased(db, conversation)
+}
+
+// talkHeld lists why an action asks in a released conversation.
+func talkHeld(root, method string, p Event) []string {
+	free := func(ok bool, why string) []string {
+		if ok {
+			return nil
+		}
+		return []string{why}
+	}
 	switch method {
 	case codexFile:
 		changes := slackItems(p["changes"])
 		for _, c := range changes {
 			if c.str("path") == "" || !freePath(root, resolve(root, c.str("path"))) {
-				return false
+				return []string{heldBot}
 			}
 		}
-		return len(changes) > 0 && !p.has("grantRoot")
+		return free(len(changes) > 0 && !p.has("grantRoot"), heldTool)
 	case codexCommand:
-		return !p.has("additionalPermissions") && !p.has("networkApprovalContext") && freeCommand(root, method, p)
+		if p.has("additionalPermissions") || p.has("networkApprovalContext") {
+			return []string{heldTool}
+		}
+		return commandHeld(root, method, p)
 	case claudeTool:
 		in := providerObject(p["input"])
 		switch p.str("tool_name") {
 		case "Edit", "Write", "NotebookEdit":
 			file := in.str("file_path") + in.str("notebook_path")
-			return file != "" && freePath(root, resolve(root, file))
+			return free(file != "" && freePath(root, resolve(root, file)), heldBot)
 		case "Read":
 			file := in.str("file_path")
-			return file != "" && !secretPlace(resolve(root, file))
+			return free(file != "" && !secretPlace(resolve(root, file)), heldSecret)
 		case "Grep":
 			dir := resolve(root, in.str("path"))
-			return !secretPlace(dir) && !holdsProfile(realPath(root), realPath(dir)) && !secretPath.MatchString(in.str("glob"))
+			return free(!secretPlace(dir) && !holdsProfile(realPath(root), realPath(dir)) && !secretPath.MatchString(in.str("glob")), heldSecret)
 		case "Bash":
-			return !in.has("dangerouslyDisableSandbox") && freeCommand(root, method, p)
+			if in.has("dangerouslyDisableSandbox") {
+				return []string{heldTool}
+			}
+			return commandHeld(root, method, p)
 		}
-		return freeConnector(p.str("tool_name"))
+		return free(freeConnector(p.str("tool_name")), heldTool)
 	}
-	return false
+	return []string{heldTool}
 }
 
-func freeCommand(root, method string, p Event) bool {
-	command := gateCommand(method, p)
+func commandHeld(root, method string, p Event) (held []string) {
+	command, cwd := gateCommand(method, p), p.str("cwd")
 	if label, _ := nativeDetails(method, p); label == "" || command == "" {
-		return false
+		return []string{heldTool}
 	}
+	command = dropOwnReads(root, cwd, command)
 	text := dropFileText(command)
-	if exposesSecret(p.str("cwd"), command) || protectedName.MatchString(text) {
-		return false
-	}
-	reach := workReach(root, p.str("cwd"), localRender(text))
-	for _, r := range talkNever {
-		if r.MatchString(reach) {
-			return false
+	add := func(why string) {
+		if !panelIn(why, held...) {
+			held = append(held, why)
 		}
 	}
-	return !eachFile(p.str("cwd"), text, func(file string) bool { return protectedPath(root, file) })
+	if exposesSecret(cwd, command) {
+		add(heldSecret)
+	}
+	if touchesOwn(root, cwd, text) {
+		add(heldBot)
+	}
+	reach := workReach(root, cwd, localRender(strings.ReplaceAll(text, "\\\n", " ")))
+	for _, r := range talkNever {
+		if r.MatchString(reach) {
+			add(r.why)
+		}
+	}
+	for _, why := range clusterReach(reach) {
+		add(why)
+	}
+	return held
 }
 
 // secretPlace is secretFile for what a tool opens: it follows links, and a
@@ -144,7 +188,14 @@ func freePath(root, file string) bool {
 }
 
 // localTool matches the subcommands of deploy tools that only read local files.
-var localTool = regexp.MustCompile(`\b(helm\s+(?:template|lint)|(?:terraform|tofu)\s+fmt)\b`)
+var localTool = regexp.MustCompile(`\b(helm\s+(?:template|lint)|(?:terraform|tofu)\s+(?:fmt|validate|version)|(?:terraform|tofu|flashctl|vault|argocd)(?:[ \t]+[\w-]+)*[ \t]+(?:--help|--version|-h)|flashctl[ \t]+(?:version|whoami))\b`)
+
+// An API call that states GET only reads, even when it sends fields.
+var (
+	apiCall   = regexp.MustCompile(`(^|[\s;|&(\x60"'])(?:gh|glab)[ \t]+api\b(?:"[^"]*"|'[^']*'|[^;|&\n"'])*`)
+	apiMethod = regexp.MustCompile(`\s(?:-X|--method)`)
+	apiGet    = regexp.MustCompile(`\s(?:-X|--method)[ =]?GET(\s|$)`)
+)
 
 // localRender renames those subcommands, so that the rules below see only the
 // ones that reach a cluster. The arguments stay and are still judged.
@@ -153,21 +204,30 @@ func localRender(text string) string {
 	if strings.Contains(text, "--post-renderer") || strings.Contains(text, "--validate") {
 		return text
 	}
+	text = apiCall.ReplaceAllStringFunc(text, func(s string) string {
+		if len(apiMethod.FindAllString(s, 2)) == 1 && apiGet.MatchString(s) && !strings.Contains(s, "graphql") {
+			return apiCall.ReplaceAllString(s, "${1}api-read ")
+		}
+		return s
+	})
 	return localTool.ReplaceAllString(text, "local-$1")
 }
 
 // These reach beyond local work or cannot be undone.
-var talkNever = append([]*regexp.Regexp{
-	regexp.MustCompile(`(^|[\s;|&(\x60"'])git(["']?[\s,]+["']?-C[\s,"']+\S+|\s+-\S+)*["']?[\s,]+["']?(push|config|clean|filter-branch|update-ref|send-email)([\s;|&)"']|$)`),
-	regexp.MustCompile(`git\s[^;|&\n]*reset\s[^;|&\n]*--hard`),
-	regexp.MustCompile(`(^|[\s;|&(\x60])rm\s+(-\S+\s+)*(-[a-zA-Z]*[rR]|--recursive)|rmtree\(`),
-	regexp.MustCompile(`(^|[\n;|&(\x60]|\b(sudo|xargs|then|do|else|exec|env|time|nohup)\s)\s*(sudo|dd|ssh|scp|sftp|rsync|eval|launchctl|kill|pkill|killall|crontab|security|terraform|tofu|helm|flashctl|vault|argocd|psql|mongosh|redis-cli)\s`),
-	regexp.MustCompile(`(^|[\s;|&(\x60])(curl|wget|http)\b[^;|&\n]*\s(-[a-zA-Z]*(X|d|F|T)|--(request|data\S*|json|form\S*|upload-file|post-\S+))`),
-	regexp.MustCompile(`(^|[\s;|&(\x60])aws\s([^;|&\n]*\s)?((create|delete|put|update|modify|terminate|start|stop|run|attach|detach|remove|set|send|publish|invoke|reboot|restore|enable|disable|register|deregister)[a-z-]*|s3\s+(cp|mv|rm|sync))(\s|$)`),
-	regexp.MustCompile(`(^|[\s;|&(\x60])gcloud\s([^;|&\n]*\s)?(deploy|create|delete|update|set|add-\S+|remove-\S+|start|stop|submit|apply)(\s|$)`),
-	regexp.MustCompile(`(^|[\s;|&(\x60])(docker|podman|npm|pnpm|yarn|cargo|gem|twine)\s([^;|&\n]*\s)?(push|publish|upload)(\s|$)`),
-	regexp.MustCompile(`(?i)(^|[\s;|&(\x60])((make|just|task|npm|pnpm|yarn)\s([^;|&\n]*\s)?\S*(deploy|release|publish)|\S*(deploy|release|publish)\S*\.(sh|py))`),
-}, gateOutward...)
+var talkNever = []heldRule{
+	{regexp.MustCompile(`(^|[\s;|&(\x60"'])git(["']?[\s,]+["']?-C[\s,"']+\S+|\s+-\S+)*["']?[\s,]+["']?(push|config|clean|filter-branch|update-ref|send-email)([\s;|&)"']|$)`), heldGit},
+	{regexp.MustCompile(`git\s[^;|&\n]*reset\s[^;|&\n]*--hard`), heldDelete},
+	{regexp.MustCompile(`(^|[\s;|&(\x60])rm\s+(-\S+\s+)*(-[a-zA-Z]*[rR]|--recursive)|rmtree\(`), heldDelete},
+	{regexp.MustCompile(`(^|[\n;|&(\x60]|\b(sudo|xargs|then|do|else|exec|env|time|nohup)\s)\s*(sudo|dd|ssh|scp|sftp|rsync|eval|launchctl|kill|pkill|killall|crontab|security|terraform|tofu|flashctl|vault|argocd|psql|mongosh|redis-cli)\s`), heldDeploy},
+	{regexp.MustCompile(`(^|[\s;|&(\x60])(curl|wget|http)\b[^;|&\n]*\s(-[a-zA-Z]*(X|d|F|T)|--(request|data\S*|json|form\S*|upload-file|post-\S+))`), heldSend},
+	{regexp.MustCompile(`(^|[\s;|&(\x60])aws\s([^;|&\n]*\s)?((create|delete|put|update|modify|terminate|start|stop|run|attach|detach|remove|set|send|publish|invoke|reboot|restore|enable|disable|register|deregister)[a-z-]*|s3\s+(cp|mv|rm|sync))(\s|$)`), heldCloud},
+	{regexp.MustCompile(`(^|[\s;|&(\x60])gcloud\s([^;|&\n]*\s)?(deploy|create|delete|update|set|add-\S+|remove-\S+|start|stop|submit|apply)(\s|$)`), heldCloud},
+	{regexp.MustCompile(`(^|[\s;|&(\x60])(docker|podman|npm|pnpm|yarn|cargo|gem|twine)\s([^;|&\n]*\s)?(push|publish|upload)(\s|$)`), heldCloud},
+	{regexp.MustCompile(`(?i)(^|[\s;|&(\x60])((make|just|task|npm|pnpm|yarn)\s([^;|&\n]*\s)?\S*(deploy|release|publish)|\S*(deploy|release|publish)\S*\.(sh|py))`), heldDeploy},
+	{gateRemote, heldRemote},
+	{gateAPI, heldRemote},
+	{gateMessage, heldSend},
+}
 
 // Files that change what the agent may do, or that run by themselves. A field
 // such as .Values.profile in a template is not the shell's .profile.
@@ -179,7 +239,7 @@ func protectedPath(root, file string) bool {
 	root = realPath(root)
 	file = realPath(file)
 	rel, err := filepath.Rel(root, file)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "files/") || strings.HasPrefix(rel, "tmp/") {
+	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "files/") || strings.HasPrefix(rel, "tmp/") || strings.HasPrefix(rel, "scratchpad/") {
 		return false
 	}
 	for dir := filepath.Dir(file); len(dir) > len(root); dir = filepath.Dir(dir) {
@@ -232,7 +292,7 @@ func secretFile(file string) bool {
 	return secretPath.MatchString(filepath.Base(file)) && !trackedTemplate(file)
 }
 
-var templateFile = regexp.MustCompile(`(?i)\.(ya?ml|tpl|tmpl)$`)
+var templateFile = regexp.MustCompile(`(?i)\.(ya?ml|tpl|tmpl|tf)$`)
 
 // trackedTemplate reports a manifest under version control, such as
 // google-credentials.yaml in a chart: it says where a secret comes from.
@@ -364,12 +424,15 @@ func dropSearchText(command string) string {
 // noteText opens a literal text given as a commit message or PR description.
 var noteText = regexp.MustCompile(`\s(?:-m|-b|-d|--message|--body|--description)[ =]?"\$\(cat\s+<<-?\s*(?:'(\w+)'|"(\w+)")\s*$`)
 
+// bodyText opens a PR description given on the standard input.
+var bodyText = regexp.MustCompile(`^(?:[^|]*[;&]\s*|\s*)(?:gh|glab)\s+(?:pr|mr|issue)\s+(?:create|edit|update|comment|note)\b[^|;&]*\s(?:--body-file|-F)[ =]-\s*<<-?\s*(?:'(\w+)'|"(\w+)")[^;&]*$`)
+
 var anyHeredoc = regexp.MustCompile(`<<-?\s*(?:\\?(\w+)|["'](\w+)["'])`)
 
 // dropFileText removes the body of a literal heredoc that is only written to a
 // file. Text fed to an interpreter, or expanded by the shell, stays.
 func dropFileText(command string) string {
-	return dropSearchText(dropCommitText(dropEditText(dropBodies(dropBodies(command, fileText), noteText))))
+	return dropSearchText(dropCommitText(dropEditText(dropBodies(dropBodies(dropBodies(command, fileText), noteText), bodyText))))
 }
 
 var (

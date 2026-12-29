@@ -251,7 +251,7 @@ func TestTalkFalseAlarms(t *testing.T) {
 		"helm template x chart --validate":                                 false,
 		"helm template x chart | kubectl apply -f -":                       false,
 		"helm install x chart":                                             false,
-		"helm --kube-context p template x chart":                           false,
+		"helm --kube-context p template x chart":                           true,
 		"terraform fmt; terraform apply":                                   false,
 		"python3 - <<'EOF'\na='{{- with .Values.profile.url }}'\nEOF":      true,
 		"python3 - <<'EOF'\na='{{ .Values.profile }}'\nEOF":                true,
