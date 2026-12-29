@@ -284,8 +284,13 @@ func providerArgs(r ProviderRequest) []string {
 			// Restrict MCP independently, including built-in servers.
 			args = append(args, "--tools", "", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--disallowedTools", "mcp__*", "--no-chrome", "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk", "--permission-prompts", "none")
 		} else if r.ReadOnly {
-			args = append(args, "--permission-mode", "plan")
+			args = append(args, "--no-chrome", "--permission-mode", "plan")
 		} else if r.Approve != nil {
+			if r.Reader {
+				args = append(args, "--no-chrome")
+			} else {
+				args = append(args, "--chrome")
+			}
 			if len(r.Messages) > 0 {
 				args = append(args, "--mcp-config", jsonText(Event{"mcpServers": Event{messageServer: Event{"type": "stdio", "command": r.Messages[0], "args": r.Messages[1:], "timeout": messageWait.Milliseconds(), "alwaysLoad": true}}}))
 			}

@@ -179,6 +179,7 @@ Isso reduz muito o risco, mas não é garantia absoluta: um programa compilado, 
 | `liberar encerrar` | Volta a perguntar na próxima ação |
 
 - O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência.
+- Em pedidos comuns do proprietário, inclusive retomadas, o Claude Code inicia com `--chrome`. Com a extensão Claude in Chrome conectada, ele pode abrir e operar abas no próprio grupo. Abas já abertas fora do grupo podem ficar invisíveis. As aprovações de ferramentas continuam valendo. Leitores delegados, modo de leitura e investigações usam `--no-chrome`.
 - O [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) submete Bash, arquivos, web, skills, subagentes e MCP ao controlador. A autorização devolve os argumentos originais da ferramenta.
 - A proposta oculta valores com aparência de credencial e resume conteúdos longos. O aviso informa quando há trechos ocultos ou possível acesso a credenciais. Comandos Bash aparecem sem cortes por tamanho.
 - Ações do Claude que não podem ser exibidas são recusadas sem encerrar o turno. Uma recusa sua encerra a execução. Modos de leitura e investigação permanecem restritos em qualquer modo de permissão. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.
