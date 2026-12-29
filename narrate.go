@@ -27,10 +27,13 @@ const (
 const narratePrompt = "\nNARRACAO. Antes de cada etapa, escreva uma frase curta em português dizendo o que vai fazer. Ela aparece como status temporário na thread e some no fim. Escreva em português também o campo description das ferramentas: é o que o proprietário lê quando precisa aprovar."
 
 func (r Runtime) narrate(e Event) *narrator {
-	return &narrator{open: slackOwnerRequest(e) && ownerHome(e.str("channel")), every: 2 * time.Second, set: func(status string) {
+	// Read the event here: the status goroutine runs while the history reader
+	// writes to the same map, and Go kills the whole process on that race.
+	channel, thread := e.str("channel"), e.thread()
+	return &narrator{open: slackOwnerRequest(e) && ownerHome(channel), every: 2 * time.Second, set: func(status string) {
 		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
-		_, _ = (Slack{Root: r.Root}).Call(ctx, "assistant.threads.setStatus", Event{"channel_id": e.str("channel"), "thread_ts": e.thread(), "status": status})
+		_, _ = (Slack{Root: r.Root}).Call(ctx, "assistant.threads.setStatus", Event{"channel_id": channel, "thread_ts": thread, "status": status})
 	}}
 }
 
