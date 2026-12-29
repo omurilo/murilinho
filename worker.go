@@ -205,7 +205,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			if bin, binErr := os.Executable(); binErr == nil {
 				pause := &held{}
 				req.Messages, req.Held = messageCommand(bin, r.Root, run), pause.sum
-				m := messenger{db: r.DB, api: (Slack{Root: r.Root}).request, job: j.ID, run: run, origin: e, stop: stopTurn}
+				m := messenger{db: r.DB, api: (Slack{Root: r.Root}).request, root: r.Root, job: j.ID, run: run, origin: e, stop: stopTurn}
 				serving, stopServing := context.WithCancel(ctx)
 				m.approve = func(p Event) bool {
 					return pause.while(func() bool { return ask(serving, messageMethod, p) })
