@@ -162,3 +162,25 @@ func TestApprovalPointer(t *testing.T) {
 		t.Fatal(calls)
 	}
 }
+
+func TestWaitGuidance(t *testing.T) {
+	r := Runtime{Root: t.TempDir()}
+	for _, motor := range []string{"claude", "codex"} {
+		for _, mode := range []string{"normal", "background", "readonly", "resume"} {
+			j := Job{Motor: motor, Events: []Event{{"kind": "request", "user": owner}}, Background: mode == "background"}
+			if mode == "resume" {
+				j.Reason = "resume"
+			}
+			p := r.prompt(j, nil, "{}", "", false, mode == "readonly")
+			for _, rule := range []string{"estado atual da operação", "eventos ou acompanhamento nativo", "ProgressDeadlineExceeded", "intervalo adaptativo", "Nunca repita uma mutação", "sem autorização explícita"} {
+				if !strings.Contains(p, rule) {
+					t.Fatalf("%s/%s: missing %s", motor, mode, rule)
+				}
+			}
+			want := mode == "normal" || mode == "resume"
+			if strings.Contains(p, "próxima verificação") != want || strings.Contains(p, narratePrompt) != want {
+				t.Fatalf("%s/%s: unexpected narration mode", motor, mode)
+			}
+		}
+	}
+}
