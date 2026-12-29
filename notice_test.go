@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Reads that used to interrupt the owner, one approval each.
@@ -242,4 +243,68 @@ func TestButtonLimits(t *testing.T) {
 	check(approvalBlocks("x", "", 999999999, false, false))
 	_, menu := commandMenu(1)
 	check(menu)
+}
+
+// The owner reads names, never raw IDs, and the text to send stays literal.
+func TestApprovalNamesPeople(t *testing.T) {
+	const text = "<@UJOAO00001> e <@UJOAO00001|joao>, vejam com <@UANA000001> <!here>"
+	label, raw := nativeDetails(messageMethod, Event{"target": "DMARIA0001", "person": "UMARIA001", "where": "Maria <@UFALSO0001>", "as": "bot", "thread": "1700000000.000002", "text": text})
+	v := approvalView(label, raw, "<@UBOT> avisa a <@UMARIA001> no <#CGERAL0001>", 7, 9, 90)
+	v["lead"] = "Pedido de <@ULEITOR001>, que tem acesso."
+	var users []string
+	shown, code := "", ""
+	for _, e := range slackItems(viewBlock(v)["elements"]) {
+		for _, x := range slackItems(e["elements"]) {
+			switch {
+			case x.str("type") == "user":
+				users = append(users, x.str("user_id"))
+			case e.str("type") == "rich_text_preformatted":
+				code += x.str("text")
+			default:
+				shown += x.str("text")
+			}
+		}
+	}
+	if got := strings.Join(users, " "); got != "ULEITOR001 UMARIA001 UMARIA001 UJOAO00001 UANA000001" {
+		t.Fatal(got)
+	}
+	if code != text || strings.Contains(shown, "<@") || strings.Contains(shown, "MARIA0001") || !strings.Contains(shown, "Na thread: 1700000000.000002") || !strings.Contains(shown, "<#CGERAL0001>") {
+		t.Fatal(shown, code)
+	}
+	if out := viewText(v); !strings.Contains(out, "Para: <@UMARIA001>\nNa thread") || strings.Contains(out, "UFALSO0001") {
+		t.Fatal(out)
+	}
+	// A channel has no person to mention.
+	label, raw = nativeDetails(messageMethod, Event{"target": "CGERAL0001", "where": "#geral", "as": "bot", "text": "oi"})
+	if v = approvalView(label, raw, "", 7, 9, 90); v.str("to") != "" || v.str("tags") != "" || !strings.Contains(viewText(v), "Para: #geral (CGERAL0001)") {
+		t.Fatal(v)
+	}
+	if s := noticeLine("avisa a <@UMARIA001>", 14); s != "avisa a …" {
+		t.Fatal(s)
+	}
+	first := renewBlocks("Expirou\nPara: <@UMARIA001>", 9)[0]
+	if s := panelJSON(first); !strings.Contains(s, `"user_id":"UMARIA001"`) || strings.Contains(s, "@U") {
+		t.Fatal(s)
+	}
+}
+
+// The delivered approval names who receives only once and keeps its buttons.
+func TestApprovalNamesDestinationOnce(t *testing.T) {
+	db := fixture(t)
+	label, raw := nativeDetails(messageMethod, Event{"target": "UMARIA001", "person": "UMARIA001", "where": "Maria", "as": "bot", "text": "oi"})
+	view := approvalView(label, raw, "", 7, 9, 90)
+	event := Event{"channel": botDM, "kind": "system_notice", "ts": "1", "text": "", "approval_id": 9, "approval_target": "Destino: <@UMARIA001>", "approval_view": view}
+	if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES('notice:approval:9',?,'ready',?,1,1,'system:x','system_notice')", panelJSON(event), viewText(view)); err != nil {
+		t.Fatal(err)
+	}
+	var post SlackPost
+	if sent, err := deliverOne(context.Background(), db, func(_ context.Context, p SlackPost) (Receipt, error) {
+		post = p
+		return Receipt{OK: true, TS: "1.1"}, nil
+	}, time.Now); err != nil || !sent {
+		t.Fatal(sent, err)
+	}
+	if len(post.Blocks) != 2 || post.Blocks[1].str("type") != "actions" || len(post.Plain) != 3 {
+		t.Fatal(post.Blocks, post.Plain)
+	}
 }

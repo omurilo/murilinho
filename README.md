@@ -209,7 +209,7 @@ O bot só alcança arquivos de conversas em que ele está. Anexos de pedidos de 
 
 Peça com suas palavras, como "avisa a Ana que o deploy terminou" ou "responde no meu nome nessa thread que eu vejo amanhã". O motor procura a pessoa ou o canal, escreve o texto e pede o envio ao controlador. Ele também edita mensagens já enviadas.
 
-A aprovação mostra o destino, a identidade e o texto completo, de até 2.400 caracteres. Por padrão a mensagem sai como bot. Ela sai em seu nome só quando você pedir. **Liberar o pedido todo** vale para mensagens do bot. Mensagens em seu nome perguntam sempre, exceto no modo admin, que envia tudo sem perguntar.
+A aprovação mostra o destino, a identidade e o texto completo, de até 2.400 caracteres. As pessoas aparecem marcadas, não pelo ID: quem recebe, quem fez o pedido e quem o texto marca. Se a aprovação chega num canal, o Slack pode notificar quem participa dele. Por padrão a mensagem sai como bot. Ela sai em seu nome só quando você pedir. **Liberar o pedido todo** vale para mensagens do bot. Mensagens em seu nome perguntam sempre, exceto no modo admin, que envia tudo sem perguntar.
 
 O bot também anexa um arquivo à mensagem, como um HTML ou PDF que ele gerou no pedido. A aprovação mostra o nome e o tamanho, e o arquivo passa pelas mesmas conferências dos que saem na resposta. Mensagem com anexo pergunta sempre, mesmo com o pedido todo liberado, e só sai como bot.
 
