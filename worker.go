@@ -320,7 +320,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		if _, err := tx.Exec("DELETE FROM engine_pauses WHERE motor=? AND until_at<=?", j.Motor, start); err != nil {
 			return err
 		}
-		if sid != "" && !j.Background && !guest {
+		if sid != "" && !j.Background && !j.Parallel && !guest {
 			if _, err := tx.Exec("INSERT OR REPLACE INTO sessions(conversation,motor,session_id,last_ts) SELECT ?,?,?,coalesce(json_extract(input_events,'$[#-1].ts'),?) FROM jobs WHERE id=?", key, j.Motor, sid, e.str("ts"), j.ID); err != nil {
 				return err
 			}
@@ -367,6 +367,9 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 	}
 	if j.Background {
 		p += "\nInvestigação independente. Responda somente ao pedido indicado em sessão isolada."
+	}
+	if j.Parallel {
+		p += parallelPrompt
 	}
 	if j.Reason != "" {
 		p += "\nContinuação da mesma tarefa. Confira o estado das etapas já concluídas e não repita ações de resultado incerto."
