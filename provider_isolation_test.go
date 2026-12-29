@@ -186,3 +186,29 @@ func TestProviderProcess(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeChromeScope(t *testing.T) {
+	approve := func(string, Event) bool { return false }
+	for _, tc := range []struct {
+		name    string
+		request ProviderRequest
+		enabled bool
+	}{
+		{"owner", ProviderRequest{Approve: approve}, true},
+		{"resume", ProviderRequest{Approve: approve, Session: "existing"}, true},
+		{"reader", ProviderRequest{Approve: approve, Reader: true}, false},
+		{"read-only", ProviderRequest{ReadOnly: true}, false},
+		{"investigation", ProviderRequest{Investigation: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.request.Motor = "claude"
+			args := providerArgs(tc.request)
+			if slices.Contains(args, "--chrome") != tc.enabled || slices.Contains(args, "--no-chrome") == tc.enabled {
+				t.Fatalf("unexpected Chrome flags: %v", args)
+			}
+			if tc.enabled && !slices.Contains(args, "--permission-prompt-tool") {
+				t.Fatal("missing host permission prompts")
+			}
+		})
+	}
+}
