@@ -12,6 +12,9 @@ import (
 func talkFixture(t *testing.T) (*sql.DB, string, string) {
 	t.Helper()
 	db, root, _ := panelFixture(t)
+	open := forwarding
+	forwarding = func() bool { return false }
+	t.Cleanup(func() { forwarding = open })
 	repo := filepath.Join(root, "github-release", "feature")
 	for _, d := range []string{repo, filepath.Join(repo, "internal")} {
 		if err := os.MkdirAll(d, 0700); err != nil {

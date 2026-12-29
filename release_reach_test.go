@@ -116,8 +116,9 @@ func TestTalkReach(t *testing.T) {
 		"curl -X POST http://localhost:3000 https://x.example":                                   false,
 		"curl -X POST http://localhost:3000@10.0.0.9/":                                           false,
 		"curl -X POST -x http://localhost:1 x.example/a":                                         false,
-		"pkill node": false,
-		"kill 123":   false,
+		// The evaluator tells a local server from something else.
+		"pkill node":         true,
+		"pkill -f murilinho": false,
 	} {
 		if got := talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, command)); got != want {
 			t.Errorf("%q: %v", command, got)

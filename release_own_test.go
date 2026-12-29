@@ -16,7 +16,13 @@ func TestTalkOwnReads(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	skill := `/home/x/.claude/plugins/synced/a/skills/log`
+	skill := filepath.Join(t.TempDir(), ".claude/plugins/synced/a/skills/log")
+	if err := os.MkdirAll(filepath.Join(skill, "scripts"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skill, "scripts", "a.py"), []byte("print(1)"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for command, want := range map[string]bool{
 		`sqlite3 -readonly engine.sqlite3 ".tables"`: true,
 		`sqlite3 -readonly -header engine.sqlite3 "select id,json_extract(event,'$.approval_id') from jobs" "select 1" | head`: true,

@@ -17,7 +17,7 @@ import (
 const (
 	talkSource = "slack-talk"
 	talkYears  = 100
-	talkAsks   = "Continuam perguntando: merge, push na main ou forçado, deploy, mudança em cluster (uma vez) ou em nuvem, credenciais, mensagens, apagar pastas fora da área de trabalho e as regras do próprio bot."
+	talkAsks   = "Continuam perguntando: merge, pipeline, push na main ou forçado, deploy, script que altere algo fora do Mac, mudança em cluster (uma vez) ou em nuvem, credenciais, mensagens, apagar pastas fora da área de trabalho e as regras do próprio bot."
 )
 
 var talkCmd = regexp.MustCompile(`^(?:liberar|libera[cç][aã]o)(?: (conversa|cluster|status|encerrar))?$`)
@@ -144,13 +144,16 @@ func commandHeld(root, method string, p Event) (held []string) {
 		return []string{heldTool}
 	}
 	command = dropOwnReads(root, cwd, command)
-	text := dropFileText(command)
+	command = dropReads(command)
+	hard := hardSecret.MatchString(dropFileText(command)) || codeToken.MatchString(command)
+	command = dropTokenWord(command)
+	text := memoryNote.ReplaceAllString(dropFileText(command), "note$1")
 	add := func(why string) {
 		if !panelIn(why, held...) {
 			held = append(held, why)
 		}
 	}
-	if exposesSecret(cwd, command) {
+	if hard || exposesSecret(cwd, command) {
 		add(heldSecret)
 	}
 	if touchesOwn(root, cwd, text) {
@@ -163,6 +166,9 @@ func commandHeld(root, method string, p Event) (held []string) {
 		}
 	}
 	for _, why := range clusterReach(reach) {
+		add(why)
+	}
+	for _, why := range scriptHeld(cwd, command) {
 		add(why)
 	}
 	return held
@@ -184,11 +190,11 @@ func secretPlace(p string) bool {
 }
 
 func freePath(root, file string) bool {
-	return !secretFile(file) && !protectedName.MatchString(file) && !protectedPath(root, file)
+	return memoryNote.FindString(file) == file && file != "" || !secretFile(file) && !protectedName.MatchString(file) && !protectedPath(root, file)
 }
 
 // localTool matches the subcommands of deploy tools that only read local files.
-var localTool = regexp.MustCompile(`\b(helm\s+(?:template|lint)|(?:terraform|tofu)\s+(?:fmt|validate|version)|(?:terraform|tofu|flashctl|vault|argocd)(?:[ \t]+[\w-]+)*[ \t]+(?:--help|--version|-h)|flashctl[ \t]+(?:version|whoami))\b`)
+var localTool = regexp.MustCompile(`\b(helm\s+(?:template|lint)|(?:terraform|tofu)(?:\s+-chdir=[\w./-]+)?\s+(?:fmt|validate|version)|(?:terraform|tofu|flashctl|vault|argocd)(?:[ \t]+[\w-]+)*[ \t]+(?:--help|--version|-h)|flashctl[ \t]+(?:version|whoami))\b`)
 
 // An API call that states GET only reads, even when it sends fields.
 var (
@@ -218,12 +224,13 @@ var talkNever = []heldRule{
 	{regexp.MustCompile(`(^|[\s;|&(\x60"'])git(["']?[\s,]+["']?-C[\s,"']+\S+|\s+-\S+)*["']?[\s,]+["']?(push|config|clean|filter-branch|update-ref|send-email)([\s;|&)"']|$)`), heldGit},
 	{regexp.MustCompile(`git\s[^;|&\n]*reset\s[^;|&\n]*--hard`), heldDelete},
 	{regexp.MustCompile(`(^|[\s;|&(\x60])rm\s+(-\S+\s+)*(-[a-zA-Z]*[rR]|--recursive)|rmtree\(`), heldDelete},
-	{regexp.MustCompile(`(^|[\n;|&(\x60]|\b(sudo|xargs|then|do|else|exec|env|time|nohup)\s)\s*(sudo|dd|ssh|scp|sftp|rsync|eval|launchctl|kill|pkill|killall|crontab|security|terraform|tofu|flashctl|vault|argocd|psql|mongosh|redis-cli)\s`), heldDeploy},
+	{regexp.MustCompile(`(^|[\n;|&(\x60]|\b(sudo|xargs|then|do|else|exec|env|time|nohup)\s)\s*(sudo|dd|ssh|scp|sftp|rsync|eval|launchctl|crontab|security|terraform|tofu|flashctl|vault|argocd|psql|mongosh|redis-cli)\s`), heldDeploy},
 	{regexp.MustCompile(`(^|[\s;|&(\x60])(curl|wget|http)\b[^;|&\n]*\s(-[a-zA-Z]*(X|d|F|T)|--(request|data\S*|json|form\S*|upload-file|post-\S+))`), heldSend},
 	{regexp.MustCompile(`(^|[\s;|&(\x60])aws\s([^;|&\n]*\s)?((create|delete|put|update|modify|terminate|start|stop|run|attach|detach|remove|set|send|publish|invoke|reboot|restore|enable|disable|register|deregister)[a-z-]*|s3\s+(cp|mv|rm|sync))(\s|$)`), heldCloud},
 	{regexp.MustCompile(`(^|[\s;|&(\x60])gcloud\s([^;|&\n]*\s)?(deploy|create|delete|update|set|add-\S+|remove-\S+|start|stop|submit|apply)(\s|$)`), heldCloud},
 	{regexp.MustCompile(`(^|[\s;|&(\x60])(docker|podman|npm|pnpm|yarn|cargo|gem|twine)\s([^;|&\n]*\s)?(push|publish|upload)(\s|$)`), heldCloud},
-	{regexp.MustCompile(`(?i)(^|[\s;|&(\x60])((make|just|task|npm|pnpm|yarn)\s([^;|&\n]*\s)?\S*(deploy|release|publish)|\S*(deploy|release|publish)\S*\.(sh|py))`), heldDeploy},
+	{regexp.MustCompile(`(?i)(^|[\s;|&(\x60])((make|just|task|npm|pnpm|yarn)\s([^;|&\n]*\s)?\S*(deploy|release|publish)|\S*(deploy|release|publish)[^\s/]*\.(sh|py))`), heldDeploy},
+	{regexp.MustCompile(`\b(kill|pkill|killall)\b[^;|&\n]*murilinho`), heldBot},
 	{gateRemote, heldRemote},
 	{gateAPI, heldRemote},
 	{gateMessage, heldSend},
@@ -436,7 +443,7 @@ func dropFileText(command string) string {
 }
 
 var (
-	pythonEdit   = regexp.MustCompile(`\bpython3?\s+(?:-\s+)?<<-?\s*'(\w+)'`)
+	pythonEdit   = regexp.MustCompile(`\bpython3?\s+(?:-[IBuE]+\s+)*(?:-\s+)?<<-?\s*'(\w+)'`)
 	longText     = regexp.MustCompile(`(?s)'''.*?'''|""".*?"""`)
 	liveText     = regexp.MustCompile(`(?i)\b(f|rf|fr)('''|""")`)
 	pythonImport = regexp.MustCompile(`\b(?:import|from)\s+([\w.]+(?:\s*,\s*[\w.]+)*)`)
@@ -480,7 +487,7 @@ func editCode(body string) string {
 	})
 	for _, m := range pythonImport.FindAllStringSubmatch(code, -1) {
 		for _, name := range strings.Split(m[1], ",") {
-			if !panelIn(strings.TrimSpace(name), "re", "json", "sys", "pathlib", "textwrap", "collections", "itertools") {
+			if !panelIn(strings.TrimSpace(name), "re", "json", "sys", "io", "pathlib", "textwrap", "collections", "itertools") {
 				return body
 			}
 		}
@@ -496,7 +503,7 @@ func editCode(body string) string {
 // lineText is a one-line string. With spaces it is prose, not a file name.
 var lineText = regexp.MustCompile(`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'`)
 
-var commitText = regexp.MustCompile(`((?:^|[\n;|&(])\s*(?:git(?:\s+-C\s+[^\s"']+)?\s+commit\b(?:[^;|&\n"']|'')*\s(?:-[a-zA-Z]*m|--message)|(?:gh|glab)\s+(?:pr|mr|issue)\s+(?:create|edit|update|comment|note)\b(?:\\\n|[^;|&\n"']|'')*\s(?:-[tbdm]|--(?:title|body|description|message)))[ =]?)("(?:[^"\\$\x60]|\\[^\n])*"|'[^']+')`)
+var commitText = regexp.MustCompile(`((?:^|[\n;|&(])\s*(?:git(?:\s+-(?:C\s+|c\s+[\w.]+=)[^\s"']+)*\s+commit\b(?:[^;|&\n"']|'')*\s(?:-[a-zA-Z]*m|--message)|(?:gh|glab)\s+(?:pr|mr|issue)\s+(?:create|edit|update|comment|note)\b(?:\\\n|[^;|&\n"']|'')*\s(?:-[tbdm]|--(?:title|body|description|message)))[ =]?)("(?:[^"\\$\x60]|\\[^\n])*"|'[^']+')`)
 
 // dropCommitText removes literal commit messages. A message with an expansion
 // stays, and so does anything that starts inside another quoted text.
