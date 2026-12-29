@@ -217,6 +217,10 @@ func TestPanelNativeApproval(t *testing.T) {
 	if !<-done {
 		t.Fatal("aprovação não consumida")
 	}
+	var stage string
+	if err := db.QueryRow("SELECT stage FROM job_runs WHERE id=2").Scan(&stage); err != nil || stage != fmt.Sprintf("Ferramenta autorizada #%d", aid) {
+		t.Fatal("etapa após consumo", stage, err)
+	}
 	var count int
 	if err := db.QueryRow("SELECT count(*) FROM task_authorizations WHERE status='consumed' AND consumed_run_id=2").Scan(&count); err != nil || count != 1 {
 		t.Fatal(err, count)

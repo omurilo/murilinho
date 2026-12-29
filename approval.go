@@ -382,8 +382,20 @@ func consumeExact(tx *sql.Tx, id, run, aid int64, scope string) error {
 	if n, _ := r.RowsAffected(); n != 1 {
 		return panelError("Autorização indisponível.")
 	}
+	if scope == nativeScope {
+		// The tool may take minutes to return. Clear only its own wait marker.
+		if _, err := tx.Exec("UPDATE job_runs SET stage=?,heartbeat=? WHERE id=? AND job_id=? AND finished IS NULL AND stage=?",
+			fmt.Sprintf("Ferramenta autorizada #%d", aid), panelNow(), run, id, approvalStage(aid)); err != nil {
+			return err
+		}
+	}
 	return authAudit(tx, id, aid, "consume", "controller")
 }
+
+func approvalStage(aid int64) string {
+	return fmt.Sprintf("Aguardando aprovação #%d", aid)
+}
+
 func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method string, params Event) bool {
 	label, proposal := nativeDetails(method, params)
 	if ctx.Err() != nil || label == "" {
@@ -463,7 +475,7 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 			return false
 		case t := <-tick.C:
 			if t.After(next) {
-				if _, err := db.Exec("UPDATE job_runs SET heartbeat=?,stage=? WHERE id=? AND finished IS NULL", panelNow(), fmt.Sprintf("Aguardando aprovação #%d", aid), runID); err != nil {
+				if _, err := db.Exec("UPDATE job_runs SET heartbeat=?,stage=? WHERE id=? AND finished IS NULL", panelNow(), approvalStage(aid), runID); err != nil {
 					return false
 				}
 				next = t.Add(3 * time.Second)
