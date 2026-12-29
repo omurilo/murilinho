@@ -263,6 +263,91 @@ func (w *slackWatcher) search(ctx context.Context, target string) error {
 	w.state["mseen"] = seen[max(0, len(seen)-300):]
 	return nil
 }
+
+// missed finds the owner's replies in threads too old for the parent listing.
+// They reach the bot only by socket, so one sent while it was down was lost.
+// Search only points at the thread: the message itself is read from Slack.
+func (w *slackWatcher) missed(ctx context.Context) error {
+	if w.db == nil {
+		return nil
+	}
+	// Search indexes with some delay, hence the overlap. The queue tells what is known.
+	floor := max(slackTime(w.state["own"])-600, slackTime(w.baseline), slackTime(w.state["start"]))
+	last := slackTime(w.state["own"])
+	threads := map[string]float64{}
+	for page := 1; page <= 10; page++ {
+		r, err := w.api(ctx, "token", "search.messages", Event{"query": "from:<@" + owner + ">", "sort": "timestamp", "sort_dir": "desc", "count": 100, "page": page})
+		if err != nil {
+			return err
+		}
+		result := slackMap(r["messages"])
+		items := slackItems(result["matches"])
+		reached := false
+		for _, m := range items {
+			at := slackTime(m["ts"])
+			if at <= floor {
+				reached = true
+				break
+			}
+			last = max(last, at)
+			ch, thread := slackMap(m["channel"]).str("id"), m.thread()
+			if m.str("user") != owner || !ownerHome(ch) || thread == m.str("ts") {
+				continue
+			}
+			known, err := w.known(Event{"kind": "request", "channel": ch, "ts": m.str("ts")})
+			if err != nil {
+				return err
+			}
+			key := ch + ":" + thread
+			if first, ok := threads[key]; !known && (!ok || at < first) {
+				threads[key] = at
+			}
+		}
+		if reached || len(items) < 100 || slackTime(slackMap(result["paging"])["pages"]) <= float64(page) {
+			break
+		}
+	}
+	var found []Event
+	for key, first := range threads {
+		ch, thread, _ := strings.Cut(key, ":")
+		since := floor
+		if ch == workChannel() {
+			// Messages sent before the owner chose the channel are not requests.
+			since = max(since, slackTime(slackMap(w.state["work"])["since"]))
+		}
+		rows, err := w.messages(ctx, "bot_token", ch, thread, slackStamp(time.UnixMicro(int64(max(since, first-1)*1e6))))
+		if err != nil {
+			return err
+		}
+		for _, m := range rows {
+			e := watchEvent(m, ch, thread, "request")
+			if e == nil {
+				continue
+			}
+			known, err := w.known(e)
+			if err != nil {
+				return err
+			}
+			if !known {
+				found = append(found, e)
+			}
+		}
+	}
+	slackSort(found)
+	for _, e := range found {
+		if err := w.emit(e); err != nil {
+			return err
+		}
+	}
+	w.state["own"] = slackStamp(time.UnixMicro(int64(last * 1e6)))
+	return nil
+}
+
+func (w *slackWatcher) known(e Event) (bool, error) {
+	var n int
+	err := w.db.QueryRow("SELECT count(*) FROM jobs WHERE event_key=?", e.key()).Scan(&n)
+	return n > 0, err
+}
 func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 	if refresh || len(w.ids) == 0 {
 		list, err := w.pages(ctx, "token", "conversations.list", "channels", Event{"types": "im,mpim", "limit": 200, "exclude_archived": true}, 20)
@@ -347,6 +432,11 @@ func (w *slackWatcher) poll(ctx context.Context, cycle int) error {
 	}
 	if err := watchTransient(w.work(ctx, cycle%6 == 0)); err != nil {
 		return err
+	}
+	if cycle%6 == 0 {
+		if err := watchTransient(w.missed(ctx)); err != nil {
+			return err
+		}
 	}
 	fast := !w.connected.Load()
 	if !fast || cycle%2 == 0 {

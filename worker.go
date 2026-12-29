@@ -399,6 +399,8 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 const waitPrompt = `
 ESPERAS. Antes de esperar, consulte o estado atual da operação e identifique sucesso, falha e prazo. Se já terminou, prossiga ou diagnostique imediatamente. Prefira eventos ou acompanhamento nativo com timeout (por exemplo, kubectl rollout status). Ao detectar falha como ProgressDeadlineExceeded, confira a revisão, condições, eventos e logs permitidos sem aguardar o prazo inteiro. Sem eventos, faça consultas de leitura com intervalo adaptativo, respeite Retry-After e limite o tempo total. Evite loops com sleep fixo e consultas contínuas sem intervalo. Se perder a conexão ou vencer o prazo, reconfirme o estado antes de concluir. Nunca repita uma mutação de resultado incerto nem avance sem confirmar os pré-requisitos.`
 
+const guestTalkPrompt = "\nCONVERSA. No HISTORICO_SLACK, author \"você\" marca o que você mesmo já disse a essa pessoa, inclusive recados que o proprietário mandou por você. Uma mensagem curta costuma responder à sua última mensagem, mesmo em outra thread. Se for agradecimento ou confirmação, encerre com uma frase curta, sem se apresentar nem perguntar do que se trata. Se não der para saber a que ela responde, diga isso em vez de adivinhar."
+
 func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission, readonly bool) string {
 	persona, err := os.ReadFile(filepath.Join(r.Root, "PERSONA.md"))
 	if err != nil || !slackOwnerRequest(j.Events[len(j.Events)-1]) {
@@ -445,6 +447,9 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 		bin, _ := os.Executable()
 		quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 		p += fmt.Sprintf("\nSe faltar contexto, use (cd %s && %s dm-context %d '<next_page>') e pare assim que bastar.", quote(r.Root), quote(bin), j.ID)
+	}
+	if !slackOwnerRequest(e) {
+		p += guestTalkPrompt
 	}
 	return p + "\nCONTEXTO_COMPARTILHADO_DO_ASSUNTO=" + shared + "\nHISTORICO_SLACK=" + jsonText(history) + "\nEVENTOS=" + jsonText(j.Events)
 }
