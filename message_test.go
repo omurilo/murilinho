@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -362,5 +365,93 @@ func TestMessageDelete(t *testing.T) {
 	}
 	if !messageTool(claudeTool, "mcp__"+messageServer+"__"+messageDelete) {
 		t.Fatal("tool not recognized")
+	}
+}
+
+func TestMessageFile(t *testing.T) {
+	var stored []byte
+	base := fileServer(t, func(w http.ResponseWriter, r *http.Request) { stored, _ = io.ReadAll(r.Body) })
+	m, calls, asked := messageFixture(t, modeRisk)
+	m.root = t.TempDir()
+	_, out := jobFiles(m.root, 1)
+	if err := os.MkdirAll(out, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(out, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("plano.html", "<html>plano</html>")
+	write("chave.html", "xoxb-"+strings.Repeat("1", 20))
+	inner := m.api
+	m.api = func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
+		if method == "files.getUploadURLExternal" {
+			*calls = append(*calls, sentCall{identity, method, Event(p)})
+			return Event{"ok": true, "file_id": "F1", "upload_url": base + "/up"}, nil
+		}
+		return inner(ctx, identity, method, p)
+	}
+	// A run-wide grant covers text, never a file.
+	if _, err := m.db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", nativeScope, runSource); err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.handle(context.Background(), 7, sendRequest(Event{"destino": "UMARIA001", "texto": "segue", "arquivo": "plano.html", "thread_ts": "1700000000.000009"}))
+	if err != nil || !strings.Contains(res, "plano.html anexado") || len(*asked) != 1 || string(stored) != "<html>plano</html>" {
+		t.Fatal(res, err, len(*asked), string(stored))
+	}
+	if _, body := messageNotice((*asked)[0]); !strings.Contains(body, "Anexo: plano.html (1 KB)") {
+		t.Fatal(body)
+	}
+	var order []string
+	for _, c := range *calls {
+		if strings.HasPrefix(c.method, "files.") || c.method == "chat.postMessage" {
+			order = append(order, c.method)
+			if c.identity != "bot_token" {
+				t.Error(c.method, c.identity)
+			}
+		}
+	}
+	last := (*calls)[len(*calls)-1]
+	if strings.Join(order, " ") != "files.getUploadURLExternal chat.postMessage files.completeUploadExternal" || last.params["channel_id"] != "DABERTA01" || last.params["thread_ts"] != "1700000000.000009" {
+		t.Fatal(order, last)
+	}
+	// Refusals leave nothing behind.
+	*calls, *asked = nil, nil
+	for name, in := range map[string]Event{
+		"fora":       {"destino": "UMARIA001", "texto": "oi", "arquivo": "../../token"},
+		"oculto":     {"destino": "UMARIA001", "texto": "oi", "arquivo": ".env"},
+		"ausente":    {"destino": "UMARIA001", "texto": "oi", "arquivo": "nada.html"},
+		"credencial": {"destino": "UMARIA001", "texto": "oi", "arquivo": "chave.html"},
+		"dono":       {"destino": "UMARIA001", "texto": "oi", "arquivo": "plano.html", "como": "dono"},
+	} {
+		if res, err := m.handle(context.Background(), 8, sendRequest(in)); err == nil || !strings.Contains(err.Error(), "Nada foi enviado") {
+			t.Error(name, res, err)
+		}
+	}
+	if _, err := m.handle(context.Background(), 8, Event{"tool": messageEdit, "input": Event{"canal": "CGERAL0001", "ts": "1700000000.000001", "texto": "novo", "arquivo": "plano.html"}}); err == nil {
+		t.Error("edit with file")
+	}
+	if len(posts(*calls)) != 0 || len(*asked) != 0 {
+		t.Fatal(*calls)
+	}
+	// Changed after the approval: nothing leaves.
+	m.approve = func(Event) bool { write("plano.html", "<html>outro</html>"); return true }
+	if _, err := m.handle(context.Background(), 9, sendRequest(Event{"destino": "UMARIA001", "texto": "oi", "arquivo": "plano.html"})); err == nil || !strings.Contains(err.Error(), "mudou") || len(posts(*calls)) != 0 {
+		t.Fatal(err, *calls)
+	}
+	// The message left and Slack refused the file: say both.
+	m.approve = func(Event) bool { return true }
+	m.api = func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
+		switch method {
+		case "files.getUploadURLExternal":
+			return Event{"ok": true, "file_id": "F1", "upload_url": base + "/up"}, nil
+		case "files.completeUploadExternal":
+			return nil, &slackProblem{Code: "not_in_channel"}
+		}
+		return inner(ctx, identity, method, p)
+	}
+	if _, err := m.handle(context.Background(), 10, sendRequest(Event{"destino": "CGERAL0001", "texto": "oi", "arquivo": "plano.html"})); err == nil || !strings.Contains(err.Error(), "Mensagem enviada") || !strings.Contains(err.Error(), "não foi") || strings.Contains(err.Error(), "Nada foi enviado") {
+		t.Fatal(err)
 	}
 }

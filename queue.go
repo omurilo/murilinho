@@ -92,6 +92,7 @@ type Job struct {
 	Reason                                     string
 	Slot                                       int
 	Background                                 bool
+	Parallel                                   bool // owner chose not to wait for the thread: own session
 	ID                                         int64
 	Motor, Conversation, Model, Session, Since string
 	Events                                     []Event
@@ -110,7 +111,9 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
  AND (j.created<=?1-5 OR NOT EXISTS(SELECT 1 FROM jobs n WHERE n.conversation=j.conversation AND n.status='pending' AND n.created>?1-1.5))
  AND NOT EXISTS(SELECT 1 FROM job_leases l WHERE l.job_id=j.id AND l.expires_at>?1)
  AND NOT EXISTS(SELECT 1 FROM engine_pauses p WHERE p.motor=j.motor AND (p.until_at>?1 OR EXISTS(SELECT 1 FROM jobs a WHERE a.status='running' AND a.motor=j.motor)))
- AND NOT EXISTS(SELECT 1 FROM jobs a WHERE a.conversation=j.conversation AND a.id!=j.id AND (a.status IN ('running','ready','error_ready','sending') OR (a.id<j.id AND a.status IN ('pending','retry_wait','local_quota','local_models'))))
+ AND (EXISTS(SELECT 1 FROM parallel_jobs q WHERE q.job_id=j.id AND q.state='parallel')
+  OR NOT EXISTS(SELECT 1 FROM jobs a WHERE a.conversation=j.conversation AND a.id!=j.id AND NOT EXISTS(SELECT 1 FROM parallel_jobs q WHERE q.job_id=a.id AND q.state='parallel')
+   AND (a.status IN ('running','ready','error_ready','sending') OR (a.id<j.id AND a.status IN ('pending','retry_wait','local_quota','local_models')))))
  ORDER BY CASE j.kind WHEN 'request' THEN 0 ELSE 1 END,j.id LIMIT 1`, now).Scan(&j.ID, &j.Conversation, &j.Motor, &j.Model, &status, &reason, &raw, &prev, &created)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -123,6 +126,9 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM go_background WHERE job_id=?)", j.ID).Scan(&j.Background); err != nil {
 			return nil, err
 		}
+	}
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM parallel_jobs WHERE job_id=? AND state='parallel')", j.ID).Scan(&j.Parallel); err != nil {
+		return nil, err
 	}
 	if prev.Valid {
 		if err = json.Unmarshal([]byte(prev.String), &j.Events); err != nil {
@@ -171,6 +177,13 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
  coalesce((SELECT last_ts FROM sessions WHERE conversation=?2 AND motor=?3),'')`, j.ID, j.Conversation, j.Motor).Scan(&j.Session, &j.Since)
 	if err != nil {
 		return nil, err
+	}
+	if j.Parallel {
+		// The thread's session belongs to the request already running there.
+		j.Since = ""
+		if err = tx.QueryRow("SELECT coalesce((SELECT session_id FROM job_runs WHERE job_id=? AND session_id IS NOT NULL ORDER BY id DESC LIMIT 1),'')", j.ID).Scan(&j.Session); err != nil {
+			return nil, err
+		}
 	}
 	data, err := json.Marshal(j.Events)
 	if j.Background {

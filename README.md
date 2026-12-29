@@ -148,6 +148,8 @@ O pedido de aprovação de ferramenta espera 1h30min por padrão. Ajuste com `pr
 
 Quando o prazo vence, os botões somem e a mensagem vira um alerta com **Renovar pedido**. O clique devolve o pedido à fila de onde parou, e a ação pendente pede aprovação de novo. Renovar não libera nada por si só.
 
+Se você manda outra mensagem numa thread que já tem um pedido rodando, depois da janela de steering, o bot pergunta só para você o que fazer: **Processar em paralelo** ou **Aguardar a vez**. A pergunta some com o clique. Em paralelo, o pedido roda na hora, em sessão própria, com o histórico da thread e o contexto compartilhado, mas sem ver o que o outro pedido está fazendo. Sem resposta, ele espera a vez, como antes.
+
 Enquanto trabalha, o bot mostra no status da thread a etapa atual, como `Validando o build · Rodar os testes`. O status é temporário e some com a resposta. Em threads que outras pessoas leem, ele mostra só que está trabalhando.
 
 **Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.
@@ -199,6 +201,8 @@ O bot só alcança arquivos de conversas em que ele está. Anexos de pedidos de 
 Peça com suas palavras, como "avisa a Ana que o deploy terminou" ou "responde no meu nome nessa thread que eu vejo amanhã". O motor procura a pessoa ou o canal, escreve o texto e pede o envio ao controlador. Ele também edita mensagens já enviadas.
 
 A aprovação mostra o destino, a identidade e o texto completo, de até 2.400 caracteres. Por padrão a mensagem sai como bot. Ela sai em seu nome só quando você pedir. **Liberar o pedido todo** vale para mensagens do bot. Mensagens em seu nome perguntam sempre, exceto no modo admin, que envia tudo sem perguntar.
+
+O bot também anexa um arquivo à mensagem, como um HTML ou PDF que ele gerou no pedido. A aprovação mostra o nome e o tamanho, e o arquivo passa pelas mesmas conferências dos que saem na resposta. Mensagem com anexo pergunta sempre, mesmo com o pedido todo liberado, e só sai como bot.
 
 As credenciais do Slack ficam no controlador e não chegam ao motor. Textos com formato de credencial conhecido são recusados. Se o Slack não confirmar o envio, o bot avisa e não repete.
 
