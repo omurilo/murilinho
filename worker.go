@@ -181,7 +181,10 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 				if messageTool(method, p.str("tool_name")) || autoApproved(mode, r.Root, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
 					return true
 				}
-				released := runApproved(r.DB, run, method, p) || mode == modeRisk && talkApproved(r.DB, r.Root, j.Conversation, method, p)
+				released := runApproved(r.DB, run, method, p)
+				if !released && mode == modeRisk && talkApproved(r.DB, r.Root, j.Conversation, method, p) {
+					return gate.decideTalk(ctx, method, p, clusterReleased(r.DB, j.Conversation))
+				}
 				return gate.decide(ctx, mode, method, p, released)
 			}
 			// A new proposal replaces the previous one, so ask one at a time.
@@ -196,12 +199,12 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 					return false
 				}
 				if permissionMode(r.DB) == modeRisk && talkUntil(r.DB, j.Conversation) > 0 {
-					p["_held"] = talkHeld(r.Root, method, p)
+					p["_held"] = gate.held(method, p, talkHeld(r.Root, method, p))
 				}
 				ctx, stop := context.WithCancel(ctx)
 				defer stop()
 				go r.follow(ctx, j, run, func() bool {
-					return permissionMode(r.DB) == modeRisk && talkApproved(r.DB, r.Root, j.Conversation, method, p) && gate.passed(method, p)
+					return permissionMode(r.DB) == modeRisk && talkApproved(r.DB, r.Root, j.Conversation, method, p) && gate.passed(method, p, clusterReleased(r.DB, j.Conversation))
 				})
 				return ask(ctx, method, p)
 			}

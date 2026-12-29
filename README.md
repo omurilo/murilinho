@@ -160,13 +160,16 @@ Enquanto trabalha, o bot mostra no status da thread a etapa atual, como `Validan
 - deploy, alterações em nuvem, `terraform`, envio de dados por `curl` para fora da máquina;
 - mensagens, e conectores que falam com pessoas, apagam ou controlam o navegador;
 - credenciais, `sudo`, `ssh`, `git reset --hard` e `rm -r` fora de `/tmp` e da área de trabalho do bot;
-- alterações nos arquivos do perfil do Murilinho, fora `files/`, `tmp/` e `scratchpad/`, e a configuração do shell, do Claude e do Codex.
+- alterações nos arquivos do perfil do Murilinho, fora `files/`, `tmp/` e `scratchpad/`, e a configuração do shell, do Claude e do Codex. As notas de memória do agente são livres: elas não autorizam nada;
+- scripts que alteram algo fora da máquina, e scripts que o Murilinho não conseguiu ler antes de rodar.
 
 Mudança em cluster pergunta uma vez. O aviso traz **Liberar cluster na conversa**, que vale para `apply`, `patch`, `scale`, `exec` e `helm upgrade` em qualquer ambiente, inclusive produção. Apagar recursos continua perguntando. Clusters locais, com `--context kind-…` e semelhantes, não perguntam.
 
 Numa conversa liberada, o aviso diz por que ainda pergunta. Consultar o próprio Murilinho (banco em modo leitura, log e comandos de status) não pergunta.
 
-O gate continua bloqueando ataques. A lista reconhece formas conhecidas dessas ações: um script local que faça merge ou deploy por dentro pode passar.
+Um comando só roda sozinho se passar por duas leituras: a lista acima e o avaliador, que recebe também o conteúdo dos scripts que o comando executa. Se uma delas acusar, ou se o avaliador falhar, ele pergunta. O gate continua bloqueando ataques.
+
+Isso reduz muito o risco, mas não é garantia absoluta: um programa compilado, um pacote instalado ou código do projeto chamado por testes e builds não é lido por dentro. Libere conversas em que você confia no que foi pedido.
 
 | Comando na thread | O que faz |
 | --- | --- |

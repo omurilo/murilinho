@@ -44,9 +44,10 @@ func releaseCluster(tx *sql.Tx, conversation string) error {
 
 var (
 	kubeCall  = regexp.MustCompile(`(?:^|[\s;|&(\x60"'])(?:kubectl|oc)((?:[ \t]+[^\s;|&]+)+)`)
+	kubeDry   = regexp.MustCompile(`\s--dry-run=(server|client)\b`)
 	helmCall  = regexp.MustCompile(`(?:^|[\n;|&(\x60]|\b(?:sudo|xargs|then|do|else|exec|env|time|nohup)\s)\s*helm((?:[ \t]+[^\s;|&]+)+)`)
 	localKube = regexp.MustCompile(`^(kind-|k3d-|colima|minikube|docker-desktop|rancher-desktop)[\w.-]*$`)
-	kubeWrite = regexp.MustCompile(`^(apply|create|delete|edit|patch|replace|scale|set|rollout|exec|cp|drain|cordon|uncordon|taint|label|annotate|run|expose|autoscale|port-forward|proxy|attach|debug|certificate)$`)
+	kubeWrite = regexp.MustCompile(`^(apply|create|delete|edit|patch|replace|scale|set|rollout|exec|cp|drain|cordon|uncordon|taint|label|annotate|run|expose|autoscale|proxy|attach|debug|certificate)$`)
 	helmRead  = regexp.MustCompile(`^(list|ls|status|history|show|search|dependency|dep|version|pull|template|lint|help|verify)$`)
 	allFlags  = regexp.MustCompile(`--(post-renderer|validate)\b`)
 )
@@ -102,7 +103,7 @@ func clusterReach(text string) (out []string) {
 				continue
 			}
 		}
-		if local || !kubeWrite.MatchString(verb) || verb == "rollout" && panelIn(next, "status", "history") {
+		if local || kubeDry.MatchString(m[1]) || !kubeWrite.MatchString(verb) || verb == "rollout" && panelIn(next, "status", "history") {
 			continue
 		}
 		out = append(out, map[bool]string{true: heldErase, false: heldCluster}[panelIn(verb, "delete", "drain")])

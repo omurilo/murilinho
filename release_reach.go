@@ -38,16 +38,22 @@ func workReach(root, cwd, text string) string {
 		}
 		return s
 	})
-	text = localCall.ReplaceAllStringFunc(text, func(s string) string {
+	tunnel := strings.Contains(text, "port-forward")
+	text = localCall.ReplaceAllStringFunc(text, func(call string) string {
+		// Quoted data goes to the address, which is what decides.
+		s := callData.ReplaceAllString(call, "")
+		if callChanges.MatchString(call) && !callQuery.MatchString(call) && (tunnel || panelLink.MatchString(s) || forwarding()) {
+			return call
+		}
 		if links := anyLink.FindAllString(s, -1); len(links) > 0 && !callElsewhere.MatchString(s) {
 			for _, l := range links {
 				if !localLink.MatchString(l) {
-					return s
+					return call
 				}
 			}
-			return localCall.ReplaceAllString(s, "${1}work-call ")
+			return localCall.ReplaceAllString(call, "${1}work-call ")
 		}
-		return s
+		return call
 	})
 	return ownProcess.ReplaceAllString(text, "${1}work-stop")
 }
@@ -74,6 +80,11 @@ var (
 	anyLink       = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^\s"']*`)
 	localLink     = regexp.MustCompile(`^http://(localhost|127\.0\.0\.1)(:[0-9]+)?(/[^@]*)?$`)
 	callElsewhere = regexp.MustCompile(`\s(--(proxy|preproxy|socks\S*|next|connect-to|resolve|config|url)|-[a-zA-Z]*[xK:])\b|\$|\s[\w-]+\.[a-z]{2,}(/|\s|$)|@`)
+
+	callData    = regexp.MustCompile(`\s(?:-[HdwA]|--(?:header|data[a-z-]*|json|write-out))[ =]?(?:"(?:[^"\\$\x60@]|\\.|\$\w+|\$\{\w+(?::-[\w-]*)?\})*"|'[^'@]*')`)
+	callChanges = regexp.MustCompile(`\s(-[a-zA-Z]*[XdFT]|--(request|data\S*|json|form\S*|upload-file))`)
+	callQuery   = regexp.MustCompile(`\s(-[a-zA-Z]*G|--get)\s`)
+	panelLink   = regexp.MustCompile(`:8765\b`)
 
 	ownProcess = regexp.MustCompile(`((?:^|[\n;|&(])\s*)kill(?:[ \t]+-\w+)?(?:[ \t]+(?:%[0-9]+|"?\$(?:!|\w+)"?))+`)
 )
@@ -178,7 +189,7 @@ func scratchOnly(root, dir, args, whole string) bool {
 				continue
 			}
 			made := regexp.MustCompile(`(?:^|[\s;|&(])` + m[1] + `=`)
-			temp := regexp.MustCompile(`(?:^|[\s;|&(])` + m[1] + `="?\$\(mktemp -d\)"?`)
+			temp := regexp.MustCompile(`(?:^|[\s;|&(])` + m[1] + `="?\$\(mktemp -d(?:[ \t]+"?/tmp/[\w.-]*X{3,}"?)?\)"?`)
 			if strings.Contains(m[2], "..") || len(made.FindAllString(whole, 2)) != 1 || !temp.MatchString(whole) {
 				return false
 			}
