@@ -100,6 +100,8 @@ func quotaStatus(ctx context.Context, db *sql.DB, root, motor string, read limit
 	}
 	var parts []string
 	if motor != "codex" {
+		refreshClaude(ctx, db, root, read)
+		now = time.Now().In(zone)
 		parts = append(parts, quotaText("claude", claudeWindows(db, now), summary.Pauses, now)+claudeActivity(db, now))
 	}
 	if motor != "claude" {
