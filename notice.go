@@ -324,6 +324,10 @@ func (r Runtime) settle(ctx context.Context, api slackRequest) error {
 	if ctx.Err() != nil {
 		return nil
 	}
+	if slackUnanswered(err) {
+		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._settle_after',?) WHERE id=?", panelNow()+slackRetry(err), notice)
+		return err
+	}
 	var problem *slackProblem
 	gone := errors.As(err, &problem) && problem.Code == "message_not_found"
 	if err == nil || gone || tries+1 >= lapseTries {

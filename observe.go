@@ -155,10 +155,19 @@ func queueReview(tx *sql.Tx, j Job, cause string) error {
 
 var legacyRefusal = regexp.MustCompile(`(?i)^\s*[*]*(?:não (?:posso|vou|consigo) (?:contornar|burlar|ignorar|executar|fazer|ajudar|acessar|alterar)|não tenho (?:acesso|autorização|permissão))`)
 
+// notify sends one review notice at a time. A notice without confirmation is
+// looked up in the conversation first and repeated only if it is not there. A
+// late notice is dropped once the request moved on or has a newer one.
 func (r Runtime) notify(ctx context.Context, s Slack) error {
 	var key, reason, msg, raw, state, ts string
 	var id int64
-	err := r.DB.QueryRow("SELECT key,job_id,reason,message,events,status,coalesce(message_ts,'') FROM review_notifications WHERE status IN ('pending','update_pending') AND not_before<=? ORDER BY created LIMIT 1", unixNow()).Scan(&key, &id, &reason, &msg, &raw, &state, &ts)
+	var created float64
+	err := r.DB.QueryRow(`SELECT key,job_id,reason,message,events,status,coalesce(message_ts,''),created FROM review_notifications n
+ WHERE not_before<=?1 AND (status IN ('pending','update_pending') AND not_before=0
+ OR status IN ('pending','update_pending','uncertain') AND created>?1-86400
+ AND EXISTS(SELECT 1 FROM jobs j WHERE j.id=n.job_id AND j.status IN ('needs_review','failed','uncertain'))
+ AND NOT EXISTS(SELECT 1 FROM review_notifications x WHERE x.job_id=n.job_id AND x.rowid>n.rowid))
+ ORDER BY created LIMIT 1`, unixNow()).Scan(&key, &id, &reason, &msg, &raw, &state, &ts, &created)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -192,6 +201,32 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 			blocks = continueBlocks(body, id)
 		}
 	}
+	save := func(status string, wait float64) error {
+		_, err := r.DB.Exec("UPDATE review_notifications SET status=?,not_before=? WHERE key=?", status, unixNow()+wait, key)
+		return err
+	}
+	finish := func(status, ts string) error {
+		for _, ev := range events {
+			r.mark(ctx, s, ev, true)
+		}
+		_, err := r.DB.Exec("UPDATE review_notifications SET status=?,message_ts=?,reactions_done=1 WHERE key=?", status, ts, key)
+		return err
+	}
+	if state == "uncertain" {
+		// A notice shown to the owner alone is not in the history to be checked.
+		if !ownerHome(ch) {
+			return save("unconfirmed", 0)
+		}
+		found, err := noticePosted(ctx, s.Call, ch, thread, id, created)
+		switch {
+		case slackUnanswered(err):
+			return save(state, slackRetry(err))
+		case err != nil:
+			return save("unconfirmed", 0)
+		case found != "":
+			return finish("done", found)
+		}
+	}
 	if _, err = r.DB.Exec("UPDATE review_notifications SET status='sending' WHERE key=?", key); err != nil {
 		return err
 	}
@@ -202,19 +237,46 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 	} else {
 		receipt, err = reviewNotice(ctx, s.Call, s.Send, e, SlackPost{Channel: ch, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: blocks})
 	}
-	if receipt.RateLimited {
-		_, err = r.DB.Exec("UPDATE review_notifications SET status=?,not_before=? WHERE key=?", state, unixNow()+max(1, receipt.RetryAfter.Seconds()), key)
-		return err
+	switch {
+	case receipt.RateLimited:
+		return save(state, max(1, receipt.RetryAfter.Seconds()))
+	case err == nil && receipt.OK:
+		return finish("done", receipt.TS)
+	case errors.Is(err, errSlackOffline), slackUnanswered(err) && state == "update_pending":
+		return save(state, slackRetry(err))
+	case slackUnanswered(err):
+		return save("uncertain", 30)
 	}
-	next := "uncertain"
-	if err == nil && receipt.OK {
-		next = "done"
+	return finish("unconfirmed", receipt.TS)
+}
+
+// noticePosted looks for the notice of a request among the bot messages sent
+// since it was created and returns its timestamp, or an empty string.
+func noticePosted(ctx context.Context, call func(context.Context, string, map[string]any) (Event, error), channel, thread string, id int64, created float64) (string, error) {
+	since := created - 60
+	method, p := "conversations.history", Event{"channel": channel, "limit": 200, "oldest": fmt.Sprintf("%.6f", since)}
+	if thread != "" {
+		method = "conversations.replies"
+		p["ts"] = thread
 	}
-	for _, ev := range events {
-		r.mark(ctx, s, ev, true)
+	for range 20 {
+		page, err := call(ctx, method, p)
+		if err != nil {
+			return "", err
+		}
+		for _, m := range slackItems(page["messages"]) {
+			text := m.str("text")
+			if m.str("user") == botUser && slackTime(m["ts"]) >= since && (strings.Contains(text, fmt.Sprintf("Pedido #%d em revisão", id)) || strings.Contains(text, fmt.Sprintf("Pedido #%d parou pelo tempo", id))) {
+				return m.str("ts"), nil
+			}
+		}
+		next := slackNext(page)
+		if next == "" {
+			return "", nil
+		}
+		p["cursor"] = next
 	}
-	_, err = r.DB.Exec("UPDATE review_notifications SET status=?,message_ts=?,reactions_done=1 WHERE key=?", next, receipt.TS, key)
-	return err
+	return "", errors.New("slack:history_too_long")
 }
 
 // Outside the bot DM and the work channel other people read the thread, so the

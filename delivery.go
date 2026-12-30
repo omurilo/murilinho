@@ -40,7 +40,8 @@ type Receipt struct {
 type Sender func(context.Context, SlackPost) (Receipt, error)
 
 // A network call never holds a SQLite write lock. Only an explicit rate-limit
-// rejection may put the same message back in the outbox.
+// rejection, or a request that never left this Mac, may put the same message
+// back in the outbox.
 func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.Time) (bool, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -179,6 +180,10 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		if private {
 			_, err = finish.Exec("INSERT OR IGNORE INTO thread_routes(conversation,thread_ts) VALUES(?,?)", event.conversation(), receipt.TS)
 		}
+	case errors.Is(sendErr, errSlackOffline):
+		next = state
+		cause = nil
+		_, err = finish.Exec("INSERT OR REPLACE INTO config(key,value) VALUES('delivery_after',?)", float64(now.UnixNano())/1e9+slackRetry(sendErr))
 	case sendErr == nil && !receipt.OK && receipt.RateLimited:
 		delay := receipt.RetryAfter
 		if delay <= 0 {
