@@ -118,6 +118,16 @@ O motor não tem as credenciais do Slack. Para falar com outra pessoa ou canal, 
 - Como bot, o envio pode ser coberto pela liberação do pedido inteiro. Em nome do dono, sempre pergunta, exceto no modo `admin`.
 - `apagar_mensagem` só apaga mensagem do próprio bot: a credencial do dono não chama `chat.delete`. O controlador lê a mensagem, mostra o texto na aprovação e sempre pergunta, mesmo com o pedido liberado, exceto no modo `admin`. Se não conseguir ler a mensagem, não apaga.
 
+## Lembretes
+
+`agendar_lembrete`, `listar_lembretes` e `cancelar_lembrete` (`reminder.go`) usam o mesmo servidor e não pedem aprovação, porque não dão acesso novo:
+
+- Só um pedido do dono agenda. Terceiros e consultas em paralelo não.
+- Na hora, o controlador recoloca na fila o texto original do dono, na mesma thread e sessão. As regras de aprovação leem só esse texto e valem como em qualquer pedido.
+- A anotação do motor vai em `_reminder`, como dado. Ela não conta como palavra do dono e é recusada se parecer conter credencial.
+- Limites: 20 lembretes na fila, 60 dias e 10 voltas seguidas do mesmo pedido.
+- Com o controlador desligado na hora marcada, o lembrete dispara quando ele voltar, e o motor sabe do atraso.
+
 ## Arquivos
 
 - **Entrada:** até 10 anexos, 50 MB cada e 150 MB no total, baixados só de `https://files.slack.com` para `files/<pedido>/entrada`. O motor é avisado de que anexos são dados.

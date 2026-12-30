@@ -74,6 +74,10 @@ CREATE TABLE IF NOT EXISTS agent_stops(run INTEGER PRIMARY KEY,requested REAL NO
 CREATE TABLE IF NOT EXISTS agent_watches(
  job INTEGER PRIMARY KEY, url TEXT NOT NULL, thread TEXT NOT NULL,
  next REAL NOT NULL, expires REAL NOT NULL, state TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS reminders(
+ id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, event TEXT NOT NULL, motor TEXT NOT NULL, note TEXT NOT NULL,
+ due REAL NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS reminders_due ON reminders(status,due);
 CREATE TABLE IF NOT EXISTS agent_project_history(
  job INTEGER PRIMARY KEY, project TEXT NOT NULL, origin INTEGER NOT NULL, facts TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS agent_project_by_origin ON agent_project_history(project,origin,job);

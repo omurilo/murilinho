@@ -25,6 +25,9 @@ func agentCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 		_, err := tx.Exec("UPDATE jobs SET motor=?,event=? WHERE id=?", strings.ToLower(m[1]), jsonText(e), id)
 		return "", err
 	}
+	if reply, err := reminderCommand(tx, text); err != nil || reply != "" {
+		return reply, err
+	}
 	if reply, err := watchCommand(tx, id, e, text); err != nil || reply != "" {
 		return reply, err
 	}
@@ -32,7 +35,7 @@ func agentCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 	case "pendências", "pendencias", "histórico recente", "o que ficou pendente ontem?":
 		return agentHistory(tx, strings.ToLower(text))
 	case "agente ajuda":
-		return "Na DM, use memória NOME = texto, projeto NOME pedido, rotina NOME = texto, rodar rotina NOME ou preferência NOME = texto. Consulte com ver memória NOME e desative com esquecer memória NOME. Use pendências, histórico recente ou acompanhar pr URL. Para uma segunda opinião, toque em Outro motor ou use dupla claude PEDIDO ou dupla codex PEDIDO. Para revisar o código e testar, use dupla codex com testes PEDIDO.", nil
+		return "Na DM, use memória NOME = texto, projeto NOME pedido, rotina NOME = texto, rodar rotina NOME ou preferência NOME = texto. Consulte com ver memória NOME e desative com esquecer memória NOME. Use pendências, histórico recente ou acompanhar pr URL. Peça um lembrete com as suas palavras, veja os agendados com lembretes e cancele com cancelar lembrete #N. Para uma segunda opinião, toque em Outro motor ou use dupla claude PEDIDO ou dupla codex PEDIDO. Para revisar o código e testar, use dupla codex com testes PEDIDO.", nil
 	}
 	if m := saveAgentNote.FindStringSubmatch(text); m != nil {
 		kind, name, body := strings.ToLower(m[1]), strings.ToLower(m[2]), strings.TrimSpace(m[3])
