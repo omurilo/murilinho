@@ -232,7 +232,7 @@ func heldNote(held []string) string {
 	if len(held) == 0 {
 		return "A conversa está liberada, mas a avaliação deste comando ficou em dúvida."
 	}
-	return "A conversa está liberada, mas isto sempre pergunta: " + strings.Join(held, "; ") + "."
+	return "A conversa está liberada, mas isto pergunta quando você não pediu na mensagem ou não dá para voltar atrás: " + strings.Join(held, "; ") + "."
 }
 
 // onlyCluster reports whether releasing cluster changes would be enough.
