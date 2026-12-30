@@ -104,10 +104,15 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 					continue
 				}
 				stage = agentStage(stage)
-				if n > 0 {
-					stage = fmt.Sprintf("%s · %d etapas registradas", stage, n)
-				}
 				plan := r.livePlan(j.ID, run, stage)
+				if n > 0 {
+					unit := "etapas"
+					if n == 1 {
+						unit = "etapa"
+					}
+					plan["title"] = fmt.Sprintf("Pedido #%d · %d %s", j.ID, n, unit)
+					stage = fmt.Sprintf("%s · %d %s", stage, n, unit)
+				}
 				if jsonText(plan) == last {
 					continue
 				}

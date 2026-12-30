@@ -55,40 +55,65 @@ func recap(state string, h Event) string {
 // Only generic tool labels leave the runtime. No shell arguments or payloads.
 func (r Runtime) livePlan(id, run int64, stage string) Event {
 	plan := agentPlan(id, stage)
-	rows, err := r.DB.Query("SELECT id,tool,status FROM execution_steps WHERE run_id=? ORDER BY id DESC LIMIT 6", run)
+	rows, err := r.DB.Query("SELECT id,tool,operation,status FROM execution_steps WHERE job_id=? AND run_id=? ORDER BY id DESC LIMIT 64", id, run)
 	if err != nil {
 		return plan
 	}
 	defer rows.Close()
-	var details []Event
+	type group struct {
+		id            int64
+		label, status string
+		count         int
+	}
+	var groups []group
+	active := false
 	for rows.Next() {
 		var n int64
-		var tool, state string
-		if rows.Scan(&n, &tool, &state) != nil {
+		var tool, operation, state string
+		if rows.Scan(&n, &tool, &operation, &state) != nil {
 			return plan
 		}
-		label := map[string]string{"command_execution": "Executar comando", "file_change": "Editar arquivos", "web_search": "Pesquisar na web", "mcp_tool_call": "Consultar integração", "tool_use": "Usar ferramenta"}[tool]
-		if label == "" {
-			label = "Etapa da execução"
-		}
+		label := progressLabel(tool, operation)
 		status := "in_progress"
-		if state == "completed" {
+		switch state {
+		case "completed":
 			status = "complete"
-		} else if state == "failed" {
+		case "failed":
 			status = "error"
 			label += " · falhou"
 		}
-		details = append(details, Event{"task_id": fmt.Sprintf("tool_%d", n), "title": label, "status": status})
+		if size := len(groups); size > 0 {
+			last := &groups[size-1]
+			if status == "complete" && last.status == status && last.label == label {
+				last.count++
+				last.id = n
+				continue
+			}
+			if size == 6 {
+				break
+			}
+		}
+		active = active || status == "in_progress"
+		groups = append(groups, group{n, label, status, 1})
 	}
-	if len(details) == 0 {
+	if rows.Err() != nil || len(groups) == 0 {
 		return plan
 	}
 	tasks := slackItems(plan["tasks"])
 	list := []Event{tasks[0]}
-	for i := len(details) - 1; i >= 0; i-- {
-		list = append(list, details[i])
+	for i := len(groups) - 1; i >= 0; i-- {
+		g := groups[i]
+		if g.count > 1 {
+			g.label += fmt.Sprintf(" · %d vezes", g.count)
+		}
+		list = append(list, Event{"task_id": fmt.Sprintf("tool_%d", g.id), "title": g.label, "status": g.status})
 	}
-	plan["tasks"] = append(list, tasks[1:]...)
+	// Keep the approval prompt visible, but avoid a second generic spinner.
+	remaining := tasks[1:]
+	if active && len(remaining) == 2 && !strings.HasPrefix(stage, "Aguardando aprovação") {
+		remaining = remaining[1:]
+	}
+	plan["tasks"] = append(list, remaining...)
 	return plan
 }
 func feedbackHint(tx *sql.Tx, id int64, rate string) string {
