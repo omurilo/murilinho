@@ -18,7 +18,7 @@
     },
     "shortcuts": [
       {
-        "name": "Investigar com o assistente",
+        "name": "Investigar mensagem",
         "type": "message",
         "callback_id": "agent_investigate",
         "description": "Atender na DM do assistente"
@@ -67,7 +67,8 @@
         "mpim:history",
         "reactions:write",
         "users:read",
-        "commands"
+        "commands",
+        "lists:read"
       ],
       "user": [
         "channels:history",

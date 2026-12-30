@@ -187,6 +187,7 @@ func watchCursor(root, name, def string) (string, error) {
 }
 
 type slackWatcher struct {
+	homeUntil                   atomic.Int64
 	db                          *sql.DB
 	decisions                   chan Event
 	root                        string
@@ -354,7 +355,8 @@ func (s Slack) Watch(ctx context.Context, db *sql.DB) error {
 	var wg sync.WaitGroup
 	defer func() { stop(); wg.Wait() }()
 	failures := make(chan error, 1)
-	wg.Add(2)
+	wg.Add(3)
+	go func() { defer wg.Done(); w.homeLoop(ctx) }()
 	go func() { defer wg.Done(); w.ackLoop(ctx) }()
 	go func() { defer wg.Done(); w.sockets(ctx, failures) }()
 	for cycle := 0; ; cycle++ {

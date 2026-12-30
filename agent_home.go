@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"time"
 )
 
 func agentButton(id, label, value string) Event {
@@ -38,6 +39,11 @@ func homeView(ctx context.Context, db *sql.DB, root string, read limitReader) (E
 			}},
 			heading("Cotas · São Paulo"), section(quota),
 		}
+		pending, err := homeApprovals(tx)
+		if err != nil {
+			return err
+		}
+		blocks = append(blocks, pending...)
 		rows, err := tx.QueryContext(ctx, `SELECT j.id,j.status,j.event,coalesce((SELECT stage FROM job_runs WHERE job_id=j.id ORDER BY id DESC LIMIT 1),'')
  FROM jobs j WHERE kind='request' AND json_extract(event,'$.channel')=? AND json_extract(event,'$.user')=?
  AND status IN ('running','needs_review','pending','retry_wait','done') AND parent_id IS NULL
@@ -104,6 +110,7 @@ func screenContext(raw any) Event {
 		case "slack#/types/canvas_id", "slack#/types/list_id":
 			if slackID.MatchString(v) {
 				out["document"] = v
+				out["document_kind"] = strings.TrimSuffix(strings.TrimPrefix(entity.str("type"), "slack#/types/"), "_id")
 			}
 		}
 	}
@@ -133,6 +140,7 @@ func (w *slackWatcher) agentEvent(ctx context.Context, p Event) {
 		}
 	case "app_home_opened":
 		if m.str("tab") == "home" {
+			w.homeUntil.Store(time.Now().Add(5 * time.Minute).Unix())
 			go w.publishHome(ctx)
 			return
 		}
@@ -153,9 +161,120 @@ func (w *slackWatcher) suggest(ctx context.Context, screen Event) {
 			texts = append(texts, "Prepare uma resposta para a DM aberta sem enviar")
 		}
 	}
+	if screen.has("document") {
+		name := map[string]string{"list": "lista aberta", "canvas": "canvas aberto"}[screen.str("document_kind")]
+		texts = []string{"Resuma " + name, "Liste decisões e responsáveis neste documento aberto", "Identifique pendências neste documento aberto"}
+	} else if ch := screen.str("channel"); ch != "" && ch != botDM && !strings.HasPrefix(ch, "D") {
+		if info, err := w.api(ctx, "bot_token", "conversations.info", Event{"channel": ch}); err == nil {
+			channel := obj(info["channel"])
+			subject := strings.ToLower(channel.str("name") + " " + obj(channel["purpose"]).str("value"))
+			switch {
+			case strings.Contains(subject, "suporte") || strings.Contains(subject, "incident"):
+				texts = []string{"Investigue o suporte aberto", "Resuma o impacto dessa conversa", "Proponha uma resposta para essa thread sem enviar"}
+			case strings.Contains(subject, "review") || strings.Contains(subject, "pull-request"):
+				texts = []string{"Localize a PR nessa conversa aberta", "Verifique o CI da PR dessa thread", "Resuma as decisões dessa thread"}
+			case strings.Contains(subject, "deploy") || strings.Contains(subject, "release"):
+				texts = []string{"Qual a versão nessa conversa aberta?", "Resuma os riscos dessa publicação", "Liste os próximos passos dessa thread"}
+			}
+		}
+	}
 	var prompts []Event
 	for _, s := range texts {
 		prompts = append(prompts, Event{"title": s, "message": s})
 	}
 	_, _ = w.api(ctx, "bot_token", "assistant.threads.setSuggestedPrompts", Event{"channel_id": botDM, "prompts": prompts})
+}
+
+// Refresh recently opened views only when the queue or a decision changes.
+// The bounded refresh window starts again on every Home visit.
+func (w *slackWatcher) homeLoop(ctx context.Context) {
+	tick := time.NewTicker(12 * time.Second)
+	defer tick.Stop()
+	var previous string
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if w.homeUntil.Load() < time.Now().Unix() {
+				continue
+			}
+			var revision string
+			if w.db.QueryRowContext(ctx, `SELECT printf('%f/%f/%f/%d',(SELECT max(updated) FROM jobs),(SELECT max(updated) FROM execution_steps),(SELECT max(decided_at) FROM task_authorizations),(SELECT max(id) FROM task_authorizations))`).Scan(&revision) == nil && revision != previous {
+				previous = revision
+				w.publishHome(ctx)
+			}
+		}
+	}
+}
+
+func homeApprovals(tx *sql.Tx) ([]Event, error) {
+	rows, err := tx.Query(`SELECT a.id,a.job_id,coalesce(n.response,''),coalesce(json_extract(n.event,'$.delivery_ts'),'') FROM task_authorizations a JOIN jobs n ON n.event_key='notice:approval:'||a.id
+ WHERE n.status='done' AND a.status='pending' AND a.scope=? AND a.actor=? AND a.expires_at>? AND n.kind='system_notice' AND json_extract(n.event,'$.approval_view.cut') IS NULL AND json_extract(n.event,'$.channel')=? AND json_extract(n.event,'$.approval_job')=a.job_id
+ ORDER BY a.expires_at LIMIT 5`, nativeScope, owner, unixNow(), botDM)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var blocks []Event
+	for rows.Next() {
+		var id, job int64
+		var body, ts string
+		if err := rows.Scan(&id, &job, &body, &ts); err != nil {
+			return nil, err
+		}
+		if !menuStamp.MatchString(ts) {
+			continue
+		}
+		if len(blocks) == 0 {
+			blocks = append(blocks, heading("Aguardando sua decisão"))
+		}
+		row := section(fmt.Sprintf("#%d · aprovação %d", job, id))
+		row["accessory"] = Event{"type": "button", "action_id": fmt.Sprintf("open_%d", id), "text": plain("Ver pedido"), "url": "https://slack.com/archives/" + botDM + "/p" + strings.ReplaceAll(ts, ".", "")}
+		blocks = append(blocks, row)
+		if len([]rune(body)) > 2600 || body == "" || sensitiveText.MatchString(body) {
+			continue
+		}
+		choices := approvalBlocks(body, "", id, false, false)
+		actions := choices[len(choices)-1]
+		actions["block_id"] = fmt.Sprintf("homeapproval:%d:%s", id, ts)
+		for _, button := range slackItems(actions["elements"]) {
+			button["action_id"] = "home_" + button.str("action_id")
+		}
+		blocks = append(blocks, choices...)
+	}
+	return blocks, rows.Err()
+}
+
+func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
+	if a.str("type") != "button" || !menuStamp.MatchString(a.str("action_ts")) {
+		return
+	}
+	age := unixNow() - slackTime(a["action_ts"])
+	if age > 120 || age < -30 {
+		return
+	}
+	parts := strings.Split(a.str("block_id"), ":")
+	if len(parts) != 3 || parts[0] != "homeapproval" || parts[1] != a.str("value") || !menuStamp.MatchString(parts[2]) {
+		return
+	}
+	action := map[string]string{"home_approval_grant": "grant", "home_approval_deny": "deny"}[a.str("action_id")]
+	if action == "" {
+		return
+	}
+	_ = transaction(w.db, func(tx *sql.Tx) error {
+		var id, job, run int64
+		err := tx.QueryRowContext(ctx, `SELECT a.id,a.job_id,a.provider_run_id FROM task_authorizations a JOIN jobs n ON n.event_key='notice:approval:'||a.id
+ WHERE a.id=? AND a.scope=? AND a.actor=? AND a.status='pending' AND a.expires_at>? AND n.status='done' AND n.kind='system_notice' AND json_extract(n.event,'$.approval_view.cut') IS NULL
+ AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.channel')=? AND json_extract(n.event,'$.approval_job')=a.job_id
+ AND length(n.response) BETWEEN 1 AND 2600`, parts[1], nativeScope, owner, unixNow(), parts[2], botDM).Scan(&id, &job, &run)
+		if err != nil || !activeGrant(tx, job, run) {
+			return err
+		}
+		_, err = decideGrantAs(tx, owner, job, id, action, "slack", "home:"+a.str("action_ts"))
+		return err
+	})
+	if w.api != nil {
+		go w.publishHome(ctx)
+	}
 }

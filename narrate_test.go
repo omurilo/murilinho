@@ -110,7 +110,7 @@ func TestSettleApprovals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for ts, want := range map[string]string{"9.1": "chat.delete ", "9.2": "chat.delete ", "9.3": "chat.delete ", "9.4": "chat.update Ação bloqueada", "9.5": "chat.update Pedido liberado", "9.6": "chat.update Conversa liberada", "9.7": "", "9.8": ""} {
+	for ts, want := range map[string]string{"9.1": "chat.delete ", "9.2": "chat.delete ", "9.3": "chat.delete ", "9.4": "chat.update Ação bloqueada", "9.5": "chat.delete ", "9.6": "chat.update Conversa liberada", "9.7": "", "9.8": ""} {
 		if !strings.HasPrefix(got[ts], want) || want == "" && got[ts] != "" {
 			t.Errorf("%s: %q", ts, got[ts])
 		}

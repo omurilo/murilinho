@@ -14,13 +14,22 @@ var watchPR = regexp.MustCompile(`(?i)^acompanhar pr <?(https://github\.com/[a-z
 var stopPR = regexp.MustCompile(`(?i)^parar acompanhamento #?([0-9]+)$`)
 
 func watchCommand(tx *sql.Tx, id int64, e Event, text string) (string, error) {
+	if text == agentShortcuts["agent_watch"] && e.has("_selected") {
+		return watchSelected(tx, id, e)
+	}
 	if m := stopPR.FindStringSubmatch(text); m != nil {
 		result, err := tx.Exec("UPDATE agent_watches SET next=0 WHERE job=? AND next>0", m[1])
 		if err != nil {
 			return "", err
 		}
 		if n, _ := result.RowsAffected(); n == 0 {
-			return "Acompanhamento inativo ou inexistente.", nil
+			res, err := tx.Exec("UPDATE agent_thread_watch SET due=0 WHERE job=? AND due>0", m[1])
+			if err != nil {
+				return "", err
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				return "Acompanhamento inativo ou inexistente.", nil
+			}
 		}
 		return "Acompanhamento encerrado.", nil
 	}
@@ -112,6 +121,83 @@ func (r Runtime) checkPR(ctx context.Context, read func(context.Context, string)
 		event := Event{"channel": botDM, "kind": "system_notice", "ts": slackStamp(time.Now()), "thread_ts": thread}
 		key := fmt.Sprintf("notice:watch:%d:%d", job, rev)
 		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, jsonText(event), fmt.Sprintf("#%d · %s\n%s", job, state, url), now, now, key)
+		return err
+	})
+}
+
+// Monitor only a thread explicitly selected by the owner. Keep timestamps,
+// never the external messages, in the subscription. Each change and its
+// notification commit together. Do not call a provider to poll Slack.
+func watchSelected(tx *sql.Tx, id int64, e Event) (string, error) {
+	source := obj(e["_selected"])
+	if !slackOwnerRequest(e) || e.str("channel") != botDM || !slackID.MatchString(source.str("channel")) || !menuStamp.MatchString(source.str("thread_ts")) || !menuStamp.MatchString(e.thread()) {
+		return "Selecione uma mensagem na conversa que deseja acompanhar.", nil
+	}
+	now := unixNow()
+	_, err := tx.Exec("INSERT INTO agent_thread_watch(job,channel,root,destination,seen,due,expires) VALUES(?,?,?,?,?,?,?)", id, source.str("channel"), source.str("thread_ts"), e.thread(), e.str("ts"), now, now+86400)
+	return fmt.Sprintf("Acompanhamento #%d ativo por 24 h. Aviso nesta DM sobre novas respostas. Para encerrar, use parar acompanhamento #%d.", id, id), err
+}
+func (r Runtime) checkConversation(ctx context.Context, api slackRequest) error {
+	var job, rev int64
+	var ch, root, dest, seen string
+	var expires float64
+	now := unixNow()
+	err := r.DB.QueryRowContext(ctx, "SELECT job,channel,root,destination,seen,expires,revision FROM agent_thread_watch WHERE due>0 AND due<=? ORDER BY due LIMIT 1", now).Scan(&job, &ch, &root, &dest, &seen, &expires, &rev)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	body := ""
+	due := now + 120
+	if expires <= now {
+		due = 0
+		body = "Prazo de 24 h encerrado."
+	} else {
+		reader := slackReader{api: api}
+		e := Event{"channel": ch, "user": owner, "kind": "request"}
+		page, err := reader.read(ctx, e, "conversations.replies", Event{"channel": ch, "ts": root, "oldest": seen, "inclusive": false, "limit": 15})
+		if ctx.Err() != nil {
+			return nil
+		}
+		if err != nil {
+			if panelIn(page.str("error"), "not_in_channel", "channel_not_found", "thread_not_found", "missing_scope", "no_permission") {
+				due = 0
+				body = "Não consegui acessar a thread. Acompanhamento encerrado."
+			} else {
+				due = now + 300
+			}
+		} else {
+			rows := slackItems(page["messages"])
+			slackSort(rows)
+			n := 0
+			for _, m := range rows {
+				ts := m.str("ts")
+				if !menuStamp.MatchString(ts) || slackTime(ts) <= slackTime(seen) {
+					continue
+				}
+				seen = ts
+				if m.str("user") != botUser && m.str("user") != owner {
+					n++
+				}
+			}
+			if n > 0 {
+				body = fmt.Sprintf("%d nova(s) resposta(s) na conversa acompanhada. https://slack.com/archives/%s/p%s", n, ch, strings.ReplaceAll(root, ".", ""))
+			}
+		}
+	}
+	return transaction(r.DB, func(tx *sql.Tx) error {
+		res, err := tx.Exec("UPDATE agent_thread_watch SET seen=?,due=?,revision=revision+1 WHERE job=? AND due>0 AND revision=?", seen, due, job, rev)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 || body == "" {
+			return nil
+		}
+		key := fmt.Sprintf("notice:thread-watch:%d:%d", job, rev)
+		event := Event{"channel": botDM, "kind": "system_notice", "ts": slackStamp(time.Now()), "thread_ts": dest}
+		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, jsonText(event), fmt.Sprintf("#%d · %s", job, body), now, now, key)
 		return err
 	})
 }

@@ -75,9 +75,7 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 		}
 		session["status"] = "processing"
 		call("agents.sessions.setStatus", session)
-		if root && title != "" && j.Reason == "" {
-			call("assistant.threads.setTitle", Event{"channel_id": botDM, "thread_ts": session["thread_ts"], "title": title})
-		}
+
 		defer func() { session["status"] = "active"; call("agents.sessions.setStatus", session) }()
 		tick := time.NewTicker(8 * time.Second)
 		defer tick.Stop()
@@ -85,20 +83,18 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 		for {
 			select {
 			case <-done:
-				if ts != "" {
-					var state, outcome string
-					_ = r.DB.QueryRow("SELECT status,coalesce((SELECT outcome FROM review_outcomes WHERE job_id=?1),'') FROM jobs WHERE id=?1", j.ID).Scan(&state, &outcome)
-					label := "Execução interrompida · confira o pedido"
-					if state == "retry_wait" {
-						label = "Aguardando cota"
-					} else if panelIn(state, "ready", "sending", "done") {
-						label = "Resposta preparada"
-						if panelIn(outcome, "blocked", "needs_review") {
-							label = "Revisão necessária"
-						}
+				if root && j.Reason == "" {
+					var generated string
+					if r.DB.QueryRow("SELECT coalesce(json_extract(state_json,'$.title'),'') FROM shared_handoffs WHERE job_id=?", j.ID).Scan(&generated) == nil && generated != "" {
+						title = safeText(generated, 65)
 					}
-					text := fmt.Sprintf("Pedido #%d · %s", j.ID, label)
-					call("chat.update", Event{"channel": botDM, "ts": ts, "text": text, "blocks": []Event{section(text)}})
+					if title != "" {
+						call("agents.sessions.rename", Event{"channel_id": botDM, "thread_ts": session["thread_ts"], "title": title})
+					}
+				}
+				if ts != "" {
+					// The controller delivers the durable answer or review notice separately.
+					call("chat.delete", Event{"channel": botDM, "ts": ts})
 				}
 				return
 			case <-tick.C:
@@ -111,11 +107,12 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 				if n > 0 {
 					stage = fmt.Sprintf("%s · %d etapas registradas", stage, n)
 				}
-				if stage == last {
+				plan := r.livePlan(j.ID, run, stage)
+				if jsonText(plan) == last {
 					continue
 				}
-				last = stage
-				params := Event{"channel": botDM, "text": stage, "blocks": []Event{agentPlan(j.ID, safeText(stage, 100))}}
+				last = jsonText(plan)
+				params := Event{"channel": botDM, "text": stage, "blocks": []Event{plan}}
 				if ts == "" {
 					params["thread_ts"] = session["thread_ts"]
 					ts = call("chat.postMessage", params).str("ts")

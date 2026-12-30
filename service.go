@@ -223,6 +223,9 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		return nil
 	}
 	if watch {
+		launch(func() error {
+			return tick(15*time.Second, func() error { return r.checkConversation(front, s.request) })
+		})
 		launch(func() error { return tick(10*time.Second, func() error { return r.checkPR(front, readPR) }) })
 	}
 	launch(func() error { return tick(500*time.Millisecond, r.intake) })

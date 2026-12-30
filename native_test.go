@@ -181,6 +181,9 @@ func TestNativeSlackButtons(t *testing.T) {
 				t.Fatal(err)
 			}
 			result := nativeClick(ctx, db, payload)
+			if mode == "run" && (result.has("text") || result.str("ts") != ts || result.str("channel") != place) {
+				t.Fatal("run approval left a receipt in the thread")
+			}
 			if (result != nil) != panelIn(mode, "grant", "run", "talk", "cluster", "deny") {
 				t.Fatal("incorrect decision")
 			}
