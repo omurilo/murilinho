@@ -205,6 +205,8 @@ func slackHistory(ctx context.Context, api slackRequest, e Event, since string) 
 	if since != "" {
 		p["oldest"] = since
 	}
+	// A guest has no engine session, so the bot's own side of the talk comes here.
+	guest := !slackOwnerRequest(e)
 	var messages []Event
 	for i := 0; i < 10; i++ {
 		resp, err := r.read(ctx, e, "conversations.replies", p)
@@ -217,7 +219,7 @@ func slackHistory(ctx context.Context, api slackRequest, e Event, since string) 
 				slackAttach(e, m)
 				continue
 			}
-			if ts == "" || m.str("user") == botUser || slackTime(ts) <= slackTime(since) {
+			if ts == "" || !guest && m.str("user") == botUser || slackTime(ts) <= slackTime(since) {
 				continue
 			}
 			messages = append(messages, m)
@@ -228,7 +230,18 @@ func slackHistory(ctx context.Context, api slackRequest, e Event, since string) 
 			if len(messages) > 0 {
 				e["_context_last_ts"] = messages[len(messages)-1].str("ts")
 			}
-			return slackBound(messages), nil
+			if !guest {
+				return slackBound(messages), nil
+			}
+			if e.str("kind") != "bot_dm" {
+				return slackSpoken(slackBound(messages)), nil
+			}
+			earlier, err := slackEarlier(ctx, api, e, until)
+			rows := slackSpoken(slackBound(slackMerge(earlier, messages)))
+			if err != nil {
+				rows = append([]Event{{"note": "Não consegui ler o restante desta DM. Pode haver mensagens suas anteriores."}}, rows...)
+			}
+			return rows, nil
 		}
 		if n == p["cursor"] {
 			break
@@ -236,4 +249,55 @@ func slackHistory(ctx context.Context, api slackRequest, e Event, since string) 
 		p["cursor"] = n
 	}
 	return nil, errors.New("slack:thread_too_long")
+}
+
+// slackEarlier reads what came before in a DM with the bot. Slack opens a new
+// thread for each message typed in the main box, so an answer to something the
+// bot sent often arrives in a thread that holds nothing else.
+func slackEarlier(ctx context.Context, api slackRequest, e Event, until string) ([]Event, error) {
+	ch := e.str("channel")
+	oldest := slackStamp(time.Unix(int64(slackTime(until)), 0).Add(-7 * 24 * time.Hour))
+	resp, err := api(ctx, "bot_token", "conversations.history", Event{"channel": ch, "latest": until, "oldest": oldest, "inclusive": false, "limit": 12})
+	if err != nil {
+		return nil, err
+	}
+	rows := slackItems(resp["messages"])
+	// The latest other thread is the one the person may still be talking about.
+	var thread string
+	var latest float64
+	for _, m := range rows {
+		if at := slackTime(m["latest_reply"]); at > latest && m.str("ts") != e.thread() {
+			thread, latest = m.str("ts"), at
+		}
+	}
+	if thread == "" {
+		return rows, nil
+	}
+	resp, err = api(ctx, "bot_token", "conversations.replies", Event{"channel": ch, "ts": thread, "latest": until, "oldest": oldest, "inclusive": false, "limit": 100})
+	return slackMerge(rows, slackItems(resp["messages"])), err
+}
+
+func slackMerge(lists ...[]Event) []Event {
+	seen := map[string]bool{}
+	var out []Event
+	for _, list := range lists {
+		for _, m := range list {
+			if ts := m.str("ts"); ts != "" && !seen[ts] {
+				seen[ts] = true
+				out = append(out, m)
+			}
+		}
+	}
+	slackSort(out)
+	return out
+}
+
+// slackSpoken tells the engine which messages are its own.
+func slackSpoken(rows []Event) []Event {
+	for _, m := range rows {
+		if botUser != "" && m.str("user") == botUser {
+			m["author"] = "você"
+		}
+	}
+	return rows
 }

@@ -156,3 +156,55 @@ func TestSlackBoundedThread(t *testing.T) {
 		t.Fatal(err, called, len(rows))
 	}
 }
+
+// The person answers in the main box, and Slack opens a thread with only that.
+func TestSlackGuestDMContext(t *testing.T) {
+	sent := Event{"user": botUser, "bot_id": "B1", "ts": "1000000.0", "text": "O serviço precisa subir a versão"}
+	fail := false
+	api := func(ctx context.Context, who, method string, p map[string]any) (Event, error) {
+		if who != "bot_token" || p["channel"] != "DOTHER" || p["latest"] != "1000300.0" {
+			t.Fatal(who, method, p)
+		}
+		if method == "conversations.history" {
+			if fail {
+				return Event{"error": "internal_error"}, errors.New("falha")
+			}
+			return Event{"messages": []Event{{"user": "UOTHER", "ts": "1000299.0", "text": "Fala"}, {"user": "UOTHER", "ts": "1000100.0", "text": "outra", "latest_reply": "1000200.0"}, sent}}, nil
+		}
+		if p["ts"] == "1000100.0" {
+			return Event{"messages": []Event{{"user": "UOTHER", "ts": "1000100.0", "text": "outra"}, {"user": botUser, "ts": "1000200.0", "text": "resposta"}}}, nil
+		}
+		return Event{"messages": []Event{{"user": "UOTHER", "ts": "1000299.0", "text": "Fala"}, {"user": "UOTHER", "ts": "1000300.0", "text": "Safe, valeu"}}}, nil
+	}
+	e := Event{"kind": "bot_dm", "user": "UOTHER", "channel": "DOTHER", "ts": "1000300.0", "thread_ts": "1000299.0"}
+	rows, err := slackHistory(context.Background(), api, e, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range rows {
+		got = append(got, m.str("author")+":"+m.str("text"))
+	}
+	if strings.Join(got, "|") != "você:O serviço precisa subir a versão|:outra|você:resposta|:Fala" {
+		t.Fatal(got)
+	}
+	fail = true
+	rows, err = slackHistory(context.Background(), api, e, "")
+	if err != nil || len(rows) != 2 || !rows[0].has("note") {
+		t.Fatal(rows, err)
+	}
+}
+
+// Someone who mentions the bot in a channel never gets the bot's DMs.
+func TestSlackGuestMentionStaysInThread(t *testing.T) {
+	api := func(ctx context.Context, who, method string, p map[string]any) (Event, error) {
+		if method != "conversations.replies" {
+			t.Fatal(method)
+		}
+		return Event{"messages": []Event{{"user": botUser, "ts": "1.0", "text": "aviso"}, {"user": "UOTHER", "ts": "2.0"}}}, nil
+	}
+	rows, err := slackHistory(context.Background(), api, Event{"kind": "bot_mention", "user": "UOTHER", "channel": "C1", "ts": "2.0", "thread_ts": "1.0"}, "")
+	if err != nil || len(rows) != 1 || rows[0].str("author") != "você" {
+		t.Fatal(rows, err)
+	}
+}

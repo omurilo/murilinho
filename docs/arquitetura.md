@@ -134,6 +134,8 @@ Pedidos independentes ("em paralelo, consulta…", só do dono, sem anexos e sem
 
 O histórico vem de `conversations.replies`, só o que é mais novo que a última execução, limitado a 12 mensagens e 18 KB.
 
+Quem não é o dono não tem sessão no motor. Por isso o histórico dessas pessoas inclui também o que o bot disse, marcado com `author: "você"`. Na DM com o bot entram ainda as mensagens recentes da caixa principal e a última outra thread (7 dias), porque o Slack abre uma thread nova a cada mensagem digitada ali. Se essa leitura falhar, o pedido segue com um aviso no histórico.
+
 | | Codex | Claude |
 | --- | --- | --- |
 | Processo | `codex app-server --stdio` | `claude -p` com entrada e saída `stream-json` |
