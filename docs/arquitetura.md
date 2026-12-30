@@ -120,6 +120,8 @@ Até 7 mensagens seguintes da mesma conversa, pessoa, motor e modelo, criadas em
 
 Pedidos independentes ("em paralelo, consulta…", só do dono, sem anexos e sem termos de dependência) vão para a tabela `go_background`. Eles rodam em sessão isolada, só leitura, e não esperam a tarefa principal da conversa.
 
+Uma mensagem que chega com a thread ocupada entra em `parallel_jobs`. Antes de perguntar ao dono, `parallel_auto.go` pede ao modelo pequeno do motor que diga se ela é só uma consulta, com uma segunda leitura para confirmar. Se for, o estado vira `consult`: o pedido roda na hora, em sessão própria com ferramentas, e as permissões da conversa e do modo admin não valem para ele. Falha, demora ou dúvida mantêm a pergunta **Processar em paralelo** ou **Aguardar a vez**.
+
 ### Estados do pedido
 
 | Estado | Significado |

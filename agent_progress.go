@@ -14,7 +14,7 @@ func (w *slackWatcher) stopAgent(m Event) {
 	}
 	_, _ = w.db.Exec(`INSERT OR IGNORE INTO agent_stops SELECT r.id,? FROM job_runs r JOIN jobs j ON j.id=r.job_id
  WHERE j.conversation=? AND j.kind='request' AND json_extract(j.event,'$.user')=? AND r.started<=? AND r.finished IS NULL AND j.status='running'
- AND NOT EXISTS(SELECT 1 FROM parallel_jobs WHERE job_id=j.id AND state='parallel')
+ AND NOT EXISTS(SELECT 1 FROM parallel_jobs WHERE job_id=j.id AND state IN ('parallel','consult'))
  AND NOT EXISTS(SELECT 1 FROM go_background WHERE job_id=j.id)`, stamp, botDM+":"+ts, owner, stamp)
 }
 

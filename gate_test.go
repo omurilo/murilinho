@@ -107,7 +107,7 @@ func TestGateVerdict(t *testing.T) {
 			t.Error(raw, got, err)
 		}
 	}
-	args := strings.Join(gateArgs(gateClaude), "\x00")
+	args := strings.Join(gateArgs(gateClaude, gatePrompt), "\x00")
 	for _, need := range []string{"--tools\x00\x00", "--restricted", "--strict-mcp-config", "--no-session-persistence", gateClaude} {
 		if !strings.Contains(args, need) {
 			t.Error("missing", need)

@@ -189,6 +189,7 @@ type messenger struct {
 	job, run int64
 	origin   Event
 	root     string // profile folder, where the request's outbox lives
+	consult  bool // a consultation always asks before sending
 	approve  func(Event) bool
 	stop     func() // ends the run when an approval expires, so it can be renewed
 }
@@ -409,7 +410,7 @@ var deleteWords = strings.NewReplacer("Nada foi enviado", "Nada foi apagado", "A
 // A run-wide grant covers sending text as the bot. Speaking as the owner,
 // deleting and attaching a file always ask, except in admin mode.
 func (m messenger) allowed(p Event) bool {
-	if permissionMode(m.db) == modeAdmin {
+	if permissionMode(m.db) == modeAdmin && !m.consult {
 		return true
 	}
 	if p.str("as") == "bot" && !p.has("delete") && !p.has("file") && runApproved(m.db, m.run, messageMethod, Event{}) {
