@@ -82,15 +82,15 @@ func watchMention(m Event, ch string, personal bool) Event {
 	k := "bot_mention"
 	if m.str("user") == owner {
 		k = "request"
-	} else if personal || strings.HasPrefix(ch, "D") {
+	} else if strings.HasPrefix(ch, "D") {
 		return nil
 	}
 	e := watchEvent(m, ch, m.thread(), k)
+	if e != nil && personal {
+		e["_personal_dm"] = true
+	}
 	if e != nil && k == "request" {
 		e["via"] = "bot_mention"
-		if personal {
-			e["_personal_dm"] = true
-		}
 	}
 	return e
 }

@@ -89,7 +89,18 @@ func (e Event) destination() (string, string) {
 	if e.str("kind") == "incoming" || e.str("kind") == "mention" {
 		return botDM, e.str("mirror_thread_ts")
 	}
+	if e.ownerPresent() && strings.HasPrefix(e.str("channel"), "D") {
+		// The bot is not part of a DM between two people: it answers in its own DM with the person.
+		return e.str("user"), ""
+	}
 	return e.str("channel"), e.thread()
+}
+
+// ownerPresent reports a mention of the bot in a DM the owner is part of. The
+// owner is watching that conversation, so the bot works under the owner's rules
+// instead of the guest ones.
+func (e Event) ownerPresent() bool {
+	return e.str("kind") == "bot_mention" && e["_owner_dm"] == true && slackID.MatchString(e.str("user")) && e.str("user") != owner && e.str("user") != botUser && !e.has("bot_id") && !e.has("bot")
 }
 
 // Exact commands also work in a thread where the owner addressed the bot.
@@ -115,7 +126,7 @@ func (e Event) decision() (string, string) {
 	if k != "bot_dm" && !(ownerHome(c) && k == "request") && !e.threadCommand() && !(mention.MatchString(t) && (k == "request" || k == "bot_mention")) {
 		return "ignore", "not_addressed_to_bot"
 	}
-	if k == "bot_mention" && (strings.HasPrefix(c, "D") || e.has("_personal_dm")) {
+	if k == "bot_mention" && strings.HasPrefix(c, "D") && !e.ownerPresent() {
 		return "ignore", "personal_dm_without_owner_request"
 	}
 	if e.has("files") || e.has("attachments") {

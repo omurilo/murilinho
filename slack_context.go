@@ -16,6 +16,10 @@ func slackOwnerRequest(e Event) bool {
 func slackPersonal(e Event) bool {
 	return slackOwnerRequest(e) && (strings.HasPrefix(e.str("channel"), "D") || e["_personal_dm"] == true) && e.str("channel") != botDM
 }
+
+// slackOwnerDM reports a DM of the owner whose context is read with the owner's
+// token after confirming the owner is part of it.
+func slackOwnerDM(e Event) bool { return slackPersonal(e) || e.ownerPresent() }
 func slackVerifyDM(ctx context.Context, api slackRequest, ch string) bool {
 	info, err := api(ctx, "token", "conversations.info", Event{"channel": ch})
 	c := slackMap(info["channel"])
@@ -53,7 +57,7 @@ func (r *slackReader) read(ctx context.Context, e Event, method string, params E
 		return r.api(ctx, "token", method, params)
 	}
 	out, err := r.api(ctx, "bot_token", method, params)
-	if err != nil && (out.str("error") == "channel_not_found" || out.str("error") == "not_in_channel") && slackPersonal(e) && slackVerifyDM(ctx, r.api, e.str("channel")) {
+	if err != nil && (out.str("error") == "channel_not_found" || out.str("error") == "not_in_channel") && slackOwnerDM(e) && slackVerifyDM(ctx, r.api, e.str("channel")) {
 		r.asUser = true
 		e["_context_access"] = "user"
 		return r.api(ctx, "token", method, params)
@@ -97,7 +101,7 @@ func slackAttach(e, msg Event) {
 var slackDecimal = regexp.MustCompile("^[0-9]+([.][0-9]+)?$")
 
 func (r *slackReader) dm(ctx context.Context, e Event, exact bool, cursor, boundary string) (Event, error) {
-	if !slackPersonal(e) {
+	if !slackOwnerDM(e) {
 		return nil, errors.New("slack:personal_dm_request_required")
 	}
 	requestTS := e.str("ts")
@@ -186,7 +190,7 @@ func slackHistory(ctx context.Context, api slackRequest, e Event, since string) 
 	r := slackReader{api: api}
 	e["_context_access"] = "bot"
 	e["_context_last_ts"] = e.str("ts")
-	if slackPersonal(e) {
+	if slackOwnerDM(e) {
 		if _, err := r.dm(ctx, e, true, "", ""); err != nil {
 			return nil, err
 		}

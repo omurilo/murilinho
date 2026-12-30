@@ -69,7 +69,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	}()
 	var sid, answer, cause string
 	var usage map[string]int
-	guest := !slackOwnerRequest(e)
+	guest := !slackOwnerRequest(e) && !e.ownerPresent()
 	// A reader gets tools for consulting, never the owner's session or mode.
 	reader := guest && !j.Background && mode != "reconcile" && j.Reason == "" && delegated(r.DB, e)
 	// Someone who may implement also changes code, within buildHeld.
