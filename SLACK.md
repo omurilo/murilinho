@@ -76,3 +76,36 @@ O botão de liberação pede confirmação. A mensagem do Slack mostra o pedido,
 ## Menu interativo
 
 Envie `ajuda` na DM do bot após atualizar. Os novos menus usam a mesma conexão de Socket Mode e a opção Interactivity. As consultas são imediatas. Alterações de motor, modelo, paralelismo, janela de complementos e abertura ou fechamento do túnel pedem confirmação. O bot responde na thread do menu e identifica o comando escolhido. Os comandos digitados continuam disponíveis. Autorizações ficam vinculadas ao aviso de cada pedido.
+
+## Agente no Slack
+
+Em uma instalação existente, confira o manifesto proposto por `murilinho app update`. A atualização habilita a aba Home, solicita o escopo de bot `commands` e acrescenta `app_home_opened`, `app_context_changed` e `agent_session_stopped`. Os atalhos existentes são preservados e podem ocupar parte das cinco vagas. Reinstale o app depois de aprovar as mudanças. Apps antigos com `assistant_view` precisam migrar para [agent_view](https://docs.slack.dev/ai/developing-agents/) no Slack para receber contexto. O atualizador preserva a declaração antiga. Os controles interativos dependem de Socket Mode.
+
+### Home e conversas
+
+- Abra a Home com a conta proprietária para ver a fila, as aprovações pendentes, as cotas e até 12 pedidos da DM. **Atualizar** consulta os dados novamente. Os outros botões abrem uma thread na DM com a lista ou o menu solicitado.
+- Use os atalhos da mensagem para investigar, preparar uma resposta, criar um card, analisar um suporte ou acompanhar o assunto durante o atendimento por até 15 minutos. A resposta fica na DM. O bot precisa de acesso à mensagem. Em DMs pessoais, o acesso alternativo de leitura exige confirmar a participação do proprietário.
+- Com o agente aberto, escreva “olha isso aqui” ou “resuma a conversa aberta”. O controlador considera os identificadores de contexto que o Slack entrega junto do pedido. A leitura inicial é limitada a seis mensagens. O contexto pode faltar, especialmente em polling. Para selecionar uma mensagem exata, prefira o atalho. Canvas e listas são apenas referências.
+- Na DM, o título vem do começo do pedido. A partir de oito segundos, a mensagem de progresso mostra a fase e a contagem de etapas. **Parar** interrompe o turno principal da thread e encaminha o pedido à revisão. A interrupção não desfaz efeitos externos.
+- Use os botões da resposta para pedir evidências, rascunho, proposta de correção, card ou revisão pelo outro motor. 👍 e 👎 registram a última avaliação. Para adotar um estilo de resposta, salve explicitamente uma preferência.
+
+### Comandos na DM do proprietário
+
+| Exemplo | Efeito |
+| --- | --- |
+| `dupla claude investigue o erro` | Claude executa. Após entrega confirmada com resultado concluído, Codex revisa a resposta em sessão isolada e sem ferramentas. Inverta com `dupla codex`. O motor global permanece igual. |
+| `memória checkout = Decisão registrada no card ABC-12` | Salva uma referência local com o número do pedido. `projeto checkout liste decisões` usa essa referência. |
+| `rotina custos = Compare o consumo desta semana com a anterior` | Salva uma rotina manual. Execute com `rodar rotina custos`. As aprovações normais continuam valendo. |
+| `preferência formato = use três tópicos` | Inclui a preferência entre as oito mais recentes na DM. |
+| `ver memória checkout` ou `esquecer memória checkout` | Consulta ou desativa o registro. Também aceita rotina e preferência. O histórico continua armazenado. |
+| `pendências`, `o que ficou pendente ontem?`, `histórico recente` | Lista até 12 pedidos da DM. O filtro de ontem usa o dia anterior em UTC−3. |
+| `acompanhar pr https://github.com/ORG/REPO/pull/123` | Usa `gh` autenticado em modo de leitura. Informa o estado inicial e mudanças na thread, em intervalos de aproximadamente dois minutos. Encerra com CI aprovado sem alterações solicitadas, fechamento, merge ou 24 h. Use `parar acompanhamento #123` com o número do acompanhamento. |
+
+### Cotas
+
+`cota status` exibe ambos os motores. Acrescente `claude` ou `codex` para filtrar. No terminal também funciona `murilinho quota [claude|codex]`.
+
+- Codex fornece as janelas por `account/rateLimits/read`.
+- Claude pode informar utilização nos eventos de limite da CLI. A tela interativa `/usage` varia com a conta. Em cobrança por API, o painel mostra tokens das execuções locais registradas nas últimas 24 h e o custo da última sessão quando informado. O total de tokens locais não mede o saldo da conta.
+- Opcionalmente, um script de [statusLine do Claude Code](https://code.claude.com/docs/en/statusline) pode encaminhar uma cópia do JSON de entrada para `/caminho/murilinho claude-statusline` via stdin, com o perfil correto. O comando grava apenas os percentuais, vencimentos e horários de medição conhecidos. Preserve a saída do seu script existente. A instalação não altera as configurações do Claude.
+- Uma janela desaparece na renovação ou após 24 h sem nova amostra. O painel identifica a hora da medição em São Paulo.

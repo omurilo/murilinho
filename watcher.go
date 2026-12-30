@@ -116,6 +116,11 @@ func watchSocketEvent(payload Event) Event {
 	}
 	if e != nil {
 		e["via_socket"] = true
+		if ch == botDM && slackOwnerRequest(e) && contextRequest.MatchString(e.str("text")) {
+			if screen := screenContext(m["app_context"]); len(screen) > 0 {
+				e["_screen"] = screen
+			}
+		}
 	}
 	return e
 }
@@ -192,7 +197,7 @@ type slackWatcher struct {
 	ack                         chan Event
 	mu                          sync.Mutex
 	recent                      []string
-	connected                   atomic.Bool
+	connected, publishing       atomic.Bool
 }
 
 func newSlackWatcher(root string, api slackRequest, now time.Time) (*slackWatcher, error) {

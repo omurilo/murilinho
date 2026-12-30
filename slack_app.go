@@ -160,6 +160,19 @@ func mergeManifest(current Event) ([]string, error) {
 		}
 		have[key] = list
 	}
+	features := childMap(current, "features")
+	if home := childMap(features, "app_home"); home["home_tab_enabled"] != true {
+		home["home_tab_enabled"] = true
+		added = append(added, "aba Home")
+	}
+	shortcuts := slackItems(features["shortcuts"])
+	for _, item := range slackItems(obj(want["features"])["shortcuts"]) {
+		if len(shortcuts) < 5 && !slices.ContainsFunc(shortcuts, func(e Event) bool { return e.str("callback_id") == item.str("callback_id") }) {
+			shortcuts = append(shortcuts, item)
+			added = append(added, "atalho "+item.str("name"))
+		}
+	}
+	features["shortcuts"] = shortcuts
 	have, need := childMap(childMap(current, "oauth_config"), "scopes"), slackMap(slackMap(want["oauth_config"])["scopes"])
 	union(have, need, "bot", "escopo do bot")
 	union(have, need, "user", "escopo do usuário")

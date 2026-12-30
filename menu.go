@@ -18,8 +18,8 @@ type commandSpec struct {
 // The same registry drives command routing and the Slack menu.
 var dmCommands = []commandSpec{
 	{"help", "Consulta", "ajuda · help · comandos", "Abre este menu.", regexp.MustCompile("^(ajuda|help|comandos)$")},
-	{"queue", "Consulta", "fila status · murilinho status", "Mostra a fila, o motor e as pausas.", regexp.MustCompile("^(fila|murilinho) status$")},
-	{"quota", "Consulta", "cota status", "Mostra o saldo e a renovação disponíveis na DM.", regexp.MustCompile("^cota status$")},
+	{"queue", "Consulta", "fila status · murilinho status", "Mostra a fila, o motor e as pausas. Use agente ajuda para rotinas, memória e acompanhamento.", regexp.MustCompile("^(fila|murilinho) status$")},
+	{"quota", "Consulta", "cota status", "Mostra os dois motores. Filtre com cota status claude ou cota status codex.", regexp.MustCompile("^cota status(?: (claude|codex))?$")},
 	{"economy", "Consulta", "economia status", "Mostra o uso de tokens relatado pelos motores.", regexp.MustCompile("^economia status$")},
 	{"tunnel", "Painel remoto", "túnel abrir · túnel status · túnel fechar", "Abrir envia link e senha em duas mensagens efêmeras somente ao dono.", regexp.MustCompile("^(?:t[uú]nel|tunnel|remoto) (abrir|status|fechar)$")},
 	{"engine", "Motor e modelo", "motor status · motor codex · motor claude", "Consulta ou muda o motor dos próximos pedidos. Também aceita usar.", motorCmd},

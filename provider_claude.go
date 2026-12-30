@@ -102,6 +102,8 @@ func (s *providerStream) claude() error {
 			s.session = sid
 		}
 		switch ev.str("type") {
+		case "rate_limit_event":
+			_ = s.observe(Event{"type": "rate_limit_event", "rate_limit_info": ev["rate_limit_info"]})
 		case "control_request":
 			if err := s.claudeApproval(ev); err != nil {
 				return err
@@ -147,6 +149,9 @@ func (s *providerStream) claude() error {
 			}
 			if s.usage == nil {
 				s.usage = map[string]int{}
+			}
+			if cost, ok := percent(ev["total_cost_usd"]); ok && cost < 1e8 {
+				s.usage["cost_micro_usd"] = int(cost*1e6 + 0.5)
 			}
 			for k, v := range providerUsage(ev["usage"]) {
 				s.usage[k] += v
