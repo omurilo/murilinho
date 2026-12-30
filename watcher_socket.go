@@ -71,7 +71,8 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 		}
 		if envelope.str("type") == "interactive" {
 			payload := slackMap(envelope["payload"])
-			if e := menuClick(ctx, w.db, payload); e != nil {
+			if w.agentAction(ctx, payload) { /* already handled */
+			} else if e := menuClick(ctx, w.db, payload); e != nil {
 				if err := w.emit(e); err != nil {
 					return err
 				}
@@ -85,6 +86,7 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 			}
 		}
 		if envelope.str("type") == "events_api" {
+			w.agentEvent(ctx, slackMap(envelope["payload"]))
 			e := watchSocketEvent(slackMap(envelope["payload"]))
 			if e != nil && slackTime(e["ts"]) >= floor {
 				if err := w.emit(e); err != nil {

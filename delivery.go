@@ -131,6 +131,17 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 			post.Blocks = blocks
 		}
 	}
+	if !menuPost && channel == botDM && event.str("channel") == botDM && slackOwnerRequest(event) && state == "ready" {
+		var ran bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM job_runs WHERE job_id=?)", id).Scan(&ran); err != nil {
+			return false, err
+		}
+		if ran {
+			menuPost = true
+			post.Plain = post.Blocks
+			post.Blocks = append(post.Blocks, followupBlocks(id)...)
+		}
+	}
 	res, err := tx.Exec("UPDATE jobs SET status='sending',updated=? WHERE id=? AND status=?", clock().Unix(), id, state)
 	if err != nil {
 		return false, err
@@ -186,6 +197,11 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	}
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return true, fmt.Errorf("estado da entrega mudou #%d", id)
+	}
+	if next == "done" {
+		if err = queueCritique(finish, id, event, receipt.TS, float64(now.Unix())); err != nil {
+			return true, err
+		}
 	}
 	return true, finish.Commit()
 }

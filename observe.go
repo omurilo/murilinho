@@ -16,6 +16,8 @@ func (r Runtime) observe(job, run int64, v Event) error {
 	return transaction(r.DB, func(tx *sql.Tx) error {
 		now := unixNow()
 		switch kind {
+		case "rate_limit_event":
+			return recordRateEvent(tx, obj(v["rate_limit_info"]), int64(now))
 		case "thread.started", "system":
 			sid := v.str("thread_id")
 			if sid == "" {
@@ -136,6 +138,8 @@ func queueReview(tx *sql.Tx, j Job, cause string) error {
 		msg = "Valide o acesso à conversa no painel."
 	case cause == "tool_permission:computer_use":
 		msg = "Autorize o aplicativo no desktop antes de retomar."
+	case cause == "agent:stopped":
+		msg = "Você interrompeu o pedido no Slack. Confira os efeitos antes de retomar."
 	case cause == causeDanger:
 		msg = "Um comando foi bloqueado porque parece ataque ou prompt injection. Confira a origem antes de retomar."
 	case cause == causeLapsed:

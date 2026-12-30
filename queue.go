@@ -98,6 +98,10 @@ type Job struct {
 	Events                                     []Event
 }
 
+func standaloneAgentEvent(e Event) bool {
+	return e.has("_peer") || e.has("_duo") || e.has("_selected") || e.has("_reference") || e.has("_screen") && contextRequest.MatchString(e.str("text"))
+}
+
 // claim runs in a single immediate transaction on the isolated queue.
 func claim(tx *sql.Tx, now float64) (*Job, error) {
 	var j Job
@@ -142,7 +146,7 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 		}
 		j.Events = []Event{evt}
 	}
-	if status == "pending" && reason != "review_resume" {
+	if status == "pending" && reason != "review_resume" && !standaloneAgentEvent(j.Events[0]) {
 		rows, err := tx.Query(`SELECT id,event,coalesce(error,'') FROM jobs WHERE status='pending' AND conversation=? AND motor=? AND coalesce(model,'')=? AND created<=? AND id>? AND NOT EXISTS(SELECT 1 FROM job_leases l WHERE l.job_id=jobs.id AND l.expires_at>?) AND NOT EXISTS(SELECT 1 FROM go_background b WHERE b.job_id=jobs.id) ORDER BY id LIMIT 7`, j.Conversation, j.Motor, j.Model, created+5, j.ID, now)
 		if err != nil {
 			return nil, err
@@ -157,7 +161,7 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 				return nil, err
 			}
 			e, ok := parseEvent(b)
-			if !ok || e.str("user") != j.Events[0].str("user") || e.str("kind") != j.Events[0].str("kind") || cause == "review_resume" || e.has("_auto_resume_authorization_id") {
+			if !ok || standaloneAgentEvent(e) || e.str("user") != j.Events[0].str("user") || e.str("kind") != j.Events[0].str("kind") || cause == "review_resume" || e.has("_auto_resume_authorization_id") {
 				break
 			}
 			ids = append(ids, id)

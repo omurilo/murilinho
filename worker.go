@@ -28,6 +28,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	start := unixNow()
 	e := j.Events[len(j.Events)-1]
 	e["thread_ts"] = j.Events[0].thread()
+	peer := slackOwnerRequest(e) && e.str("channel") == botDM && e.has("_peer")
 	if j.Reason == "review_resume" {
 		e["_review_resume"] = true
 	}
@@ -44,7 +45,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		if err != nil && err != sql.ErrNoRows {
 			return err
 		}
-		if !j.Background && mode != "reconcile" && j.Reason != "legacy_unverified" {
+		if !peer && !j.Background && mode != "reconcile" && j.Reason != "legacy_unverified" {
 			_, err = tx.Exec("INSERT OR REPLACE INTO live_turns VALUES(?,?,?,?,0)", j.ID, run, j.Motor, start)
 			return err
 		}
@@ -53,6 +54,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	ctx, cancelAgent := context.WithCancel(ctx)
+	defer cancelAgent()
+	defer r.trackAgent(ctx, j, run, e, cancelAgent)()
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() {
@@ -74,8 +78,8 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	reader := guest && !j.Background && mode != "reconcile" && j.Reason == "" && delegated(r.DB, e)
 	// Someone who may implement also changes code, within buildHeld.
 	build := reader && builds(r.DB, e)
-	readOnly := j.Background || mode == "reconcile" || j.Reason == "legacy_unverified" || guest && !reader
-	if guest {
+	readOnly := peer || j.Background || mode == "reconcile" || j.Reason == "legacy_unverified" || guest && !reader
+	if guest || peer {
 		j.Session = ""
 		j.Since = ""
 	}
@@ -95,6 +99,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	if guest {
 		key = fmt.Sprintf("guest:%d", j.ID)
 	}
+	if peer {
+		key = fmt.Sprintf("peer:%d", j.ID)
+	}
 	if j.Background {
 		key = fmt.Sprintf("%s:background:%d", key, j.ID)
 	}
@@ -108,6 +115,13 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			}
 			if err := tx.QueryRow("SELECT coalesce((SELECT state_json FROM shared_handoffs WHERE conversation=?),'{}')", key).Scan(&shared); err != nil {
 				return err
+			}
+			if peer {
+				var response string
+				if err := tx.QueryRow("SELECT response FROM jobs WHERE id=? AND conversation=? AND kind='request' AND status='done' AND json_extract(event,'$.user')=?", e.str("_peer"), e.conversation(), owner).Scan(&response); err != nil {
+					return err
+				}
+				shared = jsonText(Event{"resposta_para_revisao": safeText(response, 12000)})
 			}
 			if build {
 				if err := accessAudit(tx, "use", e.str("user"), capBuild, 0, e.key()); err != nil {
@@ -156,7 +170,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			prompt += filesPrompt(r.Root, j.ID, files)
 		}
 		stopMessages := func() {}
-		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: prompt, ReadOnly: readOnly, Investigation: j.Background || guest && !reader, Reader: reader, Builder: build}
+		req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: prompt, ReadOnly: readOnly, Investigation: peer || j.Background || guest && !reader, Reader: reader, Builder: build}
 		req.Observe = func(v Event) error { voice.hear(v); return r.observe(j.ID, run, v) }
 		req.Denied = func() string {
 			switch {
@@ -316,6 +330,13 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	}
 	err = transaction(r.DB, func(tx *sql.Tx) error {
 		now := unixNow()
+		var stopped bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM agent_stops WHERE run=?)", run).Scan(&stopped); err != nil {
+			return err
+		}
+		if stopped {
+			cause = "agent:stopped"
+		}
 		var tools bool
 		var checkpoint string
 		if err := tx.QueryRow("SELECT tool_seen,coalesce(session_id,'') FROM job_runs WHERE id=?", run).Scan(&tools, &checkpoint); err != nil {
@@ -362,7 +383,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		if _, err := tx.Exec("DELETE FROM engine_pauses WHERE motor=? AND until_at<=?", j.Motor, start); err != nil {
 			return err
 		}
-		if sid != "" && !j.Background && !j.Parallel && !guest {
+		if sid != "" && !peer && !j.Background && !j.Parallel && !guest {
 			if _, err := tx.Exec("INSERT OR REPLACE INTO sessions(conversation,motor,session_id,last_ts) SELECT ?,?,?,coalesce(json_extract(input_events,'$[#-1].ts'),?) FROM jobs WHERE id=?", key, j.Motor, sid, e.str("ts"), j.ID); err != nil {
 				return err
 			}
@@ -443,6 +464,7 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 	}
 	p += "\nFinalize com <murilinho_context_v1> seguido de JSON factual com outcome (completed, blocked ou needs_review), objective, summary e listas decisions, completed, pending e references, sem raciocínio interno ou segredos, e feche com </murilinho_context_v1>."
 	e := j.Events[len(j.Events)-1]
+	p += r.agentContext(e)
 	if e.has("_dm_context_next") {
 		bin, _ := os.Executable()
 		quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }

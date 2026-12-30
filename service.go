@@ -222,6 +222,9 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		}
 		return nil
 	}
+	if watch {
+		launch(func() error { return tick(10*time.Second, func() error { return r.checkPR(front, readPR) }) })
+	}
 	launch(func() error { return tick(500*time.Millisecond, r.intake) })
 	launch(func() error {
 		return tick(400*time.Millisecond, func() error { return r.handleTunnel(ctx, controlTunnel) })

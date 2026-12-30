@@ -27,7 +27,7 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 | --- | --- |
 | `ajuda`, `help` ou `comandos` | Abre o menu com botões por categoria. Cada toque executa o comando local na thread do menu, sem chamar a IA. |
 | `fila status` | Mostra a fila local sem chamar IA. |
-| `cota status` | Na DM do dono, mostra o saldo e a renovação das janelas informadas pelo motor ativo. |
+| `cota status` | Mostra os dois motores. Use `cota status claude` ou `cota status codex` para filtrar. |
 | `economia status` | Mostra o consumo de tokens registrado localmente. |
 | `túnel abrir` | Liga o acesso remoto e envia link e senha ao dono em duas mensagens efêmeras. |
 | `túnel status` | Consulta o processo sem abrir um túnel nem enviar a senha. |
@@ -59,7 +59,7 @@ Com `implementar`, a pessoa também pede mudanças de código, em qualquer repos
 
 Com `leitura`, os pedidos da pessoa rodam com ferramentas só para consulta, em sessão separada da do dono, sem anexos e sem envio de arquivos. Leituras conhecidas passam sem perguntar. Um comando de shell não reconhecido, que não pareça alteração, é aprovado pela própria pessoa, na thread em que ela pediu. Alterações, edições de arquivo, conectores, credenciais, arquivos privados do bot e o botão de liberar o pedido todo continuam com o dono. Cada concessão, retirada, uso e decisão fica registrada na auditoria. As DMs de terceiros com o bot são espelhadas ao dono. Nas conversas pessoais do dono, a leitura de contexto exige pedido dele e começa com uma janela pequena. A credencial pessoal é usada apenas para leitura. Os dados enviados ao motor podem incluir mensagens do Slack. Confira as políticas do seu time antes de conectar o app.
 
-O comando `cota status` consulta o Codex em segundo plano, sem abrir uma conversa ou ocupar uma vaga de execução. O saldo vem dos percentuais do provedor. Se a integração não informar o limite, o bot avisa que o saldo está indisponível. No Claude Code, use `/usage` para conferir o plano.
+A Home do proprietário e `cota status` consultam o Codex em segundo plano e mostram a última medição disponível do Claude. O comando funciona sem iniciar uma conversa com IA. A [integração do agente](SLACK.md#agente-no-slack) explica as fontes de consumo, a ativação e os atalhos. Use `agente ajuda` na DM para conhecer os comandos.
 
 ## Operar no Terminal
 

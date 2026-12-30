@@ -35,7 +35,8 @@ O perfil fica em ~/.murilinho. Para usar outra pasta, defina MURILINHO_HOME.
   approval-ttl status|90|1h30m   prazo das aprovações de ferramenta
   gate status|on|off     análise de comandos no modo perigoso
   parallel N             limite de tarefas
-  quota | economy        cotas e uso
+  quota [claude|codex]   cotas e consumo. Também aceita cota status
+  economy                uso dos motores
   remote status|start|stop|access
   automation            validar automation.json (comandos agendados e manter acordado)
   drain | stop           finalizar trabalhos antes de encerrar ou interromper
@@ -352,8 +353,22 @@ func cli(args []string) error {
 			fmt.Println(body)
 		}
 		return err
+	case "claude-statusline":
+		return importStatusLine(db, os.Stdin)
+	case "cota":
+		if arg != "status" || len(args) > 3 {
+			return errors.New("use cota status [claude|codex]")
+		}
+		arg = ""
+		if len(args) == 3 {
+			arg = args[2]
+		}
+		fallthrough
 	case "quota":
-		body, err := quotaStatus(ctx, db, root, "", readLimits)
+		if len(args) == 1 || arg == "status" {
+			arg = ""
+		}
+		body, err := quotaStatus(ctx, db, root, strings.ToLower(arg), readLimits)
 		if err == nil {
 			fmt.Println(body)
 		}
