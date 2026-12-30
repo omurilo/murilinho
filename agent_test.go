@@ -27,11 +27,11 @@ func TestAgentQuota(t *testing.T) {
 	reads := 0
 	read := func(context.Context, string, []string) Event { reads++; return nil }
 	s, err := quotaStatus(context.Background(), db, root, "claude", read)
-	if err != nil || reads != 0 || !strings.Contains(s, "87.5% restantes") || !strings.Contains(s, "20.0% restantes") || !strings.Contains(s, "0.1250") || !strings.Contains(s, "entrada 31") {
+	if err != nil || reads != 1 || !strings.Contains(s, "87.5% restantes") || !strings.Contains(s, "20.0% restantes") || !strings.Contains(s, "0.1250") || !strings.Contains(s, "entrada 31") {
 		t.Fatal(s, err)
 	}
 	v, err := homeView(context.Background(), db, root, read)
-	if err != nil || reads != 1 || !strings.Contains(jsonText(v), "87.5%") || !strings.Contains(jsonText(v), "Cota do codex") || strings.Contains(jsonText(v), "discard") {
+	if err != nil || reads != 2 || !strings.Contains(jsonText(v), "87.5%") || !strings.Contains(jsonText(v), "Cota do codex") || strings.Contains(jsonText(v), "discard") {
 		t.Fatal(err, v)
 	}
 	if len(claudeWindows(db, now.Add(time.Hour))) != 0 {

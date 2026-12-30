@@ -83,7 +83,7 @@ func TestDMHelpAndQuota(t *testing.T) {
 	deliver()
 	var n int
 	must(db.QueryRow("SELECT count(*) FROM job_runs").Scan(&n))
-	if n != 0 || reads != 1 || sent != 5 {
+	if n != 0 || reads != 2 || sent != 5 {
 		t.Fatal(n, reads, sent)
 	}
 }

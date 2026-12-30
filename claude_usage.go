@@ -9,7 +9,7 @@ import (
 )
 
 var usageLabels = []struct{ key, label string }{
-	{"five_hour", "5 h"}, {"seven_day", "Semanal"}, {"seven_day_opus", "Semanal Opus"}, {"seven_day_sonnet", "Semanal Sonnet"}, {"spend_limit", "Gastos"},
+	{"five_hour", "5 h"}, {"seven_day", "Semanal"}, {"seven_day_opus", "Semanal Opus"}, {"seven_day_sonnet", "Semanal Sonnet"}, {"seven_day_fable", "Semanal Fable"}, {"spend_limit", "Gastos"},
 }
 
 // Only numeric measurements survive. Never store the status line or the SDK payload.
