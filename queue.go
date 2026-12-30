@@ -193,6 +193,9 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err = tx.Exec("DELETE FROM job_owners WHERE job_id=?", j.ID); err != nil {
+		return nil, err
+	}
 	_, err = tx.Exec("UPDATE jobs SET status='running',updated=?,input_events=? WHERE id=?", now, string(data), j.ID)
 	return &j, err
 }

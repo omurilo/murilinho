@@ -99,5 +99,6 @@ Só valem para a instalação local padrão: macOS em Apple Silicon, executável
 
 - Modos: `manual` (padrão) e `auto`. Canais: `estável` e `beta`, que inclui as prévias `-rc`. A consulta ao GitHub acontece a cada 6 horas.
 - O pacote é verificado por assinatura Ed25519 sobre a tag, o nome do arquivo e o SHA-256. A chave pública está em `release_key.go`.
-- A troca espera os trabalhos ativos, substitui o executável e sobe o processo novo. Se a subida falhar, o anterior volta e o modo passa para `manual`.
+- Com pedidos em execução, a versão nova assume a fila na hora e a antiga termina só o que já estava fazendo. `status` mostra as duas, e `stop` para ambas. Se uma das versões não suportar essa passagem, a troca espera os trabalhos ativos. O túnel cai na troca.
+- Se a subida falhar, o anterior volta e o modo passa para `manual`.
 - `rollback` restaura `murilinho.previous` e também passa para `manual`. O banco não é restaurado.

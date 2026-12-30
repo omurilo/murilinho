@@ -52,6 +52,7 @@ func updateLock(root string) (*os.File, error) {
 type replacement struct {
 	path, tag, digest string
 	lock              *os.File
+	handover          bool // the staged version can start while this one finishes
 }
 
 func (u *replacement) Error() string { return "atualização preparada" }
@@ -94,7 +95,7 @@ func prepareReplacement(ctx context.Context, root, tag string, data []byte) (*re
 		lock.Close()
 		return nil, err
 	}
-	u := &replacement{path, tag, binaryDigest(data), lock}
+	u := &replacement{path: path, tag: tag, digest: binaryDigest(data), lock: lock}
 	probe, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(probe, path, "version").Output()
@@ -102,6 +103,7 @@ func prepareReplacement(ctx context.Context, root, tag string, data []byte) (*re
 		u.discard()
 		return nil, errors.New("versão ou formato do perfil incompatível")
 	}
+	u.handover = acceptsHandover(ctx, path)
 	return u, nil
 }
 
@@ -159,6 +161,9 @@ func (r Runtime) activate(u *replacement) error {
 		err = replaceAndStart(r.Root, u.path, start)
 	}
 	msg := "Murilinho atualizado para " + u.tag + ". Novidades: " + releasePage + "tag/" + u.tag
+	if text := retiringText(r.DB, r.Root); text != "" {
+		msg += "\n" + text + ", sem interromper."
+	}
 	if err != nil {
 		msg = "Falha ao ativar " + u.tag + ". Atualização automática pausada."
 		r.DB.Exec("INSERT OR REPLACE INTO config VALUES('update_mode','manual')")

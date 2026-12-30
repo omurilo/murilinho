@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -387,7 +386,7 @@ func runProviderCommand(ctx context.Context, r ProviderRequest, args []string) (
 		return r.Session, "", nil, providerFailure("transport_error")
 	}
 	pid := cmd.Process.Pid
-	marker := filepath.Join(r.Root, fmt.Sprintf("engine.child.go-%d.pid", pid))
+	marker := childMarker(r.Root, pid)
 	frameCtx, cancel := context.WithCancel(ctx)
 	frames := make(chan Event, 256)
 	go readProviderFrames(frameCtx, out, frames)
