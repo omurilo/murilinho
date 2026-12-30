@@ -189,7 +189,7 @@ type messenger struct {
 	job, run int64
 	origin   Event
 	root     string // profile folder, where the request's outbox lives
-	consult  bool // a consultation always asks before sending
+	consult  bool   // a consultation always asks before sending
 	approve  func(Event) bool
 	stop     func() // ends the run when an approval expires, so it can be renewed
 }
