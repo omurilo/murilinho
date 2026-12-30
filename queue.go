@@ -93,6 +93,7 @@ type Job struct {
 	Slot                                       int
 	Background                                 bool
 	Parallel                                   bool // owner chose not to wait for the thread: own session
+	Consult                                    bool // the controller found it only asks something: parallel, changes always ask
 	ID                                         int64
 	Motor, Conversation, Model, Session, Since string
 	Events                                     []Event
@@ -115,8 +116,8 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
  AND (j.created<=?1-5 OR NOT EXISTS(SELECT 1 FROM jobs n WHERE n.conversation=j.conversation AND n.status='pending' AND n.created>?1-1.5))
  AND NOT EXISTS(SELECT 1 FROM job_leases l WHERE l.job_id=j.id AND l.expires_at>?1)
  AND NOT EXISTS(SELECT 1 FROM engine_pauses p WHERE p.motor=j.motor AND (p.until_at>?1 OR EXISTS(SELECT 1 FROM jobs a WHERE a.status='running' AND a.motor=j.motor)))
- AND (EXISTS(SELECT 1 FROM parallel_jobs q WHERE q.job_id=j.id AND q.state='parallel')
-  OR NOT EXISTS(SELECT 1 FROM jobs a WHERE a.conversation=j.conversation AND a.id!=j.id AND NOT EXISTS(SELECT 1 FROM parallel_jobs q WHERE q.job_id=a.id AND q.state='parallel')
+ AND (EXISTS(SELECT 1 FROM parallel_jobs q WHERE q.job_id=j.id AND q.state IN ('parallel','consult'))
+  OR NOT EXISTS(SELECT 1 FROM jobs a WHERE a.conversation=j.conversation AND a.id!=j.id AND NOT EXISTS(SELECT 1 FROM parallel_jobs q WHERE q.job_id=a.id AND q.state IN ('parallel','consult'))
    AND (a.status IN ('running','ready','error_ready','sending') OR (a.id<j.id AND a.status IN ('pending','retry_wait','local_quota','local_models')))))
  ORDER BY CASE j.kind WHEN 'request' THEN 0 ELSE 1 END,j.id LIMIT 1`, now).Scan(&j.ID, &j.Conversation, &j.Motor, &j.Model, &status, &reason, &raw, &prev, &created)
 	if err == sql.ErrNoRows {
@@ -131,7 +132,7 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 			return nil, err
 		}
 	}
-	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM parallel_jobs WHERE job_id=? AND state='parallel')", j.ID).Scan(&j.Parallel); err != nil {
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM parallel_jobs WHERE job_id=?1 AND state IN ('parallel','consult')),EXISTS(SELECT 1 FROM parallel_jobs WHERE job_id=?1 AND state='consult')", j.ID).Scan(&j.Parallel, &j.Consult); err != nil {
 		return nil, err
 	}
 	if prev.Valid {
@@ -146,7 +147,7 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 		}
 		j.Events = []Event{evt}
 	}
-	if status == "pending" && reason != "review_resume" && !standaloneAgentEvent(j.Events[0]) {
+	if status == "pending" && reason != "review_resume" && !j.Consult && !standaloneAgentEvent(j.Events[0]) {
 		rows, err := tx.Query(`SELECT id,event,coalesce(error,'') FROM jobs WHERE status='pending' AND conversation=? AND motor=? AND coalesce(model,'')=? AND created<=? AND id>? AND NOT EXISTS(SELECT 1 FROM job_leases l WHERE l.job_id=jobs.id AND l.expires_at>?) AND NOT EXISTS(SELECT 1 FROM go_background b WHERE b.job_id=jobs.id) ORDER BY id LIMIT 7`, j.Conversation, j.Motor, j.Model, created+5, j.ID, now)
 		if err != nil {
 			return nil, err

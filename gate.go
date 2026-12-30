@@ -291,8 +291,8 @@ func (g *commandGate) passed(method string, p Event, cluster bool) bool {
 	return v == gateSafe || v == gateUnsafe || v == gateCluster && cluster
 }
 
-func gateArgs(model string) []string {
-	return []string{"claude", "-p", "--model", model, "--effort", "low", "--system-prompt", gatePrompt, "--tools", "", "--restricted", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--disable-slash-commands", "--no-session-persistence", "--output-format", "json"}
+func gateArgs(model, system string) []string {
+	return []string{"claude", "-p", "--model", model, "--effort", "low", "--system-prompt", system, "--tools", "", "--restricted", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`, "--disable-slash-commands", "--no-session-persistence", "--output-format", "json"}
 }
 
 func gateVerdict(raw []byte) (string, error) {
@@ -324,30 +324,43 @@ func classifyAgain(ctx context.Context, root, command string) (string, error) {
 }
 
 func classifyClaude(ctx context.Context, model, command string) (string, error) {
+	raw, err := askClaude(ctx, model, gatePrompt, "Command as a JSON string:\n"+jsonText(command))
+	if err != nil {
+		return "", err
+	}
+	return gateVerdict(raw)
+}
+
+// askSmall makes one isolated call to the small model of an engine, without
+// tools, session or conversation. The input goes as data.
+func askSmall(ctx context.Context, motor string, again bool, system, input string) ([]byte, error) {
+	if motor == "codex" {
+		return askCodex(ctx, system, input)
+	}
+	model := gateClaude
+	if again {
+		model = gateSecond
+	}
+	return askClaude(ctx, model, system, input)
+}
+
+func askClaude(ctx context.Context, model, system, input string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, gateTimeout)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "murilinho-gate-")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	args := gateArgs(model)
+	args := gateArgs(model, system)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	// An empty folder keeps project files and the profile out of the call.
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
-	quoted, err := json.Marshal(command)
-	if err != nil {
-		return "", err
-	}
-	cmd.Stdin = strings.NewReader("Command as a JSON string:\n" + string(quoted))
-	raw, err := cmd.Output()
-	if err != nil {
-		return "", err
-	}
-	return gateVerdict(raw)
+	cmd.Stdin = strings.NewReader(input)
+	return cmd.Output()
 }
 
 // shellBody returns the script Codex wraps as /bin/zsh -lc '...'. Anything
@@ -442,22 +455,30 @@ func classifyWith(motor string, again bool) func(context.Context, string, string
 }
 
 func classifyCodex(ctx context.Context, root, command string) (string, error) {
+	raw, err := askCodex(ctx, gatePrompt, "Command as a JSON string:\n"+jsonText(command))
+	if err != nil {
+		return "", err
+	}
+	return gateVerdict(raw)
+}
+
+func askCodex(ctx context.Context, system, input string) ([]byte, error) {
 	model := gateLuna.id(ctx)
 	if model == "" {
-		return "", errors.New("gate: modelo indisponível")
+		return nil, errors.New("gate: modelo indisponível")
 	}
 	ctx, cancel := context.WithTimeout(ctx, gateTimeout)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "murilinho-gate-")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	_, answer, _, err := runProvider(ctx, ProviderRequest{Root: dir, Motor: "codex", Model: model, Investigation: true, Effort: "low", Instructions: gatePrompt, Prompt: "Command as a JSON string:\n" + jsonText(command)})
+	_, answer, _, err := runProvider(ctx, ProviderRequest{Root: dir, Motor: "codex", Model: model, Investigation: true, Effort: "low", Instructions: system, Prompt: input})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	return gateVerdict([]byte(jsonText(Event{"result": answer})))
+	return []byte(jsonText(Event{"result": answer})), nil
 }
 
 // smallModel remembers the id for an hour, so new versions are picked up.

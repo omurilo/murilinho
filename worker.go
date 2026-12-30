@@ -254,6 +254,14 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			// Read the mode on every action, so tightening it affects running jobs.
 			req.Auto = func(method string, p Event) bool {
 				mode := permissionMode(r.DB)
+				if j.Consult {
+					// A wrong reading of the message must not change anything:
+					// neither the admin mode nor a released conversation counts.
+					if mode == modeAdmin {
+						mode = modeRisk
+					}
+					return messageTool(method, p.str("tool_name")) || autoApproved(mode, r.Root, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) || gate.decide(ctx, mode, method, p, runApproved(r.DB, run, method, p))
+				}
 				if messageTool(method, p.str("tool_name")) || autoApproved(mode, r.Root, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
 					return true
 				}
@@ -274,6 +282,9 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 				if gate.danger {
 					return false
 				}
+				if j.Consult {
+					return ask(ctx, method, p)
+				}
 				if permissionMode(r.DB) == modeRisk && talkUntil(r.DB, j.Conversation) > 0 {
 					p["_held"] = gate.held(method, p, talkHeld(r.Root, method, p))
 				}
@@ -287,7 +298,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 			if bin, binErr := os.Executable(); binErr == nil {
 				pause := &held{}
 				req.Messages, req.Held = messageCommand(bin, r.Root, run), pause.sum
-				m := messenger{db: r.DB, api: (Slack{Root: r.Root}).request, root: r.Root, job: j.ID, run: run, origin: e, stop: stopTurn}
+				m := messenger{db: r.DB, api: (Slack{Root: r.Root}).request, root: r.Root, job: j.ID, run: run, origin: e, stop: stopTurn, consult: j.Consult}
 				serving, stopServing := context.WithCancel(ctx)
 				m.approve = func(p Event) bool {
 					return pause.while(func() bool { return ask(serving, messageMethod, p) })
@@ -480,7 +491,9 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 	if j.Background {
 		p += "\nInvestigação independente. Responda somente ao pedido indicado em sessão isolada."
 	}
-	if j.Parallel {
+	if j.Consult {
+		p += consultRunPrompt
+	} else if j.Parallel {
 		p += parallelPrompt
 	}
 	if j.Reason != "" {
