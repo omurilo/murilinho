@@ -19,45 +19,52 @@ import (
 
 func recoverJobs(db *sql.DB) error {
 	return transaction(db, func(tx *sql.Tx) error {
-		rows, err := panelRows(tx, "SELECT job_id FROM live_turns")
-		if err != nil {
+		if _, err := tx.Exec("UPDATE jobs SET status='ready',response='Comando de túnel interrompido. Confira com túnel status antes de tentar de novo.' WHERE status='local_tunnel'"); err != nil {
 			return err
 		}
-		for _, v := range rows {
-			if err = finishControls(tx, panelNum(v["job_id"]), false); err != nil {
-				return err
-			}
-		}
-		now := unixNow()
-		if _, err = tx.Exec("UPDATE jobs SET status='ready',response='Comando de túnel interrompido. Confira com túnel status antes de tentar de novo.' WHERE status='local_tunnel'"); err != nil {
+		if _, err := tx.Exec("UPDATE review_notifications SET status='uncertain' WHERE status='sending'"); err != nil {
 			return err
 		}
-		if _, err = tx.Exec("UPDATE job_runs SET finished=?,stage='Execução interrompida' WHERE finished IS NULL", now); err != nil {
+		if _, err := tx.Exec("UPDATE jobs SET status='pending' WHERE status='held_upgrade'"); err != nil {
 			return err
 		}
-		if _, err = tx.Exec("UPDATE review_notifications SET status='uncertain' WHERE status='sending'"); err != nil {
-			return err
-		}
-		if _, err = tx.Exec("UPDATE jobs SET status='pending' WHERE status='held_upgrade'"); err != nil {
-			return err
-		}
-		// Any missing receipt or possible side effect must survive a restart for review.
-		rows, err = panelRows(tx, "SELECT id,event FROM jobs WHERE status='running'")
-		if err != nil {
-			return err
-		}
-		for _, v := range rows {
-			id := panelNum(v["id"])
-			e := panelDecode(v.str("event"))
-			if _, err = tx.Exec("UPDATE jobs SET status='needs_review',error='restart_resume',updated=? WHERE id=?", now, id); err != nil {
-				return err
-			}
-			if err = notifyReview(tx, Job{ID: id, Events: []Event{e}}, "restart_resume"); err != nil {
-				return err
-			}
-		}
-		return nil
+		// Requests with an owner belong to the previous version. See reapRetired.
+		return interruptJobs(tx, "id NOT IN (SELECT job_id FROM job_owners)")
 	})
+}
+
+// interruptJobs closes the runs of the matching requests. Any missing receipt
+// or possible side effect must survive a restart for review.
+func interruptJobs(tx *sql.Tx, match string) error {
+	match = "(SELECT id FROM jobs WHERE status='running' AND " + match + ")"
+	rows, err := panelRows(tx, "SELECT job_id FROM live_turns WHERE job_id IN "+match+" OR job_id NOT IN (SELECT id FROM jobs WHERE status='running')")
+	if err != nil {
+		return err
+	}
+	for _, v := range rows {
+		if err = finishControls(tx, panelNum(v["job_id"]), false); err != nil {
+			return err
+		}
+	}
+	now := unixNow()
+	if _, err = tx.Exec("UPDATE job_runs SET finished=?,stage='Execução interrompida' WHERE finished IS NULL AND (job_id IN "+match+" OR job_id NOT IN (SELECT id FROM jobs WHERE status='running'))", now); err != nil {
+		return err
+	}
+	rows, err = panelRows(tx, "SELECT id,event FROM jobs WHERE id IN "+match)
+	if err != nil {
+		return err
+	}
+	for _, v := range rows {
+		id := panelNum(v["id"])
+		e := panelDecode(v.str("event"))
+		if _, err = tx.Exec("UPDATE jobs SET status='needs_review',error='restart_resume',updated=? WHERE id=?", now, id); err != nil {
+			return err
+		}
+		if err = notifyReview(tx, Job{ID: id, Events: []Event{e}}, "restart_resume"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r Runtime) intake() error {
@@ -119,6 +126,10 @@ func (r Runtime) deliver(ctx context.Context, s Slack) error {
 	return nil
 }
 func (r Runtime) serve(ctx context.Context, watch bool) error {
+	return r.serveUntil(ctx, watch, make(chan *replacement), r.activate)
+}
+
+func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *replacement, activate func(*replacement) error) error {
 	lock, err := acquireConsumer(r.Root)
 	if err != nil {
 		return err
@@ -161,41 +172,50 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 	if _, err = pf.WriteString(strconv.Itoa(os.Getpid())); err != nil {
 		return err
 	}
-	defer os.Remove(pid)
+	handed := false // the pid file and the tunnel already belong to the next version
 	defer func() {
-		if exists(filepath.Join(r.Root, "remote.enabled")) {
+		if !handed {
+			os.Remove(pid)
+		}
+	}()
+	defer func() {
+		if !handed && exists(filepath.Join(r.Root, "remote.enabled")) {
 			_ = remoteCommand(context.Background(), r.Root, "stop")
 		}
 	}()
 	ctx, cancel := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	defer func() { cancel(); wg.Wait() }()
+	// The front is what only one controller may do: Slack, panel, queue and
+	// delivery. It stops on a handover while running requests keep ctx.
+	front, stopFront := context.WithCancel(ctx)
+	var wg, frontWG sync.WaitGroup
+	defer func() { cancel(); stopFront(); frontWG.Wait(); wg.Wait() }()
 	drain := make(chan struct{})
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGUSR1)
 	defer signal.Stop(signals)
 	fatal := make(chan error, 12)
 	launch := func(fn func() error) {
-		wg.Add(1)
+		frontWG.Add(1)
 		go func() {
-			defer wg.Done()
-			if e := fn(); e != nil && ctx.Err() == nil {
+			defer frontWG.Done()
+			if e := fn(); e != nil && front.Err() == nil {
 				fatal <- e
 			}
 		}()
 	}
 	s := Slack{Root: r.Root}
-	launch(func() error { return servePanel(ctx, r.Root, r.DB, l) })
+	launch(func() error { return servePanel(front, r.Root, r.DB, l) })
 	if watch {
-		launch(func() error { return s.Watch(ctx, r.DB) })
+		launch(func() error { return s.Watch(front, r.DB) })
 	}
 	tick := func(delay time.Duration, fn func() error) error {
-		for ctx.Err() == nil {
+		// A call under way ends normally: cutting a delivery would leave it uncertain.
+		for front.Err() == nil {
 			if err := fn(); err != nil {
 				return err
 			}
 			select {
-			case <-ctx.Done():
+			case <-front.Done():
 				return nil
 			case <-time.After(delay):
 			}
@@ -222,18 +242,44 @@ func (r Runtime) serve(ctx context.Context, watch bool) error {
 	if auto, err := loadAutomation(r.Root); err != nil {
 		automationLog("config", "ignorada, "+err.Error())
 	} else if auto != nil && watch {
-		launch(func() error { auto.run(ctx, r.Root); return nil })
+		launch(func() error { auto.run(front, r.Root); return nil })
 	}
-	updates := make(chan *replacement)
+	launch(func() error { return tick(2*time.Second, r.reapRetired) })
 	if watch {
-		launch(func() error { r.watchUpdates(ctx, updates); return nil })
+		launch(func() error { r.watchUpdates(front, updates); return nil })
 	}
-	dispatcher := Dispatcher{DB: r.DB, Clock: time.Now, Foreground: r.perform, Investigation: r.perform}
+	dispatcher := Dispatcher{DB: r.DB, Clock: time.Now, Foreground: r.perform, Investigation: r.perform, Settled: make(chan struct{})}
 	finished := make(chan error, 1)
-	launch(func() error { finished <- dispatcher.Serve(ctx, drain); return nil })
+	wg.Add(1)
+	go func() { defer wg.Done(); finished <- dispatcher.Serve(ctx, drain) }()
 	select {
 	case u := <-updates:
 		close(drain)
+		select {
+		case <-dispatcher.Settled:
+		case err := <-finished:
+			finished <- err
+		}
+		if len(finished) == 0 && u.handover && ctx.Err() == nil {
+			if mark, err := retire(r.Root, r.DB); err == nil {
+				defer func() { os.Remove(mark.Name()); mark.Close() }()
+				stopFront()
+				frontWG.Wait()
+				if exists(filepath.Join(r.Root, "remote.enabled")) {
+					_ = remoteCommand(context.Background(), r.Root, "stop")
+				}
+				handed = true
+				os.Remove(pid)
+				pf.Close()
+				l.Close()
+				lock.Close()
+				if err = activate(u); err != nil {
+					fmt.Fprintln(os.Stderr, "troca de versão:", err)
+				}
+				return <-finished
+			}
+		}
+		// Nothing running, or a version that cannot share the work: wait.
 		if err := <-finished; err != nil || ctx.Err() != nil {
 			u.discard()
 			return err

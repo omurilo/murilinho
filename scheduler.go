@@ -12,7 +12,7 @@ import (
 // Only the trusted dispatcher can classify a read-only request as independent.
 // Never use a flag inside a Slack message as an authorization.
 func initScheduler(db *sql.DB) error {
-	_, err := db.Exec("CREATE TABLE IF NOT EXISTS go_background(job_id INTEGER PRIMARY KEY REFERENCES jobs(id), created REAL NOT NULL)")
+	_, err := db.Exec("CREATE TABLE IF NOT EXISTS go_background(job_id INTEGER PRIMARY KEY REFERENCES jobs(id), created REAL NOT NULL);CREATE TABLE IF NOT EXISTS job_owners(job_id INTEGER PRIMARY KEY, pid INTEGER NOT NULL)")
 	return err
 }
 func delegateRead(tx *sql.Tx, id int64, now float64) error {
@@ -56,6 +56,9 @@ func claimRead(tx *sql.Tx, now float64) (*Job, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err = tx.Exec("DELETE FROM job_owners WHERE job_id=?", j.ID); err != nil {
+		return nil, err
+	}
 	n, err := result.RowsAffected()
 	if err != nil || n != 1 {
 		return nil, fmt.Errorf("reserva concorrente")
@@ -70,13 +73,16 @@ type Dispatcher struct {
 	Foreground    Worker
 	Investigation Worker
 	Clock         func() time.Time
+	// Settled closes once a drain can no longer claim anything.
+	Settled chan struct{}
 }
 
 // recoverBackground is called only after the prior dispatcher is confirmed
 // stopped. A ready response already persisted is left to the delivery path.
 func recoverBackground(db *sql.DB, now time.Time) error {
 	_, err := db.Exec(`UPDATE jobs SET status='needs_review',error='worker_unconfirmed',updated=?
- WHERE status='running' AND error IS NULL AND EXISTS(SELECT 1 FROM go_background b WHERE b.job_id=jobs.id)`, now.Unix())
+ WHERE status='running' AND error IS NULL AND EXISTS(SELECT 1 FROM go_background b WHERE b.job_id=jobs.id)
+ AND NOT EXISTS(SELECT 1 FROM job_owners o WHERE o.job_id=jobs.id)`, now.Unix())
 	return err
 }
 
@@ -153,6 +159,9 @@ func (d Dispatcher) Serve(ctx context.Context, drain <-chan struct{}) (err error
 			active--
 		}
 	}()
+	if d.Settled != nil {
+		defer close(d.Settled) // runs before the wait above
+	}
 	release := func(c completion) error {
 		active--
 		free = append(free, c.slot)

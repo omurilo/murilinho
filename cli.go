@@ -164,6 +164,10 @@ func cli(args []string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if args[0] == "version" && len(args) == 2 && args[1] == "handover" {
+		fmt.Println(handoverFormat)
+		return nil
+	}
 	if args[0] == "version" || args[0] == "--version" {
 		fmt.Println(buildVersion, profileFormat)
 		return nil
@@ -239,6 +243,12 @@ func cli(args []string) error {
 			} else {
 				fmt.Println("Controlador Go inativo · perfil", root)
 			}
+			if db, err := openReadOnly(path); err == nil {
+				if text := retiringText(db, root); text != "" {
+					fmt.Println(text)
+				}
+				db.Close()
+			}
 		}
 		return inspect(action, path)
 	case "remoto", "remote":
@@ -270,15 +280,23 @@ func cli(args []string) error {
 		return nil
 	case "stop", "drain":
 		pid, err := livePID(root)
-		if err != nil {
+		old := retiring(root)
+		if err != nil && len(old) == 0 {
 			return err
 		}
-		if err = os.WriteFile("supervision.disabled", nil, 0600); err != nil {
+		if err := os.WriteFile("supervision.disabled", nil, 0600); err != nil {
 			return err
 		}
 		sig := syscall.SIGUSR1
 		if action == "stop" {
 			sig = syscall.SIGTERM
+			// The previous version is already draining. Only a stop reaches it.
+			for _, p := range old {
+				_ = syscall.Kill(p, sig)
+			}
+		}
+		if err != nil {
+			return nil // only the previous version was up
 		}
 		if err = syscall.Kill(pid, sig); err != nil {
 			return err

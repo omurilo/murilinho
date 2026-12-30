@@ -27,6 +27,10 @@ func acquireConsumer(root string) (*os.File, error) {
 		return nil, err
 	}
 	for _, marker := range markers {
+		// The previous version may still be finishing its own requests.
+		if owner := markerOwner(marker); owner > 0 && retiringAlive(root, owner) {
+			continue
+		}
 		b, err := os.ReadFile(marker)
 		if err != nil {
 			f.Close()
