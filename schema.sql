@@ -74,3 +74,9 @@ CREATE TABLE IF NOT EXISTS agent_stops(run INTEGER PRIMARY KEY,requested REAL NO
 CREATE TABLE IF NOT EXISTS agent_watches(
  job INTEGER PRIMARY KEY, url TEXT NOT NULL, thread TEXT NOT NULL,
  next REAL NOT NULL, expires REAL NOT NULL, state TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS agent_project_history(
+ job INTEGER PRIMARY KEY, project TEXT NOT NULL, origin INTEGER NOT NULL, facts TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS agent_project_by_origin ON agent_project_history(project,origin,job);
+CREATE TABLE IF NOT EXISTS agent_thread_watch(
+ job INTEGER PRIMARY KEY, channel TEXT NOT NULL, root TEXT NOT NULL, destination TEXT NOT NULL,
+ seen TEXT NOT NULL, due REAL NOT NULL, expires REAL NOT NULL, revision INTEGER NOT NULL DEFAULT 0);

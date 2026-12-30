@@ -144,8 +144,20 @@ func (s Slack) request(ctx context.Context, identity, method string, params map[
 	if err != nil {
 		return nil, errors.New("slack:request")
 	}
+	if method == "slackLists.items.list" {
+		raw, err := json.Marshal(params)
+		if err != nil {
+			return nil, errors.New("slack:invalid_parameter")
+		}
+		req, err = http.NewRequestWithContext(ctx, "POST", slackAPI+method, bytes.NewReader(raw))
+		if err != nil {
+			return nil, errors.New("slack:request")
+		}
+		req.Header.Set("Content-Type", "application/json")
+	} else {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
 	req.Header.Set("Authorization", "Bearer "+string(bytes.TrimSpace(data)))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := slackHTTP.Do(req)
 	if err != nil {
 		return nil, errors.New("slack:network")

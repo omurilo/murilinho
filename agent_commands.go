@@ -19,6 +19,9 @@ func agentCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 	text := strings.TrimSpace(e.str("text"))
 	if m := duoCommand.FindStringSubmatch(text); m != nil {
 		e["_duo"] = true
+		if strings.HasPrefix(strings.ToLower(m[2]), "com testes ") {
+			e["_test_review"] = true
+		}
 		_, err := tx.Exec("UPDATE jobs SET motor=?,event=? WHERE id=?", strings.ToLower(m[1]), jsonText(e), id)
 		return "", err
 	}
@@ -29,7 +32,7 @@ func agentCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 	case "pendências", "pendencias", "histórico recente", "o que ficou pendente ontem?":
 		return agentHistory(tx, strings.ToLower(text))
 	case "agente ajuda":
-		return "Na DM, use memória NOME = texto, projeto NOME pedido, rotina NOME = texto, rodar rotina NOME ou preferência NOME = texto. Consulte com ver memória NOME e desative com esquecer memória NOME. Use pendências, histórico recente ou acompanhar pr URL. Para uma segunda opinião, toque em Outro motor ou use dupla claude PEDIDO ou dupla codex PEDIDO.", nil
+		return "Na DM, use memória NOME = texto, projeto NOME pedido, rotina NOME = texto, rodar rotina NOME ou preferência NOME = texto. Consulte com ver memória NOME e desative com esquecer memória NOME. Use pendências, histórico recente ou acompanhar pr URL. Para uma segunda opinião, toque em Outro motor ou use dupla claude PEDIDO ou dupla codex PEDIDO. Para revisar o código e testar, use dupla codex com testes PEDIDO.", nil
 	}
 	if m := saveAgentNote.FindStringSubmatch(text); m != nil {
 		kind, name, body := strings.ToLower(m[1]), strings.ToLower(m[2]), strings.TrimSpace(m[3])
@@ -67,6 +70,13 @@ func agentCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 		return "Use projeto NOME seguido do pedido.", nil
 	}
 	e["_reference"] = Event{"kind": kind, "name": name, "source": source, "body": body}
+	if kind == "memória" {
+		facts, err := projectFacts(tx, name, source)
+		if err != nil {
+			return "", err
+		}
+		obj(e["_reference"])["histórico"] = facts
+	}
 	_, err = tx.Exec("UPDATE jobs SET event=? WHERE id=?", jsonText(e), id)
 	return "", err
 }
@@ -76,8 +86,10 @@ func agentHistory(tx *sql.Tx, cmd string) (string, error) {
 	if cmd == "histórico recente" {
 		filter = "status='done'"
 	}
-	if strings.Contains(cmd, "ontem") {
+	if cmd != "histórico recente" {
 		filter = "(" + filter + " OR (status='done' AND EXISTS(SELECT 1 FROM shared_handoffs WHERE job_id=j.id AND json_array_length(state_json,'$.pending')>0)))"
+	}
+	if strings.Contains(cmd, "ontem") {
 		filter += " AND date(created,'unixepoch','-3 hours')=date('now','-3 hours','-1 day')"
 	}
 	rows, err := tx.Query(`SELECT id,status,event,coalesce((SELECT state_json FROM shared_handoffs WHERE job_id=j.id),'{}') FROM jobs j WHERE kind='request' AND json_extract(event,'$.channel')=? AND json_extract(event,'$.user')=? AND parent_id IS NULL AND `+filter+` AND lower(json_extract(event,'$.text'))<>? ORDER BY id DESC LIMIT 12`, botDM, owner, cmd)
@@ -93,9 +105,7 @@ func agentHistory(tx *sql.Tx, cmd string) (string, error) {
 			return "", err
 		}
 		line := fmt.Sprintf("#%d · %s · %s", id, state, safeText(panelDecode(raw).str("text"), 105))
-		if pending := panelDecode(shared)["pending"]; pending != nil && jsonText(pending) != "[]" {
-			line += " · " + safeText(jsonText(pending), 180)
-		}
+		line += recap(state, panelDecode(shared))
 		lines = append(lines, line)
 	}
 	if len(lines) == 1 {
@@ -141,6 +151,10 @@ func queueCritique(tx *sql.Tx, id int64, e Event, ts string, now float64) error 
 		return nil
 	}
 	review := Event{"kind": "request", "user": owner, "channel": botDM, "thread_ts": e.thread(), "ts": ts, "_peer": fmt.Sprint(id), "_menu_click": true, "text": fmt.Sprintf("%s do pedido #%d.", agentFollowups["agent_peer"], id)}
+	if e.has("_test_review") {
+		review["_test_review"] = true
+		review["text"] = fmt.Sprintf("Confira o código e execute os testes relevantes do pedido #%d. Sem edições, publicação ou deploy. Relate evidências e limitações.", id)
+	}
 	_, err := tx.Exec(`INSERT INTO jobs(event_key,event,motor,created,updated,kind,conversation)
  SELECT ?,?,CASE motor WHEN 'claude' THEN 'codex' ELSE 'claude' END,?,?,'request',conversation FROM jobs
  WHERE id=? AND status='done' AND EXISTS(SELECT 1 FROM review_outcomes WHERE job_id=jobs.id AND outcome='completed')

@@ -72,6 +72,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		}
 	}()
 	var sid, answer, cause string
+	var testReview bool
 	var usage map[string]int
 	guest := !slackOwnerRequest(e)
 	// A reader gets tools for consulting, never the owner's session or mode.
@@ -122,6 +123,11 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 					return err
 				}
 				shared = jsonText(Event{"resposta_para_revisao": safeText(response, 12000)})
+				if e.has("_test_review") && mode != "reconcile" && j.Reason != "legacy_unverified" && !j.Background {
+					if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs j JOIN review_outcomes o ON o.job_id=j.id WHERE j.id=? AND j.conversation=? AND j.status='done' AND o.outcome='completed' AND json_extract(j.event,'$._duo')=1 AND json_extract(j.event,'$._test_review')=1 AND json_extract(j.event,'$.delivery_ts')=?)`, e.str("_peer"), j.Conversation, e.str("ts")).Scan(&testReview); err != nil {
+						return err
+					}
+				}
 			}
 			if build {
 				if err := accessAudit(tx, "use", e.str("user"), capBuild, 0, e.key()); err != nil {
@@ -180,6 +186,28 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 				return lapsedReply
 			}
 			return ""
+		}
+		if testReview {
+			req.Reader = true
+			req.ReadOnly = false
+			req.Investigation = false
+			req.Permission = modeAsk
+			req.Prompt += "\nREVISÃO COM TESTES. Inspecione o diff do pedido indicado e rode testes relevantes após aprovação. Não altere o código nem faça operações externas. Não repita o pedido original. Se não localizar o código, peça o caminho."
+			var reviewLock sync.Mutex
+			req.Approve = func(method string, p Event) bool {
+				reviewLock.Lock()
+				defer reviewLock.Unlock()
+				if method != codexCommand && (method != claudeTool || !panelIn(p.str("tool_name"), "Bash", "Read", "Grep", "Glob")) {
+					return false
+				}
+				if p.has("additionalPermissions") || obj(p["input"]).has("dangerouslyDisableSandbox") || obj(p["input"]).has("run_in_background") {
+					return false
+				}
+				if gate.check(ctx, method, p) == gateDanger || gate.danger {
+					return false
+				}
+				return r.waiting(ctx, e, j.ID, voice, func() bool { return nativeApproval(ctx, r.DB, j.ID, run, method, p) })
+			}
 		}
 		turn, stopTurn := context.WithCancel(ctx)
 		defer stopTurn()
@@ -401,6 +429,11 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 		if _, err := tx.Exec("INSERT OR REPLACE INTO review_outcomes VALUES(?,?)", j.ID, outcome); err != nil {
 			return err
 		}
+		if !readOnly {
+			if err := recordProject(tx, e, j.ID, handoff); err != nil {
+				return err
+			}
+		}
 		if guest && !j.Background && outcome == "blocked" && guestEvent(e) {
 			if err := ownerAsk(tx, j, e); err != nil {
 				return err
@@ -462,7 +495,7 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 		}
 		p += "\nREVISAO=" + jsonText(Event{"notes": notes, "verified_steps": steps, "tool_permission_confirmed": permission})
 	}
-	p += "\nFinalize com <murilinho_context_v1> seguido de JSON factual com outcome (completed, blocked ou needs_review), objective, summary e listas decisions, completed, pending e references, sem raciocínio interno ou segredos, e feche com </murilinho_context_v1>."
+	p += "\nFinalize com <murilinho_context_v1> seguido de JSON factual com outcome (completed, blocked ou needs_review), title (título curto e específico do assunto em português, até 65 caracteres, sem dados privados), objective, summary e listas decisions, completed, pending e references, sem raciocínio interno ou segredos, e feche com </murilinho_context_v1>."
 	e := j.Events[len(j.Events)-1]
 	p += r.agentContext(e)
 	if e.has("_dm_context_next") {
@@ -482,7 +515,7 @@ func splitHandoff(s string) (string, Event) {
 		body, _, closed := strings.Cut(after, "</murilinho_context_v1>")
 		var h Event
 		if closed && json.Unmarshal([]byte(body), &h) == nil {
-			for _, k := range []string{"objective", "summary", "outcome"} {
+			for _, k := range []string{"objective", "summary", "outcome", "title"} {
 				if h.str(k) != "" {
 					out[k] = safeText(h.str(k), 600)
 				}

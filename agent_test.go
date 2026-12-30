@@ -241,3 +241,189 @@ func TestAgentActionScope(t *testing.T) {
 		t.Fatal(err, count)
 	}
 }
+
+func TestAgentQuietGrant(t *testing.T) {
+	for _, state := range []string{"consumed", "granted"} {
+		method, p := settled(botDM, "123", state, runSource, 1, 2)
+		if method != "chat.delete" || p.has("text") || p.str("ts") != "123" || p.str("channel") != botDM {
+			t.Fatal(method, p)
+		}
+	}
+	for _, state := range []string{"denied", "granted"} {
+		if method, p := settled(botDM, "123", state, talkSource, 1, 2); method != "chat.update" || !p.has("text") {
+			t.Fatal("missing security notice")
+		}
+	}
+}
+func TestAgentProjectHistoryIsolation(t *testing.T) {
+	db, _, e := panelFixture(t)
+	panelDo(t, db, func(tx *sql.Tx) error {
+		e["text"] = "memória web = serviço de exemplo"
+		if _, err := agentCommand(tx, 1, e); err != nil {
+			return err
+		}
+		e["text"] = "projeto web veja os testes"
+		if _, err := agentCommand(tx, 1, e); err != nil {
+			return err
+		}
+		for i, outcome := range []string{"completed", "blocked", "needs_review"} {
+			if err := recordProject(tx, e, int64(i+1), Event{"outcome": outcome, "summary": "resultado", "decisions": []string{"decisão"}}); err != nil {
+				return err
+			}
+		}
+		items, err := projectFacts(tx, "web", 1)
+		if err != nil || len(items) != 1 {
+			t.Fatal(err, items)
+		}
+		e["text"] = "esquecer memória web"
+		if _, err := agentCommand(tx, 2, e); err != nil {
+			return err
+		}
+		e["text"] = "memória web = nova referência"
+		if _, err := agentCommand(tx, 3, e); err != nil {
+			return err
+		}
+		items, err = projectFacts(tx, "web", 3)
+		if err != nil || len(items) > 0 {
+			t.Fatal("stale facts")
+		}
+		return nil
+	})
+}
+func TestAgentThreadSubscription(t *testing.T) {
+	db, _, e := panelFixture(t)
+	e["ts"] = "1700000002.000001"
+	e["thread_ts"] = "1700000003.000001"
+	e["_selected"] = Event{"channel": "C123", "thread_ts": "1700000000.000001"}
+	panelDo(t, db, func(tx *sql.Tx) error { _, err := watchSelected(tx, 1, e); return err })
+	r := Runtime{DB: db}
+	api := func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
+		if method != "conversations.replies" || p["ts"] != "1700000000.000001" || p["channel"] != "C123" {
+			t.Fatal(method, p)
+		}
+		return Event{"messages": []Event{{"ts": "1700000005.000001", "text": "external content", "user": "UOTHER"}}}, nil
+	}
+	for range 2 {
+		if _, err := db.Exec("UPDATE agent_thread_watch SET due=1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.checkConversation(context.Background(), api); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var n int
+	var body, raw string
+	if err := db.QueryRow("SELECT count(*),response,event FROM jobs WHERE kind='system_notice'").Scan(&n, &body, &raw); err != nil || n != 1 || strings.Contains(body, "external content") || panelDecode(raw).str("channel") != botDM {
+		t.Fatal(err, n, body, raw)
+	}
+	panelDo(t, db, func(tx *sql.Tx) error { _, err := watchCommand(tx, 2, e, "parar acompanhamento #1"); return err })
+	if err := r.checkConversation(context.Background(), func(context.Context, string, string, map[string]any) (Event, error) {
+		t.Fatal("subscription active")
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestAgentLivePlan(t *testing.T) {
+	db, _, _ := panelFixture(t)
+	if _, err := db.Exec("INSERT INTO execution_steps(job_id,run_id,provider_id,tool,operation,status,first_seen,updated) VALUES(1,2,'one','web_search','private sample','completed',1,1)"); err != nil {
+		t.Fatal(err)
+	}
+	plan := (Runtime{DB: db}).livePlan(1, 2, "Executando IA")
+	if !strings.Contains(jsonText(plan), "Pesquisar na web") || strings.Contains(jsonText(plan), "private sample") {
+		t.Fatal(plan)
+	}
+}
+func TestAgentDocument(t *testing.T) {
+	e := Event{"user": owner, "kind": "request", "channel": botDM, "text": "resuma a lista aberta", "_screen": Event{"document_kind": "list", "document": "FTEST"}}
+	rows, err := selectedHistory(context.Background(), func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
+		if identity != "bot_token" || method != "slackLists.items.list" || p["list_id"] != "FTEST" {
+			t.Fatal(method, p)
+		}
+		return Event{"items": []Event{{"id": "R123", "fields": []Event{{"text": "exemplo"}}}}}, nil
+	}, e)
+	if err != nil || !strings.Contains(jsonText(rows), "exemplo") {
+		t.Fatal(err, rows)
+	}
+}
+
+func TestHomeDecisionBoundToNotice(t *testing.T) {
+	db, _, _ := panelFixture(t)
+	if _, err := db.Exec("UPDATE jobs SET status='running' WHERE id=1; INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(42,1,0,1,1,'test')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,provider_run_id,scope,status,created,expires_at,actor,source,proposal) VALUES(3,1,42,?,'pending',1,?,?,'provider','{}')", nativeScope, unixNow()+300, owner); err != nil {
+		t.Fatal(err)
+	}
+	const ts = "1700000000.000001"
+	if _, err := db.Exec("INSERT INTO jobs(event_key,event,kind,status,created,updated,response) VALUES('notice:approval:3',?,'system_notice','done',1,1,'Revisar esta ação')", jsonText(Event{"channel": botDM, "approval_job": 1, "delivery_ts": ts})); err != nil {
+		t.Fatal(err)
+	}
+	var button Event
+	panelDo(t, db, func(tx *sql.Tx) error {
+		blocks, err := homeApprovals(tx)
+		if err != nil || len(blocks) != 4 {
+			t.Fatal(err, blocks)
+		}
+		row := blocks[3]
+		actions := slackItems(row["elements"])
+		if len(actions) != 2 {
+			t.Fatal(actions)
+		}
+		button = actions[0]
+		button["action_ts"] = slackStamp(time.Now())
+		return nil
+	})
+	w := slackWatcher{db: db}
+	check := func(key, state string) {
+		t.Helper()
+		button["block_id"] = key
+		w.homeDecision(context.Background(), button)
+		var current string
+		if err := db.QueryRow("SELECT status FROM task_authorizations WHERE id=3").Scan(&current); err != nil || current != state {
+			t.Fatal(err, current)
+		}
+	}
+	check("homeapproval:3:1700000000.000002", "pending")
+	check("homeapproval:3:"+ts, "granted")
+	button["action_id"] = "home_approval_deny"
+	check("homeapproval:3:"+ts, "granted")
+}
+
+func TestAgentOptInReview(t *testing.T) {
+	db, root, e := panelFixture(t)
+	e["text"] = "dupla claude com testes implemente a mudança"
+	ts := "1700000002.000000"
+	var j *Job
+	panelDo(t, db, func(tx *sql.Tx) error {
+		if _, err := agentCommand(tx, 1, e); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE jobs SET status='done',response='feito',event=json_set(event,'$.delivery_ts',?) WHERE id=1", ts); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO review_outcomes VALUES(1,'completed')"); err != nil {
+			return err
+		}
+		if err := queueCritique(tx, 1, e, ts, 1); err != nil {
+			return err
+		}
+		var err error
+		j, err = claim(tx, unixNow())
+		return err
+	})
+	if j == nil || j.Motor != "codex" {
+		t.Fatal(j)
+	}
+	called := false
+	r := Runtime{DB: db, Root: root, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }, Execute: func(ctx context.Context, req ProviderRequest) (string, string, map[string]int, error) {
+		called = true
+		if !req.Reader || req.Auto != nil || req.Permission != modeAsk || req.Approve == nil || req.Approve(codexFile, Event{}) || req.Approve(claudeTool, Event{"tool_name": "Write"}) || len(req.Messages) > 0 || req.Session != "" {
+			t.Fatal("review controls missing")
+		}
+		return "review", "ok", nil, nil
+	}}
+	if _, err := r.perform(context.Background(), *j); err != nil || !called {
+		t.Fatal(err, called)
+	}
+}

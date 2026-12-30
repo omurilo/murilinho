@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -15,7 +16,7 @@ var agentShortcuts = map[string]string{
 	"agent_card":        "Crie um card para a mensagem selecionada, verificando duplicatas antes.",
 	"agent_draft":       "Prepare uma resposta à mensagem selecionada, sem enviar.",
 	"agent_support":     "Analise o suporte selecionado e indique o próximo passo.",
-	"agent_watch":       "Acompanhe o assunto selecionado durante este atendimento. Verifique mudanças por até 15 minutos e relate novidades ou o estado final. Somente leitura.",
+	"agent_watch":       "Acompanhar respostas desta thread por 24 h",
 }
 var agentFollowups = map[string]string{
 	"agent_evidence": "Mostre as evidências e as fontes da resposta",
@@ -62,7 +63,14 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 		a := actions[0]
 		ts = a.str("action_ts")
 		key := a.str("action_id")
-		if obj(p["view"]).str("type") == "home" && obj(p["container"]).str("type") == "view" && a.str("value") == "home" {
+		if obj(p["view"]).str("type") == "home" && obj(p["container"]).str("type") == "view" {
+			if strings.HasPrefix(key, "home_approval_") {
+				w.homeDecision(ctx, a)
+				return true
+			}
+			if a.str("value") != "home" {
+				return false
+			}
 			if key == "agent_refresh" {
 				go w.publishHome(ctx)
 				return true
@@ -89,8 +97,15 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 				res, err := w.db.ExecContext(ctx, "INSERT INTO agent_feedback VALUES(?,?,?) ON CONFLICT(job) DO UPDATE SET rating=excluded.rating,stamp=excluded.stamp WHERE excluded.stamp>stamp", id, key, slackTime(ts))
 				if err == nil {
 					if n, _ := res.RowsAffected(); n == 1 {
+						hint := "Avaliação registrada. Para salvar uma preferência de estilo, envie preferência NOME = texto na DM."
+						_ = transaction(w.db, func(tx *sql.Tx) error {
+							if suggestion := feedbackHint(tx, id, key); suggestion != "" {
+								hint = "Avaliação registrada. Para adotar esta sugestão, envie na DM\n" + suggestion
+							}
+							return nil
+						})
 						go func() {
-							_, _ = w.api(ctx, "bot_token", "chat.postEphemeral", Event{"channel": botDM, "user": owner, "thread_ts": thread, "text": "Avaliação registrada. Para salvar uma preferência de estilo, envie preferência NOME = texto na DM."})
+							_, _ = w.api(ctx, "bot_token", "chat.postEphemeral", Event{"channel": botDM, "user": owner, "thread_ts": thread, "text": hint})
 						}()
 					}
 				}
@@ -145,6 +160,29 @@ func selectedHistory(ctx context.Context, api slackRequest, e Event) ([]Event, e
 			return nil, nil
 		}
 		ref = obj(e["_screen"])
+		if doc := ref.str("document"); slackID.MatchString(doc) {
+			if ref.str("document_kind") == "list" {
+				page, err := api(ctx, "bot_token", "slackLists.items.list", Event{"list_id": doc, "limit": 20, "include_list": true})
+				if err != nil {
+					return nil, err
+				}
+				var items []Event
+				for _, row := range slackItems(page["items"]) {
+					items = append(items, slackCopy(row, "id", "fields", "updated_timestamp"))
+				}
+				return []Event{{"lista_externa": doc, "itens": safeList(items), "mais": slackNext(page) != ""}}, nil
+			}
+			page, err := api(ctx, "bot_token", "files.info", Event{"file": doc})
+			if err != nil {
+				return nil, err
+			}
+			file := obj(page["file"])
+			if file.str("id") != doc {
+				return nil, fmt.Errorf("canvas indisponível")
+			}
+			e["files"] = append(slackItems(e["files"]), Event{"id": doc, "file_access": "check_file_info"})
+			return []Event{{"canvas_externo": doc, "nome": safeText(file.str("title"), 120)}}, nil
+		}
 		if ref.str("channel") == botDM {
 			return nil, nil
 		}
@@ -193,4 +231,18 @@ func selectedHistory(ctx context.Context, api slackRequest, e Event) ([]Event, e
 	return []Event{{"origem_externa": ch, "mensagens": slackBound(rows)}}, nil
 }
 
-var contextRequest = regexp.MustCompile(`(?i)\b(isso aqui|essa thread|esse canal|essa conversa|esta conversa|essa dm|conversa aberta|dm aberta|suporte aberto|thread aberta|canal aberto|essa mensagem|este canal|essa aqui)\b`)
+func safeList(items []Event) []Event {
+	out := []Event{}
+	remaining := 16000
+	for _, item := range items {
+		raw := jsonText(item)
+		if len(raw) > remaining {
+			break
+		}
+		remaining -= len(raw)
+		out = append(out, item)
+	}
+	return out
+}
+
+var contextRequest = regexp.MustCompile(`(?i)\b(isso aqui|essa aqui|(?:essa|esta|nessa|nesta|dessa|desta|a) (?:thread|mensagem|conversa|dm|lista)|(?:esse|este|nesse|neste|desse|deste) (?:canal|canvas|suporte|documento)|(?:canvas|documento|suporte|canal) aberto|(?:lista|conversa|dm|thread) aberta|contexto atual|como respondo|o que respondo|(?:analisa|investiga|resume|olha|confere|explique|explica) (?:aqui|isso))\b`)

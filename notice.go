@@ -300,8 +300,8 @@ func (r Runtime) point(ctx context.Context, api slackRequest, e Event, job int64
 	}
 }
 
-// settle tidies the thread after a decision, however it was made: an approval
-// that was used disappears, and only a refusal or a wider release stays.
+// settle tidies the thread after a decision, however it was made: a run grant
+// stays in the audit trail. Only refusal and conversation warnings stay in Slack.
 func (r Runtime) settle(ctx context.Context, api slackRequest) error {
 	var notice, aid, job, tries int64
 	var raw, status, source string
@@ -339,8 +339,6 @@ func settled(channel, ts, status, source string, job, aid int64) (string, Event)
 	switch {
 	case status == "denied":
 		text = "Ação bloqueada"
-	case status != "revoked" && source == runSource:
-		text = "Pedido liberado até terminar"
 	case status != "revoked" && source == talkSource:
 		text = "Conversa liberada. Para parar, envie liberar encerrar nesta thread"
 	default:
