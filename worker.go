@@ -266,8 +266,8 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 					return true
 				}
 				released := runApproved(r.DB, run, method, p)
-				if !released && mode == modeRisk && talkApproved(r.DB, r.Root, j.Conversation, method, p) {
-					return gate.decideTalk(ctx, method, p, clusterReleased(r.DB, j.Conversation))
+				if !released && mode == modeRisk && talkUntil(r.DB, j.Conversation) > 0 {
+					return gate.decideReleased(ctx, j, method, p, talkHeld(r.Root, method, p), clusterReleased(r.DB, j.Conversation))
 				}
 				return gate.decide(ctx, mode, method, p, released)
 			}

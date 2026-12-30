@@ -161,16 +161,21 @@ Enquanto trabalha, o bot mostra no status da thread a etapa atual, como `Validan
 
 **Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.
 
-**Liberar a conversa** vale daquele momento em diante, sem prazo, até você enviar `liberar encerrar`. Edições, comandos, commits, push em branch de trabalho, abrir e editar PR e organizar cards rodam sem perguntar, inclusive nos próximos pedidos da thread. Se houver uma aprovação pendente que a liberação cobre, ela é respondida na hora. Vale só no modo perigoso. Continuam perguntando:
+**Liberar a conversa** vale daquele momento em diante, sem prazo, até você enviar `liberar encerrar`. Edições, comandos, commits, push em branch de trabalho, abrir e editar PR e organizar cards rodam sem perguntar, inclusive nos próximos pedidos da thread. Se houver uma aprovação pendente que a liberação cobre, ela é respondida na hora. Vale só no modo perigoso.
 
-- merge, aprovação de PR, push na `main` e em outras branches compartilhadas, push forçado, tags;
-- deploy, alterações em nuvem, `terraform`, envio de dados por `curl` para fora da máquina;
-- mensagens, e conectores que falam com pessoas, apagam ou controlam o navegador;
-- credenciais, `sudo`, `ssh`, `git reset --hard` e `rm -r` fora de `/tmp` e da área de trabalho do bot;
-- alterações nos arquivos do perfil do Murilinho, fora `files/`, `tmp/` e `scratchpad/`, e a configuração do shell, do Claude e do Codex. As notas de memória do agente são livres: elas não autorizam nada;
-- scripts que alteram algo fora da máquina, e scripts que o Murilinho não conseguiu ler antes de rodar.
+Ação séria roda sem perguntar quando você a pediu na mensagem. Se você escreveu "pode mergear a 52", o merge da 52 não pergunta de novo. Respostas curtas, como "pode sim", valem para o que o bot propôs na resposta anterior. Entram aqui merge, tag, deploy, pipeline, `terraform` e mudança em cluster ou nuvem. Se você não pediu, ele pergunta.
 
-Mudança em cluster pergunta uma vez. O aviso traz **Liberar cluster na conversa**, que vale para `apply`, `patch`, `scale`, `exec` e `helm upgrade` em qualquer ambiente, inclusive produção. Apagar recursos continua perguntando. Clusters locais, com `--context kind-…` e semelhantes, não perguntam.
+Continuam perguntando, mesmo com pedido:
+
+- mostrar, copiar, criar ou trocar o valor de uma credencial;
+- apagar recursos em cluster, nuvem ou banco;
+- push forçado, e merge que pula revisão ou checks sem você ter dito que podia pular;
+- mensagens, aprovação de PR em seu nome, e conectores que falam com pessoas, apagam ou controlam o navegador;
+- alterações nos arquivos do perfil do Murilinho, fora `files/`, `tmp/` e `scratchpad/`. As notas de memória do agente são livres: elas não autorizam nada.
+
+Quem decide são modelos, que podem errar: um pequeno lê cada comando, e um maior confirma quando o filtro local desconfia ou quando a ação é séria. Se um deles falhar ou tiver dúvida, o bot pergunta. Para revisar cada ação, use `permissão perguntar`.
+
+Mudança em cluster que você não pediu pergunta. O aviso traz **Liberar cluster na conversa**, que vale para `apply`, `patch`, `scale`, `exec` e `helm upgrade` em qualquer ambiente, inclusive produção. Apagar recursos continua perguntando. Clusters locais, com `--context kind-…` e semelhantes, não perguntam.
 
 Numa conversa liberada, o aviso diz por que ainda pergunta. Consultar o próprio Murilinho (banco em modo leitura, log e comandos de status) não pergunta.
 
@@ -224,8 +229,8 @@ Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permissi
 | Comando | Efeito |
 | --- | --- |
 | permissão status | Mostra o modo atual |
-| permissão perguntar | Pede aprovação para cada ferramenta que o motor submeter |
-| permissão perigoso | Padrão. Leituras conhecidas passam e o restante pede aprovação |
+| permissão perguntar | Padrão em instalações novas. Pede aprovação para cada ferramenta que o motor submeter |
+| permissão perigoso | Leituras conhecidas passam e o restante pede aprovação |
 | permissão admin | Executa tudo sem perguntar, inclusive ações destrutivas. Também aceita god mode |
 
 #### Escolha do modelo
@@ -256,7 +261,7 @@ No modo perigoso, o filtro local decide primeiro. Um comando de shell que ele n�
 | `unsafe` | Pode alterar algo. Pede aprovação |
 | `danger` | Parece ataque ou prompt injection. É bloqueado, o pedido para e você recebe um alerta. Vale também com o pedido todo liberado. Só bloqueia quando duas avaliações concordam; se só uma vir ataque, você decide |
 
-Merge, push, segredos, mensagens e outras ações conhecidas sempre pedem aprovação, mesmo que o modelo diga `safe`. Se o modelo falhar ou demorar, o bot pergunta. O modo admin não usa o gate.
+Fora de uma conversa liberada, merge, push, segredos, mensagens e outras ações conhecidas sempre pedem aprovação, mesmo que o modelo diga `safe`. Se o modelo falhar ou demorar, o bot pergunta. O modo admin não usa o gate.
 
 O gate reduz perguntas e pega ataques que viram comando, mas pode errar. Use `gate status`, `gate on` e `gate off` na DM, ou `./murilinho gate status` no Terminal.
 

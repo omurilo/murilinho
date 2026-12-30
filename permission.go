@@ -25,7 +25,7 @@ var permissionCmd = regexp.MustCompile(`^permiss[aã]o(?: (status|perguntar|peri
 func permissionLabel(mode string) string {
 	return map[string]string{
 		modeAsk:   "perguntar · pede aprovação para cada ferramenta que o motor submeter",
-		modeRisk:  "perigoso · leituras conhecidas passam, o restante pede aprovação",
+		modeRisk:  "perigoso · leituras passam e o restante pede aprovação, até você liberar a conversa",
 		modeAdmin: "admin (god mode) · executa sem perguntar",
 	}[mode]
 }

@@ -21,7 +21,7 @@ Definidos em `permission.go`, valem só para pedidos autenticados como do dono, 
 | Modo | Comportamento |
 | --- | --- |
 | `perguntar` | Pede aprovação para cada ferramenta |
-| `perigoso` (padrão) | Libera leituras conhecidas e pede o resto |
+| `perigoso` | Libera leituras conhecidas e pede o resto |
 | `admin` | Executa tudo sem perguntar, inclusive ações destrutivas |
 
 No modo `perigoso`, passam sem perguntar:
@@ -72,7 +72,11 @@ O dono decide por três caminhos:
 - **Texto:** `autorizar`, `negar` ou `revogar #PEDIDO #AUTORIZAÇÃO`, em mensagem nova na DM do bot ou no canal de trabalho.
 - **Painel:** autorizar exige a senha do acesso remoto.
 
-"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale para a thread até `liberar encerrar`, só em pedidos do dono e no modo `perigoso`. `talkNever` e `protectedPath` listam o que continua perguntando, e o gate ainda bloqueia `danger`. `workReach` (`release_reach.go`) reconhece antes o que é trabalho comum: push simples para branch que não é compartilhada, criar e editar PR, `rm -r` em pasta temporária, chamada a `localhost`. `talkHeld` devolve o motivo de cada pergunta, mostrado no aviso. Só `mudança em cluster` pode ser liberada para a conversa, por um segundo clique ou `liberar cluster`. `release_own.go` reconhece a leitura do próprio bot: `sqlite3 -readonly` com consulta, comandos de status e leitura de arquivos sem credencial. O que ele não reconhece por completo, como opção desconhecida, variável ou expansão, pergunta. 
+"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale para a thread até `liberar encerrar`, só em pedidos do dono e no modo `perigoso`. Num comando do dono, quem decide é o avaliador (`decideReleased`, em `release_asked.go`), e o gate ainda bloqueia `danger`. `talkNever` e `protectedPath` listam o que o filtro considera arriscado: nesses casos um modelo maior precisa concordar que o comando é comum. Arquivos do próprio bot e exclusão em cluster só passam se os dois disserem que é leitura.
+
+Se o veredito for `SERIOUS` ou `CLUSTER`, `askedClassify` compara o comando com o que o dono escreveu no pedido e nos complementos. A resposta anterior do bot entra só para dar sentido a respostas curtas, e anexos e citações ficam de fora. Os dois resultados ficam em `gate_decisions` (`second` e `asked`).
+
+ Fora disso valem as regras do filtro, também usadas para quem tem `implementar`. `workReach` (`release_reach.go`) reconhece antes o que é trabalho comum: push simples para branch que não é compartilhada, criar e editar PR, `rm -r` em pasta temporária, chamada a `localhost`. `talkHeld` devolve o motivo de cada pergunta, mostrado no aviso. Só `mudança em cluster` pode ser liberada para a conversa, por um segundo clique ou `liberar cluster`. `release_own.go` reconhece a leitura do próprio bot: `sqlite3 -readonly` com consulta, comandos de status e leitura de arquivos sem credencial. O que ele não reconhece por completo, como opção desconhecida, variável ou expansão, pergunta. 
 
 A lista não vê o que um script faz, por isso há a segunda leitura (`release_effect.go`). `runScripts` acha os scripts que o comando executa, inclusive os chamados por outro script, e o avaliador lê o conteúdo junto. `SERIOUS` pergunta mesmo com a conversa liberada, e `CLUSTER` pergunta até o cluster ser liberado. Um script ausente, longo demais ou com caminho que depende de outro comando pergunta. `codeAlters` barra sem o avaliador o código que chama programas ou a rede com um verbo de alteração. O veredito vale para o conteúdo lido, então um script alterado é avaliado de novo. Com o gate desligado, script e `kill` perguntam. Ficam fora do alcance: binários, dependências instaladas e código chamado por testes e builds.
 

@@ -137,6 +137,7 @@ type commandGate struct {
 	db       *sql.DB
 	job, run int64
 	root     string
+	motor    string
 	classify func(context.Context, string, string) (string, error)
 	confirm  func(context.Context, string, string) (string, error)
 	seen     map[string]string
@@ -144,7 +145,7 @@ type commandGate struct {
 }
 
 func newCommandGate(db *sql.DB, root, motor string, job, run int64) *commandGate {
-	return &commandGate{db: db, root: root, job: job, run: run, classify: gateClassify(motor, false), confirm: gateClassify(motor, true), seen: map[string]string{}}
+	return &commandGate{db: db, root: root, motor: motor, job: job, run: run, classify: gateClassify(motor, false), confirm: gateClassify(motor, true), seen: map[string]string{}}
 }
 
 // check returns the verdict for a shell action, or "" when the gate does not
