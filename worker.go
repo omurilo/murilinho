@@ -455,6 +455,8 @@ ESPERAS. Antes de esperar, consulte o estado atual da operação e identifique s
 
 const guestTalkPrompt = "\nCONVERSA. No HISTORICO_SLACK, author \"você\" marca o que você mesmo já disse a essa pessoa, inclusive recados que o proprietário mandou por você. Uma mensagem curta costuma responder à sua última mensagem, mesmo em outra thread. Se for agradecimento ou confirmação, encerre com uma frase curta, sem se apresentar nem perguntar do que se trata. Se não der para saber a que ela responde, diga isso em vez de adivinhar."
 
+const agentsPrompt = "\nSUBAGENTES. Se você responder com subagentes ainda rodando, o pedido continua aberto e você recebe um aviso quando cada um terminar. Só a sua última resposta é publicada: ela precisa reunir o resultado de todos, sem depender do que você escreveu antes. Comandos de shell em segundo plano não seguram o pedido e são encerrados com ele; espere por eles antes de responder."
+
 func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission, readonly bool) string {
 	persona, err := os.ReadFile(filepath.Join(r.Root, "PERSONA.md"))
 	if err != nil || !slackOwnerRequest(j.Events[len(j.Events)-1]) {
@@ -471,6 +473,9 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 		}
 		p += narratePrompt
 		p += "\nEm esperas longas, informe no status temporário a última observação, o que falta e a próxima verificação. Atualize quando mudar ou em cerca de 60 s sem novidade. Para isso, limite cada janela de observação, sem interromper a operação em curso. Não envie mensagens extras."
+	}
+	if j.Motor == "claude" && !j.Background {
+		p += agentsPrompt
 	}
 	if j.Background {
 		p += "\nInvestigação independente. Responda somente ao pedido indicado em sessão isolada."

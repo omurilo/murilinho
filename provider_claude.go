@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"strings"
+	"time"
 )
 
 func providerComputerDenied(raw any) bool {
@@ -73,6 +74,23 @@ func ownTurn(ev Event) bool {
 	return len(ids) == 0 && ev.str("user_message_uuid") == "" && providerObject(ev["origin"]).str("kind") == "task-notification"
 }
 
+// claudeAgents counts the subagents that die with the CLI process. Shell
+// commands do not count: a server left running would never let the request end.
+func claudeAgents(ev Event) (n int) {
+	tasks, _ := ev["tasks"].([]any)
+	for _, raw := range tasks {
+		if kind := providerObject(raw).str("task_type"); kind == "local_agent" || kind == "local_workflow" {
+			n++
+		}
+	}
+	return n
+}
+
+// agentNotice is how long the CLI has to open the turn that reports a finished
+// subagent. It opens in under a second, or never when the open turn already
+// received the news.
+var agentNotice = 5 * time.Second
+
 func (s *providerStream) claude() error {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -84,6 +102,10 @@ func (s *providerStream) claude() error {
 	pending := map[string]bool{first: true}
 	steered := false
 	isolated := false
+	// The engine may answer and leave subagents working. Closing the CLI would
+	// kill them, so the request stays open and the last answer is the one sent.
+	agents, turning := 0, true
+	var notice time.Time
 	if err := s.observe(Event{"type": "murilinho.turn", "active": true}); err != nil {
 		return err
 	}
@@ -109,7 +131,15 @@ func (s *providerStream) claude() error {
 				return err
 			}
 		case "system":
+			if ev.str("subtype") == "background_tasks_changed" {
+				left := claudeAgents(ev)
+				if left < agents {
+					notice = time.Now().Add(agentNotice)
+				}
+				agents = left
+			}
 			if ev.str("subtype") == "init" {
+				turning = true
 				if s.request.Investigation {
 					tools, ok := ev["tools"].([]any)
 					// Plugins sempre aparecem (embutidos e gerenciados pela organização
@@ -138,7 +168,8 @@ func (s *providerStream) claude() error {
 			if s.request.Investigation && !isolated {
 				return providerFailure("isolation_unconfirmed")
 			}
-			if ownTurn(ev) {
+			own := ownTurn(ev)
+			if own && len(pending) > 0 {
 				continue
 			}
 			if ev.has("is_error") || ev.str("subtype") != "success" {
@@ -160,7 +191,7 @@ func (s *providerStream) claude() error {
 			if len(ids) == 0 && ev.str("user_message_uuid") != "" {
 				ids = []any{ev.str("user_message_uuid")}
 			}
-			if len(ids) == 0 {
+			if len(ids) == 0 && !own {
 				if steered {
 					return providerFailure("uncorrelated_result")
 				}
@@ -178,10 +209,16 @@ func (s *providerStream) claude() error {
 					}
 				}
 			}
-			if len(pending) == 0 {
-				s.answer = ev.str("result")
-				return nil
+			if text := ev.str("result"); len(pending) == 0 && (!own || strings.TrimSpace(text) != "") {
+				s.answer = text
 			}
+			turning = false
+			if !notice.IsZero() {
+				notice = time.Now().Add(agentNotice)
+			}
+		}
+		if len(pending) == 0 && !turning && agents == 0 && time.Now().After(notice) {
+			return nil
 		}
 		for _, ctrl := range s.controls() {
 			id := ctrl.str("id")
