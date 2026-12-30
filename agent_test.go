@@ -427,3 +427,38 @@ func TestAgentOptInReview(t *testing.T) {
 		t.Fatal(err, called)
 	}
 }
+
+func TestProgressLabels(t *testing.T) {
+	for _, c := range [][3]string{
+		{"tool_use", "Bash · Ver erros do build privado", "Investigar erros de compilação"},
+		{"tool_use", "Bash · Conferir build da PR privada", "Conferir compilação da PR"},
+		{"tool_use", "Bash · Ver andamento dos testes", "Conferir andamento dos testes"},
+		{"tool_use", "Grep · private pattern", "Pesquisar no código"},
+		{"tool_use", "Read · private path", "Ler arquivo"},
+		{"command_execution", "Shell · go test -race ./...", "Testar concorrência"},
+		{"command_execution", "Shell · git diff -- private", "Revisar alterações no código"},
+		{"mcp_tool_call", "github · private · private", "Interagir com o GitHub"},
+		{"tool_use", "private · private", "Usar integração externa"},
+	} {
+		if got := progressLabel(c[0], c[1]); got != c[2] {
+			t.Errorf("%s: %s", c[1], got)
+		}
+	}
+}
+func TestProgressGroups(t *testing.T) {
+	db, _, _ := panelFixture(t)
+	for i, state := range []string{"completed", "failed", "completed", "completed", "completed", "completed", "completed", "completed", "running"} {
+		if _, err := db.Exec("INSERT INTO execution_steps(job_id,run_id,provider_id,tool,operation,status,first_seen,updated) VALUES(1,2,?,'tool_use',?,?,1,1)", fmt.Sprint(i), fmt.Sprintf("Bash · Ver build privado %d", i), state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := Runtime{DB: db}
+	plan := r.livePlan(1, 2, "Executando o pedido · 9 etapas registradas")
+	tasks := slackItems(plan["tasks"])
+	if len(tasks) != 6 || tasks[2].str("status") != "error" || tasks[3].str("title") != "Acompanhar compilação · 6 vezes" || tasks[4].str("status") != "in_progress" || tasks[5].str("status") != "pending" || strings.Contains(jsonText(plan), "privado") {
+		t.Fatal(plan)
+	}
+	if !strings.Contains(jsonText(r.livePlan(1, 2, "Aguardando aprovação")), "Aguardando aprovação") {
+		t.Fatal("missing approval")
+	}
+}
