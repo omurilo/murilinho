@@ -35,6 +35,8 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 | `motor claude` ou `motor codex` | Seleciona o motor dos próximos pedidos. Cada motor tem sua sessão por thread. |
 | `modelos` | Lista os modelos do motor atual e troca por botão. |
 | `paralelo 4` | O padrão inicial é 8. Use um inteiro positivo, como `paralelo 16`, conforme a memória e a cota disponíveis. Reduzir o limite preserva os trabalhos em andamento. |
+| `me lembra às 16:40 de conferir as respostas` | Agenda a volta do pedido na mesma thread. Na hora, o bot confere e responde. O computador precisa estar ligado; se não estiver, dispara quando o bot voltar. |
+| `lembretes` ou `cancelar lembrete #3` | Lista ou cancela os lembretes agendados, sem chamar IA. |
 | `em paralelo, analisa o resumo de vendas` | Inicia uma consulta independente. Termos de dependência como “acima” mantêm a ordem. |
 | `em paralelo, consulta a fila do Murilinho` | Consulta as contagens locais em segundo plano. |
 

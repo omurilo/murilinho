@@ -100,7 +100,7 @@ type Job struct {
 }
 
 func standaloneAgentEvent(e Event) bool {
-	return e.has("_peer") || e.has("_duo") || e.has("_selected") || e.has("_reference") || e.has("_screen") && contextRequest.MatchString(e.str("text"))
+	return e.has("_reminder") || e.has("_peer") || e.has("_duo") || e.has("_selected") || e.has("_reference") || e.has("_screen") && contextRequest.MatchString(e.str("text"))
 }
 
 // claim runs in a single immediate transaction on the isolated queue.

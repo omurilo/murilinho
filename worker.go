@@ -481,6 +481,9 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 	if !readonly && !j.Background {
 		if slackOwnerRequest(j.Events[len(j.Events)-1]) {
 			p += messagePrompt
+			if !j.Consult {
+				p += reminderPrompt
+			}
 		}
 		p += narratePrompt
 		p += "\nEm esperas longas, informe no status temporário a última observação, o que falta e a próxima verificação. Atualize quando mudar ou em cerca de 60 s sem novidade. Para isso, limite cada janela de observação, sem interromper a operação em curso. Não envie mensagens extras."
@@ -516,6 +519,9 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 	p += "\nFinalize com <murilinho_context_v1> seguido de JSON factual com outcome (completed, blocked ou needs_review), title (título curto e específico do assunto em português, até 65 caracteres, sem dados privados), objective, summary e listas decisions, completed, pending e references, sem raciocínio interno ou segredos, e feche com </murilinho_context_v1>."
 	e := j.Events[len(j.Events)-1]
 	p += r.agentContext(e)
+	if slackOwnerRequest(e) && e.has("_reminder") {
+		p += reminderDuePrompt
+	}
 	if e.has("_dm_context_next") {
 		bin, _ := os.Executable()
 		quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }

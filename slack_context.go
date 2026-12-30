@@ -206,7 +206,7 @@ func slackHistory(ctx context.Context, api slackRequest, e Event, since string) 
 		return slackItems(page["messages"]), nil
 	}
 	until := e.str("ts")
-	if e.has("_review_resume") {
+	if e.has("_review_resume") || e.has("_reminder") {
 		until = slackStamp(time.Now())
 	}
 	p := Event{"channel": e.str("channel"), "ts": e.thread(), "latest": until, "inclusive": true, "limit": 100}

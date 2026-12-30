@@ -230,6 +230,9 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 	}
 	launch(func() error { return tick(500*time.Millisecond, r.intake) })
 	launch(func() error {
+		return tick(5*time.Second, func() error { return r.fireReminders(front, time.Now()) })
+	})
+	launch(func() error {
 		return tick(400*time.Millisecond, func() error { return r.handleTunnel(ctx, controlTunnel) })
 	})
 	launch(func() error { return tick(time.Second, func() error { return r.completeQuota(ctx, readLimits) }) })
