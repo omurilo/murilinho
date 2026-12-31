@@ -58,6 +58,7 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 	defer stop()
 	ws.SetReadLimit(16 << 20)
 	reset := func() { _ = ws.SetReadDeadline(time.Now().Add(100 * time.Second)) }
+	var socketApp string
 	ping := ws.PingHandler()
 	ws.SetPingHandler(func(data string) error { reset(); return ping(data) })
 	for ctx.Err() == nil {
@@ -66,12 +67,22 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 		if err := ws.ReadJSON(&envelope); err != nil || envelope.str("type") == "disconnect" {
 			return nil
 		}
+		if envelope.str("type") == "hello" {
+			// Bound to this authenticated connection only. Reconnects must get a fresh hello.
+			socketApp = slackMap(envelope["connection_info"]).str("app_id")
+			if socketApp != "" && socketApp != botAppID {
+				return nil
+			}
+			continue
+		}
 		if envelope.str("envelope_id") == "" {
 			continue
 		}
 		if envelope.str("type") == "interactive" {
 			payload := slackMap(envelope["payload"])
-			if w.agentAction(ctx, payload) { /* already handled */
+			if payload.str("type") == "message_action" {
+				w.messageShortcut(ctx, payload, socketApp)
+			} else if w.agentAction(ctx, payload) { /* already handled */
 			} else if e := menuClick(ctx, w.db, payload); e != nil {
 				if err := w.emit(e); err != nil {
 					return err
