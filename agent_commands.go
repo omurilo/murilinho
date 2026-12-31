@@ -13,6 +13,9 @@ var useAgentNote = regexp.MustCompile(`(?is)^(projeto|rodar rotina|ver memória|
 // Notes are data scoped to an explicit request. A saved routine is never
 // interpreted as a controller command or a grant.
 func agentCommand(tx *sql.Tx, id int64, e Event) (string, error) {
+	if reply, err := conversationCommand(tx, id, e, strings.TrimSpace(e.str("text"))); err != nil || reply != "" {
+		return reply, err
+	}
 	if !slackOwnerRequest(e) || e.str("channel") != botDM || e.has("edited") || e.has("files") || e.has("attachments") || e.has("_review_resume") {
 		return "", nil
 	}
@@ -35,7 +38,7 @@ func agentCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 	case "pendências", "pendencias", "histórico recente", "o que ficou pendente ontem?":
 		return agentHistory(tx, strings.ToLower(text))
 	case "agente ajuda":
-		return "Na DM, use memória NOME = texto, projeto NOME pedido, rotina NOME = texto, rodar rotina NOME ou preferência NOME = texto. Consulte com ver memória NOME e desative com esquecer memória NOME. Use pendências, histórico recente ou acompanhar pr URL. Peça um lembrete com as suas palavras, veja os agendados com lembretes e cancele com cancelar lembrete #N. Para uma segunda opinião, toque em Outro motor ou use dupla claude PEDIDO ou dupla codex PEDIDO. Para revisar o código e testar, use dupla codex com testes PEDIDO.", nil
+		return "Na DM, use memória NOME = texto, projeto NOME pedido, rotina NOME = texto, rodar rotina NOME ou preferência NOME = texto. Consulte com ver memória NOME e desative com esquecer memória NOME. Use pendências, histórico recente, acompanhar pr URL, acompanhar thread LINK ou acompanhar dm LINK. Veja os ativos com acompanhamentos e encerre com parar acompanhamento #N. Peça um lembrete com as suas palavras, veja os agendados com lembretes e cancele com cancelar lembrete #N. Para uma segunda opinião, toque em Outro motor ou use dupla claude PEDIDO ou dupla codex PEDIDO. Para revisar o código e testar, use dupla codex com testes PEDIDO.", nil
 	}
 	if m := saveAgentNote.FindStringSubmatch(text); m != nil {
 		kind, name, body := strings.ToLower(m[1]), strings.ToLower(m[2]), strings.TrimSpace(m[3])
