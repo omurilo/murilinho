@@ -1,0 +1,175 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// stopCause names why the attempt stops. Empty means a valid answer.
+func (a *attempt) stopCause(err error, public string) string {
+	cause := a.cause
+	if err == nil && public == "" {
+		cause = "transport:empty_response"
+	}
+	var pe *ProviderError
+	if errors.As(err, &pe) {
+		switch pe.Reason {
+		case "quota":
+			cause = "quota"
+		case "approval_required":
+			cause = "approval:manual_required"
+		case "computer_use":
+			cause = "tool_permission:computer_use"
+		case reasonTime:
+			cause = causeTime
+		default:
+			cause = "transport:" + pe.Reason
+		}
+	}
+	if err != nil && a.gate.danger {
+		cause = causeDanger
+	}
+	if err != nil && cause != "quota" && cause != causeDanger && approvalLapsed(a.r.DB, a.run) {
+		cause = causeLapsed
+	}
+	if a.mode == "reconcile" && cause == "" {
+		cause = "reconciled"
+	}
+	return cause
+}
+
+func (a *attempt) finish(ctx context.Context, out engineResult, err error) (string, error) {
+	r, j := a.r, a.j
+	public, handoff := splitHandoff(out.answer)
+	var outbox []outgoing
+	if err == nil && a.role.files() {
+		var held []string
+		outbox, held = scanOutbox(r.Root, j.ID)
+		if len(held) > 0 {
+			public = strings.TrimSpace(public + "\n\n" + strings.Join(held, "\n"))
+		}
+		if public == "" && len(outbox) > 0 {
+			public = "Segue o arquivo."
+		}
+	}
+	cause := a.stopCause(err, public)
+	if j.Background && public != "" {
+		public = fmt.Sprintf("Consulta #%d · %s", j.ID, public)
+	}
+	var resetAt float64
+	var pe *ProviderError
+	if errors.As(err, &pe) {
+		resetAt = pe.ResetAt
+	}
+	if cause == "quota" && resetAt <= unixNow() && j.Motor == "codex" && r.Reset != nil {
+		if reset := r.Reset(ctx, r.Root); reset > unixNow() {
+			resetAt = reset
+		}
+	}
+	return public, transaction(r.DB, func(tx *sql.Tx) error {
+		return a.save(tx, out, cause, public, handoff, outbox, resetAt)
+	})
+}
+
+func (a *attempt) save(tx *sql.Tx, out engineResult, cause, public string, handoff Event, outbox []outgoing, resetAt float64) error {
+	j, now := a.j, unixNow()
+	var stopped, tools bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM agent_stops WHERE run=?)", a.run).Scan(&stopped); err != nil {
+		return err
+	}
+	if stopped {
+		cause = "agent:stopped"
+	}
+	var checkpoint string
+	if err := tx.QueryRow("SELECT tool_seen,coalesce(session_id,'') FROM job_runs WHERE id=?", a.run).Scan(&tools, &checkpoint); err != nil {
+		return err
+	}
+	sid := out.session
+	if sid == "" {
+		sid = checkpoint
+	}
+	stage := "Resposta recebida"
+	if cause != "" {
+		stage = "Execução interrompida"
+	}
+	if _, err := tx.Exec("UPDATE job_runs SET finished=?,heartbeat=?,session_id=nullif(?,''),usage_json=nullif(?,'null'),stage=? WHERE id=?", now, now, sid, jsonText(out.usage), stage, a.run); err != nil {
+		return err
+	}
+	if err := finishControls(tx, j.ID, cause == ""); err != nil {
+		return err
+	}
+	if cause == "quota" {
+		known, reset := resetAt > now, resetAt
+		if !known {
+			reset = now + 1800
+		}
+		if _, err := tx.Exec("INSERT INTO engine_pauses(motor,until_at,known) VALUES(?,?,?) ON CONFLICT(motor) DO UPDATE SET until_at=max(until_at,excluded.until_at),known=excluded.known", j.Motor, reset, known); err != nil {
+			return err
+		}
+		switch {
+		case tools && sid == "":
+			cause = "quota_without_checkpoint"
+		case a.grant != "":
+			cause = "quota:authorization_consumed"
+		default:
+			_, err := tx.Exec("UPDATE jobs SET status='retry_wait',error='quota',not_before=?,updated=? WHERE id=?", reset, now, j.ID)
+			return err
+		}
+	}
+	if cause != "" {
+		if _, err := tx.Exec("UPDATE jobs SET status='needs_review',error=?,updated=? WHERE id=?", cause, now, j.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("UPDATE job_reviews SET last_error=?,version=version+1,mode='resume',result=CASE WHEN ?='reconciled' THEN ? ELSE result END WHERE job_id=?", cause, cause, safeText(public, 2000), j.ID); err != nil {
+			return err
+		}
+		if err := recordGuardFailure(tx, j.ID, a.run, cause); err != nil {
+			return err
+		}
+		return notifyReview(tx, j, cause)
+	}
+	return a.saveAnswer(tx, sid, public, handoff, outbox, now)
+}
+
+func (a *attempt) saveAnswer(tx *sql.Tx, sid, public string, handoff Event, outbox []outgoing, now float64) error {
+	j, e, who, key := a.j, a.e, a.role, a.key()
+	if _, err := tx.Exec("DELETE FROM engine_pauses WHERE motor=? AND until_at<=?", j.Motor, a.start); err != nil {
+		return err
+	}
+	if sid != "" && !who.peer && !j.Background && !j.Parallel && !who.guest {
+		if _, err := tx.Exec("INSERT OR REPLACE INTO sessions(conversation,motor,session_id,last_ts) SELECT ?,?,?,coalesce(json_extract(input_events,'$[#-1].ts'),?) FROM jobs WHERE id=?", key, j.Motor, sid, e.str("ts"), j.ID); err != nil {
+			return err
+		}
+	}
+	if handoff.str("summary") == "" {
+		handoff["summary"] = safeText(public, 600)
+	}
+	if handoff.str("objective") == "" {
+		handoff["objective"] = safeText(e.str("text"), 300)
+	}
+	outcome := handoff.str("outcome")
+	if _, err := tx.Exec("INSERT INTO shared_handoffs VALUES(?,1,?,?,?,?) ON CONFLICT(conversation) DO UPDATE SET revision=revision+1,job_id=excluded.job_id,writer_motor=excluded.writer_motor,updated=excluded.updated,state_json=json_patch(state_json,excluded.state_json)", key, j.ID, j.Motor, now, jsonText(handoff)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec("INSERT OR REPLACE INTO review_outcomes VALUES(?,?)", j.ID, outcome); err != nil {
+		return err
+	}
+	if !who.readOnly {
+		if err := recordProject(tx, e, j.ID, handoff); err != nil {
+			return err
+		}
+	}
+	if who.guest && !j.Background && outcome == "blocked" && guestEvent(e) {
+		if err := ownerAsk(tx, j, e); err != nil {
+			return err
+		}
+	}
+	if err := queueFiles(tx, j.ID, outbox); err != nil {
+		return err
+	}
+	_, err := tx.Exec("UPDATE jobs SET status='ready',response=?,error=NULL,updated=? WHERE id=? AND status='running'", public, now, j.ID)
+	return err
+}
