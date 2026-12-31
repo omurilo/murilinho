@@ -354,6 +354,9 @@ func askClaude(ctx context.Context, model, system, input string) ([]byte, error)
 	}
 	defer os.RemoveAll(dir)
 	args := gateArgs(model, system)
+	if err := findEngine(args[0]); err != nil {
+		return nil, err
+	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	// An empty folder keeps project files and the profile out of the call.
 	cmd.Dir = dir

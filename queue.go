@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -79,8 +80,18 @@ func ingest(tx *sql.Tx, f *os.File, now time.Time) error {
 			if err != nil {
 				return err
 			}
-			if err = classify(tx, id, e, stamp); err != nil {
+			// One message that cannot be handled must not hold the others.
+			err = within(tx, func() error { return classify(tx, id, e, stamp) })
+			if errors.Is(err, errItemLost) {
 				return err
+			}
+			if err != nil {
+				if err = quarantine(tx, id, causeEvent); err != nil {
+					return err
+				}
+				if err = queueReview(tx, Job{ID: id, Events: []Event{e}}, causeEvent); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -137,13 +148,13 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 	}
 	if prev.Valid {
 		if err = json.Unmarshal([]byte(prev.String), &j.Events); err != nil {
-			return nil, err
+			return nil, quarantine(tx, j.ID, causeEvent)
 		}
 	}
 	if len(j.Events) == 0 {
 		evt, ok := parseEvent([]byte(raw))
 		if !ok {
-			return nil, fmt.Errorf("evento inválido #%d", j.ID)
+			return nil, quarantine(tx, j.ID, causeEvent)
 		}
 		j.Events = []Event{evt}
 	}

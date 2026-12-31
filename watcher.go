@@ -356,9 +356,18 @@ func (s Slack) Watch(ctx context.Context, db *sql.DB) error {
 	defer func() { stop(); wg.Wait() }()
 	failures := make(chan error, 1)
 	wg.Add(3)
-	go func() { defer wg.Done(); w.homeLoop(ctx) }()
-	go func() { defer wg.Done(); w.ackLoop(ctx) }()
-	go func() { defer wg.Done(); w.sockets(ctx, failures) }()
+	// A panic in one part restarts the whole reader, from the saved cursor.
+	for _, part := range []func(){func() { w.homeLoop(ctx) }, func() { w.ackLoop(ctx) }, func() { w.sockets(ctx, failures) }} {
+		go func() {
+			defer wg.Done()
+			if err := guarded(func() error { part(); return nil }); err != nil {
+				select {
+				case failures <- err:
+				default:
+				}
+			}
+		}()
+	}
 	for cycle := 0; ; cycle++ {
 		if ctx.Err() != nil {
 			return ctx.Err()
