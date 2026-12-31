@@ -133,6 +133,9 @@ func talkHeld(root, method string, p Event) []string {
 			}
 			return commandHeld(root, method, p)
 		}
+		if p.str("tool_name") == "WebFetch" {
+			return []string{heldSite}
+		}
 		return free(freeConnector(p.str("tool_name")), heldTool)
 	}
 	return []string{heldTool}

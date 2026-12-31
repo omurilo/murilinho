@@ -88,7 +88,7 @@ func (a *attempt) permitReader(ctx context.Context, req *ProviderRequest) {
 			p["_private"] = true
 		} else {
 			// Connectors read the owner's accounts, so those go to the owner.
-			if !strings.HasPrefix(p.str("tool_name"), "mcp__") && autoApproved(modeRisk, r.Root, method, p) {
+			if !strings.HasPrefix(p.str("tool_name"), "mcp__") && r.knownRead(modeRisk, method, p) {
 				return true
 			}
 			// The owner released this whole request by button.
@@ -126,7 +126,7 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 		// admin mode nor a released conversation counts.
 		mode = modeRisk
 	}
-	if messageTool(method, p.str("tool_name")) || autoApproved(mode, r.Root, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
+	if messageTool(method, p.str("tool_name")) || r.knownRead(mode, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
 		return true
 	}
 	released := runApproved(r.DB, a.run, method, p)

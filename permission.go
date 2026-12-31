@@ -74,7 +74,7 @@ func autoApproved(mode, root, method string, p Event) bool {
 	return false
 }
 
-var secretPath = regexp.MustCompile(`(?i)(^|/)(\.env[^/]*|\.npmrc|\.netrc|\.pgpass|\.ssh|\.gnupg|\.aws|\.kube|\.docker|\.vault-token|[^/]*(token|secret|credential|password|senha)[^/]*|auth\.json|id_(rsa|ed25519|ecdsa)[^/]*|[^/]*\.(pem|key|p12|pfx|tfstate|tfvars|sqlite3)([.-][^/]*)?)(/|$)`)
+var secretPath = regexp.MustCompile(`(?i)(^|/)(\.env[^/]*|\.npmrc|\.netrc|\.pgpass|\.ssh|\.gnupg|\.aws|\.kube|\.docker|\.vault-token|[^/]*(token|secret|credential|password|senha|cookiejar)[^/]*|cookies?([-_.][^/]*)?\.(txt|json|jar|sqlite|db)|cookies|auth\.json|id_(rsa|ed25519|ecdsa)[^/]*|[^/]*\.(pem|key|p12|pfx|tfstate|tfvars|sqlite3)([.-][^/]*)?)(/|$)`)
 
 func holdsProfile(root, dir string) bool {
 	rel, err := filepath.Rel(filepath.Clean(dir), root)
@@ -103,8 +103,6 @@ func readOnlyTool(root, name string, in Event) bool {
 			return false
 		}
 		return in.str("output_mode") != "content" || !holdsProfile(root, target)
-	case "WebFetch":
-		return in.str("url") != "" && !strings.ContainsAny(in.str("url"), "?@#")
 	case "Bash":
 		return !in.has("dangerouslyDisableSandbox") && !in.has("run_in_background") && readOnlyShell(root, root, in.str("command"))
 	}
