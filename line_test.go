@@ -40,6 +40,12 @@ func TestQueueReasons(t *testing.T) {
 	if s := r.behind(botDM + ":a"); s != " · na fila: #2, #3" || r.behind(botDM+":b") == s {
 		t.Fatal(s)
 	}
+	if plan, text := r.agentCard(1, 9, 2, botDM+":a", "Lendo contexto"); plan.str("title") != "Pedido #1 · 2 etapas · na fila: #2, #3" || text != "Lendo contexto · 2 etapas · na fila: #2, #3" {
+		t.Fatal(plan, text)
+	}
+	if plan, _ := r.agentCard(1, 9, 0, botDM+":z", "Lendo contexto"); plan.str("title") != "Pedido #1" {
+		t.Fatal(plan)
+	}
 	if _, err := db.Exec("INSERT INTO parallel_jobs VALUES(3,'parallel',1,1);INSERT OR REPLACE INTO config VALUES('workers','1')"); err != nil {
 		t.Fatal(err)
 	}
