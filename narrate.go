@@ -14,6 +14,7 @@ type narrator struct {
 	set         func(string)
 	open        bool // a thread only the owner's home sees gets the details
 	every       time.Duration
+	tail        func() string // who waits for this request
 	mu          sync.Mutex
 	phase, step string
 	hold        string
@@ -29,8 +30,8 @@ const narratePrompt = "\nNARRACAO. Antes de cada etapa, escreva uma frase curta 
 func (r Runtime) narrate(e Event) *narrator {
 	// Read the event here: the status goroutine runs while the history reader
 	// writes to the same map, and Go kills the whole process on that race.
-	channel, thread := e.str("channel"), e.thread()
-	return &narrator{open: slackOwnerRequest(e) && ownerHome(channel), every: 2 * time.Second, set: func(status string) {
+	channel, thread, conversation := e.str("channel"), e.thread(), e.conversation()
+	return &narrator{open: slackOwnerRequest(e) && ownerHome(channel), every: 2 * time.Second, tail: func() string { return r.behind(conversation) }, set: func(status string) {
 		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
 		_, _ = (Slack{Root: r.Root}).Call(ctx, "assistant.threads.setStatus", Event{"channel_id": channel, "thread_ts": thread, "status": status})
@@ -50,6 +51,9 @@ func (n *narrator) start() func() {
 		var at time.Time
 		for {
 			text, fresh := n.current()
+			if n.open && n.tail != nil {
+				text += n.tail()
+			}
 			if text != last || time.Since(at) > fresh {
 				n.set(text)
 				last, at = text, time.Now()

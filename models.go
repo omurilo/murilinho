@@ -122,6 +122,9 @@ func addModel(list []engineModel, id, name, detail string) []engineModel {
 func claudeModels(ctx context.Context, args []string) ([]engineModel, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	if err := findEngine(args[0]); err != nil {
+		return nil, err
+	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = os.TempDir()
 	in, err := cmd.StdinPipe()

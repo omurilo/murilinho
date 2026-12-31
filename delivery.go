@@ -42,7 +42,7 @@ type Sender func(context.Context, SlackPost) (Receipt, error)
 // A network call never holds a SQLite write lock. Only an explicit rate-limit
 // rejection, or a request that never left this Mac, may put the same message
 // back in the outbox.
-func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.Time) (bool, error) {
+func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.Time) (sent bool, err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -51,7 +51,17 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	var id int64
 	var key, state, body string
 	var raw []byte
-	err = tx.QueryRow(`SELECT id,event_key,status,event,response FROM jobs
+	defer func() {
+		if p := recover(); p != nil {
+			// The same record would fail again at every round.
+			_ = tx.Rollback()
+			if id == 0 {
+				panic(p)
+			}
+			sent, err = false, quarantine(db, id, causeDelivery)
+		}
+	}()
+	err = tx.QueryRow(`SELECT id,event_key,status,coalesce(event,''),coalesce(response,'') FROM jobs
  WHERE status IN ('ready','error_ready') AND coalesce((SELECT cast(value AS REAL) FROM config WHERE key='delivery_after'),0)<=?
  ORDER BY id LIMIT 1`, clock().Unix()).Scan(&id, &key, &state, &raw, &body)
 	if err == sql.ErrNoRows {
@@ -62,7 +72,15 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	}
 	var event Event
 	if json.Unmarshal(raw, &event) != nil || event.str("channel") == "" || event.str("ts") == "" || body == "" {
-		return false, fmt.Errorf("entrega inválida #%d", id)
+		if err = quarantine(tx, id, causeDelivery); err != nil {
+			return false, err
+		}
+		if event.str("channel") != "" && event.str("kind") != "system_notice" {
+			if err = queueReview(tx, Job{ID: id, Events: []Event{event}}, causeDelivery); err != nil {
+				return false, err
+			}
+		}
+		return false, tx.Commit()
 	}
 	channel, thread := event.destination()
 	configNotice := strings.HasPrefix(key, "notice:config:")
