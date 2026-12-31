@@ -36,6 +36,25 @@ func agentPlan(id int64, stage string) Event {
 	return Event{"type": "plan", "title": fmt.Sprintf("Pedido #%d", id), "tasks": tasks}
 }
 
+// agentCard also says who waits in the same thread. The thread status says it
+// too, but Slack clears that one whenever the bot posts, and the card stays.
+func (r Runtime) agentCard(id, run int64, steps int, conversation, stage string) (Event, string) {
+	stage = agentStage(stage)
+	plan := r.livePlan(id, run, stage)
+	title := fmt.Sprintf("Pedido #%d", id)
+	if steps > 0 {
+		unit := "etapas"
+		if steps == 1 {
+			unit = "etapa"
+		}
+		title = fmt.Sprintf("%s · %d %s", title, steps, unit)
+		stage = fmt.Sprintf("%s · %d %s", stage, steps, unit)
+	}
+	waiting := r.behind(conversation)
+	plan["title"] = title + waiting
+	return plan, stage + waiting
+}
+
 // One session per foreground DM thread. The durable stop request follows a
 // running worker across controller handover, even while it awaits approval.
 func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, cancel context.CancelFunc) func() {
@@ -65,6 +84,7 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 	uiDone := make(chan struct{})
 	title := safeText(e.str("text"), 65)
 	root := e.thread() == e.str("ts")
+	conversation := e.conversation()
 	go func() {
 		defer close(uiDone)
 		call := func(method string, params Event) Event {
@@ -103,16 +123,7 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 				if r.DB.QueryRow(`SELECT stage,(SELECT count(*) FROM execution_steps WHERE run_id=?1) FROM job_runs WHERE id=?1 AND finished IS NULL`, run).Scan(&stage, &n) != nil {
 					continue
 				}
-				stage = agentStage(stage)
-				plan := r.livePlan(j.ID, run, stage)
-				if n > 0 {
-					unit := "etapas"
-					if n == 1 {
-						unit = "etapa"
-					}
-					plan["title"] = fmt.Sprintf("Pedido #%d · %d %s", j.ID, n, unit)
-					stage = fmt.Sprintf("%s · %d %s", stage, n, unit)
-				}
+				plan, stage := r.agentCard(j.ID, run, n, conversation, stage)
 				if jsonText(plan) == last {
 					continue
 				}
