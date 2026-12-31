@@ -26,7 +26,8 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 | Mensagem na DM | Efeito |
 | --- | --- |
 | `ajuda`, `help` ou `comandos` | Abre o menu com botões por categoria. Cada toque executa o comando local na thread do menu, sem chamar a IA. |
-| `fila status` | Mostra a fila local sem chamar IA. |
+| `fila status` | Mostra a fila local, quem espera e por quê, sem chamar IA. |
+| `sites status`, `sites liberar SITE`, `sites tirar SITE` | Sites que o motor abre sem perguntar. Começa vazia. |
 | `cota status` | Mostra os dois motores. Use `cota status claude` ou `cota status codex` para filtrar. |
 | `economia status` | Mostra o consumo de tokens registrado localmente. |
 | `túnel abrir` | Liga o acesso remoto e envia link e senha ao dono em duas mensagens efêmeras. |

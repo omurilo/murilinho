@@ -28,17 +28,22 @@ No modo `perigoso`, passam sem perguntar:
 
 - leitura de arquivo, desde que o caminho não pareça segredo;
 - busca em arquivos, listagem, pesquisa na web e ferramentas afins;
+- abertura de página da web, só em sites que o dono liberou (`sites liberar`);
 - comandos de shell reconhecidos como somente leitura;
 - ferramentas MCP cujo nome contém só verbos de leitura;
 - as ferramentas de mensagem e a gravação na pasta de saída do próprio pedido.
 
-`readOnlyShell` é deliberadamente restritivo. Aceita só shell literal e recusa variáveis, crases, redirecionamentos, subshells e execução em segundo plano. Depois confere o programa contra uma lista, com subcomandos de leitura de `git`, `kubectl`, `gh`, `glab` e `aws`. Na dúvida, o comando vai para aprovação.
+`readOnlyShell` é deliberadamente restritivo. Aceita só shell literal e recusa variáveis, crases, redirecionamentos, subshells e execução em segundo plano. Depois confere o programa contra uma lista, com subcomandos de leitura de `git`, `kubectl`, `helm`, `gh`, `glab` e `aws`. `read_rules.go` cobre os casos que dependem da forma: `gh api` e `glab api` só em GET e fora de endereços que devolvem credencial, `sed` só com substituição, `awk` sem comando, arquivo ou ambiente. Na dúvida, o comando vai para aprovação.
 
 No Claude, o controlador inicia o motor com regras que mandam toda ferramenta perguntar, de modo que cada decisão chega ao controlador.
 
+## Sites
+
+Abrir uma página pode levar dados embora no próprio endereço. Por isso a ferramenta de leitura de páginas só passa sozinha para os sites da lista. A lista é de cada instalação, fica no banco do perfil e começa vazia. Vale só para HTTPS na porta padrão, e `*.exemplo.com` cobre os subdomínios. Os demais sites pedem aprovação.
+
 ## Proteção de segredos
 
-- `secretPath` reconhece `.env`, `.ssh`, `.aws`, arquivos de chave e nomes com `token`, `secret` ou `password`.
+- `secretPath` reconhece `.env`, `.ssh`, `.aws`, arquivos de chave arquivos de cookies e nomes com `token`, `secret` ou `password`.
 - `touchesSecret` marca a ação como sensível: o aviso de aprovação ganha um alerta, e a ação fica fora da liberação do pedido inteiro.
 - `maskText` e `maskValue` escondem valores com cara de credencial no que é mostrado ao dono. O motor continua recebendo o original.
 - Os arquivos de credencial do perfil precisam ser comuns e legíveis só pelo dono.

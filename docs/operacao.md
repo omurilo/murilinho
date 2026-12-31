@@ -23,6 +23,7 @@ A pasta é privada, separada do código, e nunca deve ser compartilhada.
 | `PERSONA.md` | Estilo de resposta, lido a cada execução |
 | `automation.json` | Opcional: comandos agendados e manter acordado |
 | `bot_token`, `token`, `app_token` | Credenciais do Slack |
+| `backups/banco/` | Cópias diárias do banco |
 | `events.log` | Eventos recebidos |
 | `go-engine.log` | Saída do controlador |
 | `go-engine.pid`, `consumer.lock`, `update.lock`, `watcher.lock` | PID e bloqueios |
@@ -50,6 +51,9 @@ Rode de qualquer pasta. `murilinho help` mostra a lista.
 | `permission ask\|dangerous\|admin\|status` | Modo de aprovação |
 | `approval-ttl status\|90\|1h30m` | Prazo das aprovações de ferramenta |
 | `gate status\|on\|off` | Análise de comandos no modo perigoso |
+| `sites status\|liberar SITE\|tirar SITE` | Sites que o motor abre sem perguntar |
+| `backup`, `backup status` | Copia o banco agora, ou mostra a última cópia |
+| `backup dir PASTA\|padrão`, `backup keep DIAS` | Pasta das cópias e dias de histórico |
 | `model list\|status\|default\|NOME` | Modelo dos próximos pedidos no motor atual |
 | `parallel N` | Limite de tarefas |
 | `quota`, `economy` | Cotas e uso |
@@ -62,6 +66,16 @@ Rode de qualquer pasta. `murilinho help` mostra a lista.
 Os comandos de terminal são em inglês. Os nomes antigos em português (`motor`, `permissao`, `remoto`, `atualização`, `atualizar`) continuam aceitos, para não quebrar scripts existentes. Os comandos enviados pelo Slack seguem em português.
 
 Para manutenção sem cortar trabalho: `drain`, esperar `status` mostrar o controlador inativo, e `start`. `stop` interrompe as execuções, que voltam como pedidos em revisão.
+
+## Backup e histórico
+
+Uma vez por dia o controlador copia o banco, confere a cópia e guarda as 7 mais recentes em `backups/banco`. Depois de uma cópia boa, apaga a entrada e a saída das ferramentas com mais de 30 dias e as linhas de progresso com mais de 90, só de pedidos encerrados. Pedidos, respostas, etapas e auditoria ficam.
+
+A pasta padrão está no mesmo disco e não protege contra a perda dele. Use `backup dir` para apontar outro disco. A cópia tem o conteúdo das conversas: a pasta precisa ser privada.
+
+Para restaurar: `stop`, guarde o `engine.sqlite3` atual e os arquivos `-wal` e `-shm` em outra pasta, copie o backup para `engine.sqlite3` e use `start`. O que aconteceu depois da cópia não volta, e o cursor de leitura volta junto: confira `fila status` antes de mandar pedidos.
+
+Cópias `antes-esquema-N` são feitas antes de cada migração e não são apagadas.
 
 ## Painel
 
@@ -101,4 +115,4 @@ Só valem para a instalação local padrão: macOS em Apple Silicon, executável
 - O pacote é verificado por assinatura Ed25519 sobre a tag, o nome do arquivo e o SHA-256. A chave pública está em `release_key.go`.
 - Com pedidos em execução, a versão nova assume a fila na hora e a antiga termina só o que já estava fazendo. `status` mostra as duas, e `stop` para ambas. Se uma das versões não suportar essa passagem, a troca espera os trabalhos ativos. O túnel cai na troca.
 - Se a subida falhar, o anterior volta e o modo passa para `manual`.
-- `rollback` restaura `murilinho.previous` e também passa para `manual`. O banco não é restaurado.
+- `rollback` restaura `murilinho.previous` e também passa para `manual`. O banco não é restaurado; uma versão antiga demais para o esquema atual se recusa a iniciar.
