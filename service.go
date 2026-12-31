@@ -226,6 +226,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 	routine("backup", 10*time.Minute, func() error { return r.upkeep(front, time.Now()) })
 	routine("avisos", time.Second, func() error { return r.notify(ctx, s) })
 	routine("paralelo", time.Second, func() error { return r.offer(ctx, s.Call) })
+	routine("espera", 20*time.Second, func() error { return r.showWaits(front, s.Call, unixNow()) })
 	routine("prazos", 2*time.Second, func() error { return r.lapse(ctx, s.request) })
 	routine("aprovacoes", time.Second, func() error { return r.settle(ctx, s.request) })
 	routine("versao-anterior", 2*time.Second, r.reapRetired)
