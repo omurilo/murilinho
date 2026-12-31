@@ -27,7 +27,7 @@ func peerEvent(e Event) bool {
 }
 
 func (r Runtime) roleOf(j Job, e Event, mode string) role {
-	w := role{guest: !slackOwnerRequest(e), peer: peerEvent(e)}
+	w := role{guest: !slackOwnerRequest(e) && !e.ownerPresent(), peer: peerEvent(e)}
 	w.reader = w.guest && !j.Background && mode != "reconcile" && j.Reason == "" && delegated(r.DB, e)
 	w.build = w.reader && builds(r.DB, e)
 	w.isolated = w.peer || j.Background || w.guest && !w.reader
@@ -121,10 +121,24 @@ func (a *attempt) permitReader(ctx context.Context, req *ProviderRequest) {
 func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 	r, j := a.r, a.j
 	mode := permissionMode(r.DB)
-	if j.Consult && mode == modeAdmin {
+	other := a.e.ownerPresent()
+	if (j.Consult || other) && mode == modeAdmin {
 		// A wrong reading of the message must not change anything: neither the
-		// admin mode nor a released conversation counts.
+		// admin mode nor a released conversation counts. The same goes for the
+		// words of another person, even with the owner watching.
 		mode = modeRisk
+	}
+	if other && !messageTool(method, p.str("tool_name")) {
+		// The answer goes to that person: the owner decides on private data and
+		// on connectors, which read the owner's accounts.
+		if guestPrivate(r.Root, j.ID, method, p) {
+			p["_private"] = true
+			a.gate.check(ctx, method, p)
+			return false
+		}
+		if strings.HasPrefix(p.str("tool_name"), "mcp__") {
+			return false
+		}
 	}
 	if messageTool(method, p.str("tool_name")) || r.knownRead(mode, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
 		return true
@@ -139,6 +153,10 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, req *ProviderRequest) func() {
 	r, j := a.r, a.j
 	req.Permission = permissionMode(r.DB)
+	if a.e.ownerPresent() && req.Permission == modeAdmin {
+		// In the admin mode Codex does not send every action to the controller.
+		req.Permission = modeRisk
+	}
 	req.Auto = func(method string, p Event) bool { return a.ownerAuto(ctx, method, p) }
 	// A new proposal replaces the previous one, so ask one at a time.
 	var asking sync.Mutex
@@ -173,7 +191,7 @@ func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, 
 	pause := &held{}
 	req.Messages, req.Held = messageCommand(bin, r.Root, a.run), pause.sum
 	serving, stopServing := context.WithCancel(ctx)
-	m := messenger{db: r.DB, api: (Slack{Root: r.Root}).request, root: r.Root, job: j.ID, run: a.run, origin: a.e, stop: stopTurn, consult: j.Consult}
+	m := messenger{db: r.DB, api: (Slack{Root: r.Root}).request, root: r.Root, job: j.ID, run: a.run, origin: a.e, stop: stopTurn, consult: j.Consult || a.e.ownerPresent()}
 	m.approve = func(p Event) bool {
 		return pause.while(func() bool { return ask(serving, messageMethod, p) })
 	}

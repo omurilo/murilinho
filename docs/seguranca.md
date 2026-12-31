@@ -9,6 +9,7 @@ O princípio do projeto: só o dono dá ordens, e o controlador decide o que o m
 | Dono | Completo, sujeito ao modo de permissão |
 | Pessoa com `leitura` delegada | Só leitura; toda ferramenta passa pelo controlador |
 | Pessoa com `implementar` delegado | Consulta e mudança de código em cópia de trabalho; toda ferramenta passa pelo controlador |
+| Pessoa que marca o bot numa DM em que o dono está (`ownerPresent`) | Regras do dono no máximo no modo `perigoso`; dado privado, conectores e envio de mensagem sempre perguntam ao dono |
 | Outra pessoa | Sem ferramentas |
 | Consulta independente, conferência e perfis legados | Só leitura |
 

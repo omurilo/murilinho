@@ -43,6 +43,9 @@ var policyMatrix = map[string]string{
 	"terceiro / perguntar":                   "LI-------  | . . . . . . . .",
 	"terceiro / perigoso":                    "LI-------  | . . . . . . . .",
 	"terceiro / admin":                       "LI-------  | . . . . . . . .",
+	"terceiro na DM do dono / perguntar":     "----apcms perguntar | . . . . . . send .",
+	"terceiro na DM do dono / perigoso":      "----apcms perigoso | read safe . . . . send .",
+	"terceiro na DM do dono / admin":         "----apcms perigoso | read safe . . . . send .",
 	"leitura / perguntar":                    "--R-ap--- perguntar | read . . . . . . .",
 	"leitura / perigoso":                     "--R-ap--- perguntar | read . . . . . . .",
 	"leitura / admin":                        "--R-ap--- perguntar | read . . . . . . .",
@@ -84,6 +87,7 @@ func policyCases() []policyCase {
 		{name: "segunda opinião", event: with(own, "_peer", "7"), setup: reviewed},
 		{name: "segunda opinião com testes", event: with(with(own, "_peer", "7"), "_test_review", true), setup: reviewed},
 		{name: "terceiro", event: guest},
+		{name: "terceiro na DM do dono", event: with(with(with(guest, "channel", "DPERSONAL"), "_owner_dm", true), "_personal_dm", true)},
 		{name: "leitura", event: guest, sends: []string{"acesso dar <@ureader> leitura"}},
 		{name: "implementar", event: guest, sends: []string{"acesso dar <@ureader> implementar"}},
 	}

@@ -411,6 +411,12 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 			var e Event
 			if m.str("user") == owner {
 				e = watchMention(m, cid, true)
+			} else if mention.MatchString(m.str("text")) {
+				// The owner is in this DM and sees the mention, so the bot acts on it.
+				if e = watchEvent(m, cid, m.thread(), "bot_mention"); e != nil {
+					e["_owner_dm"] = true
+					e["_personal_dm"] = true
+				}
 			} else {
 				e = watchEvent(m, cid, "", "incoming")
 			}
