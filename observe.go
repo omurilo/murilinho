@@ -132,8 +132,14 @@ func queueReview(tx *sql.Tx, j Job, cause string) error {
 	}
 	msg := "Confira as etapas e os efeitos no painel antes de continuar."
 	switch {
+	case !blocked && transportText(cause) != "":
+		msg = transportText(cause)
 	case blocked:
 		msg = "A mesma causa reapareceu. Registre a mudança e o estado conferido."
+	case cause == causeDelivery:
+		msg = "A resposta não pôde ser publicada. Ela está nos detalhes do pedido."
+	case cause == causeEvent:
+		msg = "Não consegui ler esta mensagem. Envie o pedido de novo com outras palavras."
 	case strings.HasPrefix(cause, "context:"):
 		msg = "Valide o acesso à conversa no painel."
 	case cause == "tool_permission:computer_use":
@@ -176,7 +182,9 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 	}
 	var events []Event
 	if json.Unmarshal([]byte(raw), &events) != nil || len(events) == 0 {
-		return fmt.Errorf("aviso sem origem")
+		// Without an origin there is nowhere to show it. The panel still lists it.
+		_, err = r.DB.Exec("UPDATE review_notifications SET status='failed' WHERE key=?", key)
+		return err
 	}
 	e := events[0]
 	ch, thread := e.destination()

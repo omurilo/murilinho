@@ -68,6 +68,11 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		return setGate(tx, m[1])
+	case "sites":
+		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
+		}
+		return setSites(tx, m)
 	case "talk":
 		return talkCommand(tx, id, e, m[1])
 	case "approval_ttl":
@@ -94,7 +99,11 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		return "Consulte a cota na DM do bot ou no canal de trabalho.", nil
 	case "queue":
 		s, err := status(tx)
-		return summaryText(s), err
+		if err != nil {
+			return "", err
+		}
+		line, err := queueText(tx, unixNow())
+		return summaryText(s) + line, err
 	case "economy":
 		var n, in, cached, out, ignored, batched int
 		err := tx.QueryRow(`SELECT count(*),coalesce(sum(json_extract(usage_json,'$.input_tokens')),0),coalesce(sum(json_extract(usage_json,'$.cached_input_tokens')),0),coalesce(sum(json_extract(usage_json,'$.output_tokens')),0),(SELECT count(*) FROM jobs WHERE status='ignored'),(SELECT count(*) FROM jobs WHERE parent_id IS NOT NULL) FROM job_runs WHERE json_valid(usage_json)`).Scan(&n, &in, &cached, &out, &ignored, &batched)

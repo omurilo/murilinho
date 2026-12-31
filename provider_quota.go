@@ -34,6 +34,9 @@ func readLimits(ctx context.Context, root string, args []string) Event {
 func codexSession(ctx context.Context, root string, args []string, ask func(*codexTransport) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	if err := findEngine(args[0]); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = root
 	input, err := cmd.StdinPipe()

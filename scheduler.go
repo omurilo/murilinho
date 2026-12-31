@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -48,7 +47,7 @@ func claimRead(tx *sql.Tx, now float64) (*Job, error) {
 	}
 	e, ok := parseEvent(raw)
 	if !ok || !e.independent() || e.conversation() != j.Conversation {
-		return nil, fmt.Errorf("origem inconsistente")
+		return nil, quarantine(tx, j.ID, causeEvent)
 	}
 	j.Events = []Event{e}
 	// Deliberately leave Session empty. The active thread owns its provider session.
@@ -114,6 +113,22 @@ func (d Dispatcher) reserve() (*Job, error) {
 	}
 	return j, tx.Commit()
 }
+
+// record keeps trying to save the end of a request. Without it the request
+// would look running forever and hold its thread.
+func (d Dispatcher) record(ctx context.Context, query string, args ...any) error {
+	for fails := 1; ; fails++ {
+		_, err := d.DB.Exec(query, args...)
+		if err == nil || fails == 8 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(routineWait(0, fails)):
+		}
+	}
+}
 func (d Dispatcher) work(ctx context.Context, j Job) (err error) {
 	fn := d.Foreground
 	if j.Background {
@@ -125,10 +140,10 @@ func (d Dispatcher) work(ctx context.Context, j Job) (err error) {
 	var answer string
 	defer func() {
 		if recover() != nil || err != nil || answer == "" {
-			_, err = d.DB.Exec("UPDATE jobs SET status='needs_review',error='worker_unconfirmed',updated=? WHERE id=? AND status='running'", d.Clock().Unix(), j.ID)
+			err = d.record(ctx, "UPDATE jobs SET status='needs_review',error='worker_unconfirmed',updated=? WHERE id=? AND status='running'", d.Clock().Unix(), j.ID)
 			return
 		}
-		_, err = d.DB.Exec("UPDATE jobs SET status='ready',response=?,updated=? WHERE id=? AND status='running'", answer, d.Clock().Unix(), j.ID)
+		err = d.record(ctx, "UPDATE jobs SET status='ready',response=?,updated=? WHERE id=? AND status='running'", answer, d.Clock().Unix(), j.ID)
 	}()
 	answer, err = fn(ctx, j)
 	return err
@@ -153,20 +168,23 @@ func (d Dispatcher) Serve(ctx context.Context, drain <-chan struct{}) (err error
 	done := make(chan completion)
 	var free []int
 	active := 0
+	// Neither a lost record nor a queue that cannot be read stops the others.
+	release := func(c completion) {
+		active--
+		free = append(free, c.slot)
+		if c.err != nil && ctx.Err() == nil {
+			routineLog("atendimento", c.err.Error())
+		}
+	}
 	defer func() {
 		for active > 0 {
-			err = errors.Join(err, (<-done).err)
-			active--
+			release(<-done)
 		}
 	}()
 	if d.Settled != nil {
 		defer close(d.Settled) // runs before the wait above
 	}
-	release := func(c completion) error {
-		active--
-		free = append(free, c.slot)
-		return c.err
-	}
+	fails := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -174,15 +192,19 @@ func (d Dispatcher) Serve(ctx context.Context, drain <-chan struct{}) (err error
 		case <-drain:
 			return nil
 		case result := <-done:
-			if err := release(result); err != nil {
-				return err
-			}
+			release(result)
 			continue
 		default:
 		}
-		j, err := d.reserve()
+		var j *Job
+		err := guarded(func() (err error) { j, err = d.reserve(); return err })
 		if err != nil {
-			return err
+			j = nil
+			if fails++; fails&(fails-1) == 0 {
+				routineLog("reserva", fmt.Sprintf("falha %d seguida: %v", fails, err))
+			}
+		} else {
+			fails = 0
 		}
 		if j != nil {
 			j.Slot = active
@@ -200,10 +222,8 @@ func (d Dispatcher) Serve(ctx context.Context, drain <-chan struct{}) (err error
 		case <-drain:
 			return nil
 		case result := <-done:
-			if err := release(result); err != nil {
-				return err
-			}
-		case <-time.After(100 * time.Millisecond):
+			release(result)
+		case <-time.After(routineWait(100*time.Millisecond, fails)):
 		}
 	}
 }

@@ -53,7 +53,7 @@ func safeText(s string, n int) string {
 	return s
 }
 func initDB(db *sql.DB) error {
-	if _, err := db.Exec(schema); err != nil {
+	if err := migrate(db, migrations); err != nil {
 		return err
 	}
 	if _, err := db.Exec("INSERT OR IGNORE INTO config VALUES('motor','codex'),('workers','8'),('review_notification_since',?)", unixNow()); err != nil {

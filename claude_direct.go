@@ -63,6 +63,9 @@ func parseDirectUsage(data []byte, now time.Time) Event {
 func directUsage(ctx context.Context, root string) Event {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	if findEngine("claude") != nil {
+		return nil
+	}
 	cmd := exec.CommandContext(ctx, "claude", "-p", "/usage", "--tools", "", "--no-session-persistence", "--output-format", "json", "--max-turns", "1", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`)
 	cmd.Dir = root
 	cmd.WaitDelay = time.Second
