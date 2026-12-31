@@ -100,7 +100,12 @@ Em uma instalação existente, confira o manifesto proposto por `murilinho app u
 | `preferência formato = use três tópicos` | Inclui a preferência entre as oito mais recentes na DM. |
 | `ver memória checkout` ou `esquecer memória checkout` | Consulta ou desativa o registro. Também aceita rotina e preferência. O histórico continua armazenado. |
 | `pendências`, `o que ficou pendente ontem?`, `histórico recente` | Lista até 12 pedidos da DM com decisões, pendências e referências disponíveis. O filtro de ontem usa o dia anterior em UTC−3. |
+| `acompanhar thread LINK` | Cole o link da mensagem principal ou de uma resposta. O atalho **Acompanhar assunto** faz o mesmo. |
+| `acompanhar dm LINK` | Cole o link de uma mensagem da DM individual ou em grupo de que você participa. Monitora as novas mensagens do fluxo principal. Para respostas em uma thread específica, use o comando de thread. |
+| `acompanhamentos` | Lista os 25 acompanhamentos ativos mais recentes, com prazo e link para o pedido. Encerre com `parar acompanhamento #123`. |
 | `acompanhar pr https://github.com/ORG/REPO/pull/123` | Usa `gh` autenticado em modo de leitura. Informa o estado inicial e mudanças na thread, em intervalos de aproximadamente dois minutos. Encerra com CI aprovado sem alterações solicitadas, fechamento, merge ou 24 h. Use `parar acompanhamento #123` com o número do acompanhamento. |
+
+Os comandos de acompanhamento de conversa são exclusivos da DM do proprietário com o bot. Se o Slack fornecer o contexto da conversa aberta, também é possível usar `acompanhar thread aqui` ou `acompanhar dm aqui`. Sem contexto, cole o link. Por 24 horas, o bot verifica novidades em intervalos de aproximadamente dois minutos e agrupa as mensagens de outras pessoas em um aviso com quantidade e link na thread do pedido. Não envia nada à origem nem usa IA para ler ou resumir as mensagens. A leitura de DM pessoal exige validar o tipo de conversa e a participação do proprietário.
 
 ### Cotas
 

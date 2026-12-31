@@ -133,9 +133,7 @@ func watchSelected(tx *sql.Tx, id int64, e Event) (string, error) {
 	if !slackOwnerRequest(e) || e.str("channel") != botDM || !slackID.MatchString(source.str("channel")) || !menuStamp.MatchString(source.str("thread_ts")) || !menuStamp.MatchString(e.thread()) {
 		return "Selecione uma mensagem na conversa que deseja acompanhar.", nil
 	}
-	now := unixNow()
-	_, err := tx.Exec("INSERT INTO agent_thread_watch(job,channel,root,destination,seen,due,expires) VALUES(?,?,?,?,?,?,?)", id, source.str("channel"), source.str("thread_ts"), e.thread(), e.str("ts"), now, now+86400)
-	return fmt.Sprintf("Acompanhamento #%d ativo por 24 h. Aviso nesta DM sobre novas respostas. Para encerrar, use parar acompanhamento #%d.", id, id), err
+	return registerConversation(tx, id, e, source.str("channel"), source.str("thread_ts"))
 }
 func (r Runtime) checkConversation(ctx context.Context, api slackRequest) error {
 	var job, rev int64
@@ -155,36 +153,29 @@ func (r Runtime) checkConversation(ctx context.Context, api slackRequest) error 
 		due = 0
 		body = "Prazo de 24 h encerrado."
 	} else {
-		reader := slackReader{api: api}
-		e := Event{"channel": ch, "user": owner, "kind": "request"}
-		page, err := reader.read(ctx, e, "conversations.replies", Event{"channel": ch, "ts": root, "oldest": seen, "inclusive": false, "limit": 15})
+		next, first, n, code := conversationBatch(ctx, api, ch, root, seen)
 		if ctx.Err() != nil {
 			return nil
 		}
-		if err != nil {
-			if panelIn(page.str("error"), "not_in_channel", "channel_not_found", "thread_not_found", "missing_scope", "no_permission") {
-				due = 0
-				body = "Não consegui acessar a thread. Acompanhamento encerrado."
-			} else {
-				due = now + 300
-			}
-		} else {
-			rows := slackItems(page["messages"])
-			slackSort(rows)
-			n := 0
-			for _, m := range rows {
-				ts := m.str("ts")
-				if !menuStamp.MatchString(ts) || slackTime(ts) <= slackTime(seen) {
-					continue
-				}
-				seen = ts
-				if m.str("user") != botUser && m.str("user") != owner {
-					n++
-				}
-			}
+		switch code {
+		case "unverified_dm", "not_in_channel", "channel_not_found", "thread_not_found", "missing_scope", "no_permission", "incomplete":
+			due = 0
+			body = "Não consegui confirmar o acesso ou ler todas as mensagens. Acompanhamento encerrado."
+		case "":
+			seen = next
 			if n > 0 {
-				body = fmt.Sprintf("%d nova(s) resposta(s) na conversa acompanhada. https://slack.com/archives/%s/p%s", n, ch, strings.ReplaceAll(root, ".", ""))
+				label := "novas mensagens"
+				if n == 1 {
+					label = "nova mensagem"
+				}
+				target := first
+				if root != "" {
+					target = root
+				}
+				body = fmt.Sprintf("%d %s na conversa acompanhada. https://slack.com/archives/%s/p%s", n, label, ch, strings.ReplaceAll(target, ".", ""))
 			}
+		default:
+			due = now + 300
 		}
 	}
 	return transaction(r.DB, func(tx *sql.Tx) error {

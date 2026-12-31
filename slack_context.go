@@ -177,7 +177,7 @@ func (s Slack) DMPage(ctx context.Context, e Event, cursor, boundary string) (Ev
 	return r.dm(ctx, e, false, cursor, boundary)
 }
 func (s Slack) History(ctx context.Context, e Event, since string) ([]Event, error) {
-	if slackOwnerRequest(e) && e.str("channel") == botDM && e.has("_menu_click") && slackTime(e.thread()) > slackTime(e["ts"]) {
+	if slackOwnerRequest(e) && e.str("channel") == botDM && e.has("_menu_click") && (e.has("_selected") || slackTime(e.thread()) > slackTime(e["ts"])) {
 		return selectedHistory(ctx, s.request, e)
 	}
 	history, err := slackHistory(ctx, s.request, e, since)

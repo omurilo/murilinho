@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,16 +41,39 @@ func followupBlocks(id int64) []Event {
 	return []Event{{"type": "actions", "block_id": "agent:" + v, "elements": buttons}}
 }
 
+// Slack message_action can omit both api_app_id and action_ts. Only a
+// Socket Mode hello for our app can supply the missing app identity.
+// Never extend this fallback to buttons, approvals or other interactions.
+func (w *slackWatcher) messageShortcut(ctx context.Context, p Event, socketApp string) bool {
+	if p.str("type") != "message_action" || botAppID == "" || (socketApp != "" && socketApp != botAppID) {
+		return false
+	}
+	if _, present := p["api_app_id"]; !present && socketApp == botAppID {
+		p = maps.Clone(p)
+		p["api_app_id"] = socketApp
+	}
+	return w.agentAction(ctx, p)
+}
+
 func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 	if w.db == nil || botDM == "" || owner == "" || botAppID == "" || slackTeam == "" || obj(p["user"]).str("id") != owner || obj(p["team"]).str("id") != slackTeam || p.str("api_app_id") != botAppID {
 		return false
 	}
-	var ts, text, thread, peerID string
+	var ts, text, thread, peerID, actionKey string
 	var source Event
 	switch p.str("type") {
 	case "message_action":
 		text = agentShortcuts[p.str("callback_id")]
 		ts = p.str("action_ts")
+		if _, present := p["action_ts"]; !present {
+			// A retry can arrive with a new envelope ID. Persist only a derived
+			// identifier, never the temporary trigger or the response URL.
+			trigger := p.str("trigger_id")
+			if trigger == "" {
+				return false
+			}
+			actionKey = "shortcut:" + clientMessageID(trigger)
+		}
 		m := obj(p["message"])
 		ch := obj(p["channel"]).str("id")
 		if text == "" || !slackID.MatchString(ch) || !menuStamp.MatchString(m.str("ts")) || !menuStamp.MatchString(m.thread()) {
@@ -119,10 +144,16 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 			}
 		}
 	}
-	if text == "" || !menuStamp.MatchString(ts) || unixNow()-slackTime(ts) > 120 || slackTime(ts) > unixNow()+30 {
+	if actionKey == "" {
+		if !menuStamp.MatchString(ts) || unixNow()-slackTime(ts) > 120 || slackTime(ts) > unixNow()+30 {
+			return false
+		}
+		actionKey = ts
+	}
+	if text == "" {
 		return false
 	}
-	res, err := w.db.ExecContext(ctx, "INSERT OR IGNORE INTO agent_actions VALUES(?)", ts)
+	res, err := w.db.ExecContext(ctx, "INSERT OR IGNORE INTO agent_actions VALUES(?)", actionKey)
 	if err != nil {
 		return true
 	}
@@ -131,11 +162,15 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 	}
 	go func() {
 		if thread == "" {
-			msg, err := w.api(ctx, "bot_token", "chat.postMessage", Event{"channel": botDM, "text": text, "client_msg_id": clientMessageID("agent:" + ts)})
+			msg, err := w.api(ctx, "bot_token", "chat.postMessage", Event{"channel": botDM, "text": text, "client_msg_id": clientMessageID("agent:" + actionKey)})
 			if err != nil || !menuStamp.MatchString(msg.str("ts")) {
+				log.Print("Slack: não foi possível confirmar abertura da DM do agente")
 				return
 			}
 			thread = msg.str("ts")
+			if ts == "" {
+				ts = thread
+			}
 		}
 		e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": ts, "thread_ts": thread, "text": text, "_menu_click": true}
 		if source != nil {
@@ -144,7 +179,9 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 		if peerID != "" {
 			e["_peer"] = peerID
 		}
-		_ = w.emit(e)
+		if err := w.emit(e); err != nil {
+			log.Print("Slack: falha ao registrar ação do agente")
+		}
 	}()
 	return true
 }

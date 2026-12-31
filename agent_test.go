@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -460,5 +463,65 @@ func TestProgressGroups(t *testing.T) {
 	}
 	if !strings.Contains(jsonText(r.livePlan(1, 2, "Aguardando aprovação")), "Aguardando aprovação") {
 		t.Fatal("missing approval")
+	}
+}
+
+func TestSocketMessageShortcut(t *testing.T) {
+	db, root, _ := panelFixture(t)
+	prevTeam, prevApp := slackTeam, botAppID
+	slackTeam, botAppID = "TTEST", "ATEST"
+	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
+	ctx := context.Background()
+	posted := make(chan string, 3)
+	ts := slackStamp(time.Now())
+	w := slackWatcher{root: root, db: db, api: func(_ context.Context, identity, method string, p map[string]any) (Event, error) {
+		posted <- identity + ":" + method + ":" + fmt.Sprint(p["channel"])
+		return Event{"ts": ts}, nil
+	}}
+	p := Event{"type": "message_action", "team": Event{"id": slackTeam}, "user": Event{"id": owner}, "channel": Event{"id": "CTEST"}, "message": Event{"ts": "1700000000.000002", "thread_ts": "1700000000.000001", "text": "never copy"}, "callback_id": "agent_draft", "trigger_id": "temporary"}
+	for _, over := range []Event{{"api_app_id": "AOTHER"}, {"team": Event{"id": "TOTHER"}}, {"user": Event{"id": "UOTHER"}}, {"trigger_id": ""}, {"action_ts": "1700000000.000001"}, {"type": "block_actions"}, {"callback_id": "unknown"}} {
+		q := maps.Clone(p)
+		maps.Copy(q, over)
+		if w.messageShortcut(ctx, q, botAppID) {
+			t.Fatal("invalid shortcut")
+		}
+	}
+	if w.messageShortcut(ctx, p, "") || w.messageShortcut(ctx, p, "AOTHER") {
+		t.Fatal("missing proof of app")
+	}
+	for range 2 {
+		if !w.messageShortcut(ctx, p, botAppID) {
+			t.Fatal("shortcut rejected")
+		}
+	}
+	select {
+	case got := <-posted:
+		if got != "bot_token:chat.postMessage:"+botDM {
+			t.Fatal(got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no DM")
+	}
+	deadline := time.Now().Add(time.Second)
+	for {
+		w.mu.Lock()
+		n := len(w.recent)
+		w.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("missing request")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	b, err := os.ReadFile(filepath.Join(root, "events.log"))
+	e, ok := parseEvent(b)
+	if err != nil || !ok || e.str("ts") != ts || e.thread() != ts || obj(e["_selected"]).str("message_ts") != "1700000000.000002" || strings.Contains(string(b), "temporary") || strings.Contains(string(b), "never copy") {
+		t.Fatal("bad event")
+	}
+	var n int
+	if db.QueryRow("SELECT count(*) FROM agent_actions").Scan(&n) != nil || n != 1 {
+		t.Fatal("duplicate")
 	}
 }

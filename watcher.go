@@ -116,7 +116,7 @@ func watchSocketEvent(payload Event) Event {
 	}
 	if e != nil {
 		e["via_socket"] = true
-		if ch == botDM && slackOwnerRequest(e) && contextRequest.MatchString(e.str("text")) {
+		if ch == botDM && slackOwnerRequest(e) && (contextRequest.MatchString(e.str("text")) || watchConversation.MatchString(strings.TrimSpace(e.str("text")))) {
 			if screen := screenContext(m["app_context"]); len(screen) > 0 {
 				e["_screen"] = screen
 			}
