@@ -17,7 +17,7 @@ import (
 const (
 	talkSource = "slack-talk"
 	talkYears  = 100
-	talkAsks   = "Continuam perguntando: merge, pipeline, push na main ou forçado, deploy, script que altere algo fora do Mac, mudança em cluster (uma vez) ou em nuvem, credenciais, mensagens, apagar pastas fora da área de trabalho e as regras do próprio bot."
+	talkAsks   = "Merge, deploy, pipeline e mudança em cluster ou nuvem rodam quando você pedir na mensagem; sem pedido, perguntam. Sempre perguntam: valor de credencial, apagar em cluster ou nuvem, push forçado, mensagens e as regras do próprio bot."
 )
 
 var talkCmd = regexp.MustCompile(`^(?:liberar|libera[cç][aã]o)(?: (conversa|cluster|status|encerrar))?$`)
@@ -132,6 +132,9 @@ func talkHeld(root, method string, p Event) []string {
 				return []string{heldTool}
 			}
 			return commandHeld(root, method, p)
+		}
+		if p.str("tool_name") == "WebFetch" {
+			return []string{heldSite}
 		}
 		return free(freeConnector(p.str("tool_name")), heldTool)
 	}

@@ -24,7 +24,7 @@ func TestReadOnlyShell(t *testing.T) {
 		"find . -delete", "find . -fprintf x y", "find . -exec rm {} +", "sort -o x y", "sort --output=x y", "uniq a b", "rg --pre sh x /src", "date 1010", "jq -n env",
 		"git push", "git branch -D x", "git branch novo", "git remote add x y", "git tag v1", "git diff --output=x", "git grep -Osh x", "git -c alias.x=!sh x", "git log --ext-diff",
 		"kubectl get secret x -o yaml", "kubectl get pods,secrets", "kubectl get all", "kubectl delete pod x", "kubectl exec x -- ls", "kubectl -n get delete pod x", "kubectl get --raw /x",
-		"gh api -X POST x", "gh pr merge 1", "gh api /x", "aws ssm describe-parameters", "aws ecr get-login-password", "aws ec2 terminate-instances",
+		"gh api -X POST x", "gh pr merge 1", "aws ssm describe-parameters", "aws ecr get-login-password", "aws ec2 terminate-instances",
 		"./murilinho permissao admin", "./murilinho permission admin", "./murilinho engine claude", "./murilinho upgrade", "./murilinho stop", "cd /tmp && ./murilinho status", "ls 2>x", "ls >/dev/nullx", "ls > /dev/null.txt", "ls >&3", "ls >>/dev/null", "ls >&2x", "ls \"2\">/dev/null", "ls 3>/dev/null", "ls a>/dev/null", "ls 2>/dev/null&", "ls 2>&1&& rm x", "echo \"\\\"$(id)\"", "echo \"\\\\\"; rm x", "echo \"\\\\$(id)\"", "ls 2>/dev/null $HOME",
 		"git fetch --upload-pack=x origin", "git fetch /tmp/repo", "git fetch https://x/y", "git fetch origin main:main", "git fetch origin +a", "git fetch --prune", "git fetch --all", "kubectl config view", "kubectl config use-context x", "./murilinho automation x", "./murilinho approval-ttl 480",
 		"terraform output", "go test ./...", "python3 -c x", "/tmp/ls", "cat a\\ b",

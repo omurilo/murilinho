@@ -26,8 +26,9 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 | Mensagem na DM | Efeito |
 | --- | --- |
 | `ajuda`, `help` ou `comandos` | Abre o menu com botões por categoria. Cada toque executa o comando local na thread do menu, sem chamar a IA. |
-| `fila status` | Mostra a fila local sem chamar IA. |
-| `cota status` | Na DM do dono, mostra o saldo e a renovação das janelas informadas pelo motor ativo. |
+| `fila status` | Mostra a fila local, quem espera e por quê, sem chamar IA. |
+| `sites status`, `sites liberar SITE`, `sites tirar SITE` | Sites que o motor abre sem perguntar. Começa vazia. |
+| `cota status` | Mostra os dois motores. Use `cota status claude` ou `cota status codex` para filtrar. |
 | `economia status` | Mostra o consumo de tokens registrado localmente. |
 | `túnel abrir` | Liga o acesso remoto e envia link e senha ao dono em duas mensagens efêmeras. |
 | `túnel status` | Consulta o processo sem abrir um túnel nem enviar a senha. |
@@ -35,6 +36,8 @@ Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas.
 | `motor claude` ou `motor codex` | Seleciona o motor dos próximos pedidos. Cada motor tem sua sessão por thread. |
 | `modelos` | Lista os modelos do motor atual e troca por botão. |
 | `paralelo 4` | O padrão inicial é 8. Use um inteiro positivo, como `paralelo 16`, conforme a memória e a cota disponíveis. Reduzir o limite preserva os trabalhos em andamento. |
+| `me lembra às 16:40 de conferir as respostas` | Agenda a volta do pedido na mesma thread. Na hora, o bot confere e responde. O computador precisa estar ligado; se não estiver, dispara quando o bot voltar. |
+| `lembretes` ou `cancelar lembrete #3` | Lista ou cancela os lembretes agendados, sem chamar IA. |
 | `em paralelo, analisa o resumo de vendas` | Inicia uma consulta independente. Termos de dependência como “acima” mantêm a ordem. |
 | `em paralelo, consulta a fila do Murilinho` | Consulta as contagens locais em segundo plano. |
 
@@ -59,7 +62,7 @@ Com `implementar`, a pessoa também pede mudanças de código, em qualquer repos
 
 Com `leitura`, os pedidos da pessoa rodam com ferramentas só para consulta, em sessão separada da do dono, sem anexos e sem envio de arquivos. Leituras conhecidas passam sem perguntar. Um comando de shell não reconhecido, que não pareça alteração, é aprovado pela própria pessoa, na thread em que ela pediu. Alterações, edições de arquivo, conectores, credenciais, arquivos privados do bot e o botão de liberar o pedido todo continuam com o dono. Cada concessão, retirada, uso e decisão fica registrada na auditoria. As DMs de terceiros com o bot são espelhadas ao dono. Nas conversas pessoais do dono, a leitura de contexto exige pedido dele e começa com uma janela pequena. A credencial pessoal é usada apenas para leitura. Os dados enviados ao motor podem incluir mensagens do Slack. Confira as políticas do seu time antes de conectar o app.
 
-O comando `cota status` consulta o Codex em segundo plano, sem abrir uma conversa ou ocupar uma vaga de execução. O saldo vem dos percentuais do provedor. Se a integração não informar o limite, o bot avisa que o saldo está indisponível. No Claude Code, use `/usage` para conferir o plano.
+A Home do proprietário e `cota status` consultam o Codex em segundo plano e mostram a última medição disponível do Claude. O comando funciona sem iniciar uma conversa com IA. A [integração do agente](SLACK.md#agente-no-slack) explica as fontes de consumo, a ativação e os atalhos. Use `agente ajuda` na DM para conhecer os comandos.
 
 ## Operar no Terminal
 
@@ -153,22 +156,29 @@ Quando o prazo vence, os botões somem e a mensagem vira um alerta com **Renovar
 
 Um pedido longo pode rodar por até 3 horas. Ele só para antes se o motor ficar 30 minutos sem atividade. O tempo esperando você não conta. Se parar pelo tempo, o aviso diz isso e traz **Continuar**, que retoma de onde parou, com as mesmas aprovações de antes.
 
-Se você manda outra mensagem numa thread que já tem um pedido rodando, depois da janela de steering, o bot pergunta só para você o que fazer: **Processar em paralelo** ou **Aguardar a vez**. A pergunta some com o clique. Em paralelo, o pedido roda na hora, em sessão própria, com o histórico da thread e o contexto compartilhado, mas sem ver o que o outro pedido está fazendo. Sem resposta, ele espera a vez, como antes.
+Se você manda uma pergunta numa thread que já tem um pedido rodando, depois da janela de steering, ela é respondida na hora, em sessão própria. Um modelo pequeno lê a mensagem e um maior confirma que ela só consulta algo. Essa sessão não altera nada sozinha: qualquer alteração pede sua aprovação, mesmo com a conversa liberada ou no modo admin.
+
+Nos outros casos, e quando houver dúvida, o bot pergunta só para você o que fazer: **Processar em paralelo** ou **Aguardar a vez**. A pergunta some com o clique. Em paralelo, o pedido roda na hora, em sessão própria, com o histórico da thread e o contexto compartilhado, mas sem ver o que o outro pedido está fazendo. Sem resposta, ele espera a vez, como antes.
 
 Enquanto trabalha, o bot mostra no status da thread a etapa atual, como `Validando o build · Rodar os testes`. O status é temporário e some com a resposta. Em threads que outras pessoas leem, ele mostra só que está trabalhando.
 
 **Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.
 
-**Liberar a conversa** vale daquele momento em diante, sem prazo, até você enviar `liberar encerrar`. Edições, comandos, commits, push em branch de trabalho, abrir e editar PR e organizar cards rodam sem perguntar, inclusive nos próximos pedidos da thread. Se houver uma aprovação pendente que a liberação cobre, ela é respondida na hora. Vale só no modo perigoso. Continuam perguntando:
+**Liberar a conversa** vale daquele momento em diante, sem prazo, até você enviar `liberar encerrar`. Edições, comandos, commits, push em branch de trabalho, abrir e editar PR e organizar cards rodam sem perguntar, inclusive nos próximos pedidos da thread. Se houver uma aprovação pendente que a liberação cobre, ela é respondida na hora. Vale só no modo perigoso.
 
-- merge, aprovação de PR, push na `main` e em outras branches compartilhadas, push forçado, tags;
-- deploy, alterações em nuvem, `terraform`, envio de dados por `curl` para fora da máquina;
-- mensagens, e conectores que falam com pessoas, apagam ou controlam o navegador;
-- credenciais, `sudo`, `ssh`, `git reset --hard` e `rm -r` fora de `/tmp` e da área de trabalho do bot;
-- alterações nos arquivos do perfil do Murilinho, fora `files/`, `tmp/` e `scratchpad/`, e a configuração do shell, do Claude e do Codex. As notas de memória do agente são livres: elas não autorizam nada;
-- scripts que alteram algo fora da máquina, e scripts que o Murilinho não conseguiu ler antes de rodar.
+Ação séria roda sem perguntar quando você a pediu na mensagem. Se você escreveu "pode mergear a 52", o merge da 52 não pergunta de novo. Respostas curtas, como "pode sim", valem para o que o bot propôs na resposta anterior. Entram aqui merge, tag, deploy, pipeline, `terraform` e mudança em cluster ou nuvem. Se você não pediu, ele pergunta.
 
-Mudança em cluster pergunta uma vez. O aviso traz **Liberar cluster na conversa**, que vale para `apply`, `patch`, `scale`, `exec` e `helm upgrade` em qualquer ambiente, inclusive produção. Apagar recursos continua perguntando. Clusters locais, com `--context kind-…` e semelhantes, não perguntam.
+Continuam perguntando, mesmo com pedido:
+
+- mostrar, copiar, criar ou trocar o valor de uma credencial;
+- apagar recursos em cluster, nuvem ou banco;
+- push forçado, e merge que pula revisão ou checks sem você ter dito que podia pular;
+- mensagens, aprovação de PR em seu nome, e conectores que falam com pessoas, apagam ou controlam o navegador;
+- alterações nos arquivos do perfil do Murilinho, fora `files/`, `tmp/` e `scratchpad/`. As notas de memória do agente são livres: elas não autorizam nada.
+
+Quem decide são modelos, que podem errar: um pequeno lê cada comando, e um maior confirma quando o filtro local desconfia ou quando a ação é séria. Se um deles falhar ou tiver dúvida, o bot pergunta. Para revisar cada ação, use `permissão perguntar`.
+
+Mudança em cluster que você não pediu pergunta. O aviso traz **Liberar cluster na conversa**, que vale para `apply`, `patch`, `scale`, `exec` e `helm upgrade` em qualquer ambiente, inclusive produção. Apagar recursos continua perguntando. Clusters locais, com `--context kind-…` e semelhantes, não perguntam.
 
 Numa conversa liberada, o aviso diz por que ainda pergunta. Consultar o próprio Murilinho (banco em modo leitura, log e comandos de status) não pergunta.
 
@@ -222,8 +232,8 @@ Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permissi
 | Comando | Efeito |
 | --- | --- |
 | permissão status | Mostra o modo atual |
-| permissão perguntar | Pede aprovação para cada ferramenta que o motor submeter |
-| permissão perigoso | Padrão. Leituras conhecidas passam e o restante pede aprovação |
+| permissão perguntar | Padrão em instalações novas. Pede aprovação para cada ferramenta que o motor submeter |
+| permissão perigoso | Leituras conhecidas passam e o restante pede aprovação |
 | permissão admin | Executa tudo sem perguntar, inclusive ações destrutivas. Também aceita god mode |
 
 #### Escolha do modelo
@@ -254,7 +264,7 @@ No modo perigoso, o filtro local decide primeiro. Um comando de shell que ele n�
 | `unsafe` | Pode alterar algo. Pede aprovação |
 | `danger` | Parece ataque ou prompt injection. É bloqueado, o pedido para e você recebe um alerta. Vale também com o pedido todo liberado. Só bloqueia quando duas avaliações concordam; se só uma vir ataque, você decide |
 
-Merge, push, segredos, mensagens e outras ações conhecidas sempre pedem aprovação, mesmo que o modelo diga `safe`. Se o modelo falhar ou demorar, o bot pergunta. O modo admin não usa o gate.
+Fora de uma conversa liberada, merge, push, segredos, mensagens e outras ações conhecidas sempre pedem aprovação, mesmo que o modelo diga `safe`. Se o modelo falhar ou demorar, o bot pergunta. O modo admin não usa o gate.
 
 O gate reduz perguntas e pega ataques que viram comando, mas pode errar. Use `gate status`, `gate on` e `gate off` na DM, ou `./murilinho gate status` no Terminal.
 

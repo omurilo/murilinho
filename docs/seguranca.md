@@ -9,6 +9,7 @@ O princípio do projeto: só o dono dá ordens, e o controlador decide o que o m
 | Dono | Completo, sujeito ao modo de permissão |
 | Pessoa com `leitura` delegada | Só leitura; toda ferramenta passa pelo controlador |
 | Pessoa com `implementar` delegado | Consulta e mudança de código em cópia de trabalho; toda ferramenta passa pelo controlador |
+| Pessoa que marca o bot numa DM em que o dono está (`ownerPresent`) | Regras do dono no máximo no modo `perigoso`; dado privado, conectores e envio de mensagem sempre perguntam ao dono |
 | Outra pessoa | Sem ferramentas |
 | Consulta independente, conferência e perfis legados | Só leitura |
 
@@ -21,24 +22,29 @@ Definidos em `permission.go`, valem só para pedidos autenticados como do dono, 
 | Modo | Comportamento |
 | --- | --- |
 | `perguntar` | Pede aprovação para cada ferramenta |
-| `perigoso` (padrão) | Libera leituras conhecidas e pede o resto |
+| `perigoso` | Libera leituras conhecidas e pede o resto |
 | `admin` | Executa tudo sem perguntar, inclusive ações destrutivas |
 
 No modo `perigoso`, passam sem perguntar:
 
 - leitura de arquivo, desde que o caminho não pareça segredo;
 - busca em arquivos, listagem, pesquisa na web e ferramentas afins;
+- abertura de página da web, só em sites que o dono liberou (`sites liberar`);
 - comandos de shell reconhecidos como somente leitura;
 - ferramentas MCP cujo nome contém só verbos de leitura;
 - as ferramentas de mensagem e a gravação na pasta de saída do próprio pedido.
 
-`readOnlyShell` é deliberadamente restritivo. Aceita só shell literal e recusa variáveis, crases, redirecionamentos, subshells e execução em segundo plano. Depois confere o programa contra uma lista, com subcomandos de leitura de `git`, `kubectl`, `gh`, `glab` e `aws`. Na dúvida, o comando vai para aprovação.
+`readOnlyShell` é deliberadamente restritivo. Aceita só shell literal e recusa variáveis, crases, redirecionamentos, subshells e execução em segundo plano. Depois confere o programa contra uma lista, com subcomandos de leitura de `git`, `kubectl`, `helm`, `gh`, `glab` e `aws`. `read_rules.go` cobre os casos que dependem da forma: `gh api` e `glab api` só em GET e fora de endereços que devolvem credencial, `sed` só com substituição, `awk` sem comando, arquivo ou ambiente. Na dúvida, o comando vai para aprovação.
 
 No Claude, o controlador inicia o motor com regras que mandam toda ferramenta perguntar, de modo que cada decisão chega ao controlador.
 
+## Sites
+
+Abrir uma página pode levar dados embora no próprio endereço. Por isso a ferramenta de leitura de páginas só passa sozinha para os sites da lista. A lista é de cada instalação, fica no banco do perfil e começa vazia. Vale só para HTTPS na porta padrão, e `*.exemplo.com` cobre os subdomínios. Os demais sites pedem aprovação.
+
 ## Proteção de segredos
 
-- `secretPath` reconhece `.env`, `.ssh`, `.aws`, arquivos de chave e nomes com `token`, `secret` ou `password`.
+- `secretPath` reconhece `.env`, `.ssh`, `.aws`, arquivos de chave arquivos de cookies e nomes com `token`, `secret` ou `password`.
 - `touchesSecret` marca a ação como sensível: o aviso de aprovação ganha um alerta, e a ação fica fora da liberação do pedido inteiro.
 - `maskText` e `maskValue` escondem valores com cara de credencial no que é mostrado ao dono. O motor continua recebendo o original.
 - Os arquivos de credencial do perfil precisam ser comuns e legíveis só pelo dono.
@@ -72,7 +78,11 @@ O dono decide por três caminhos:
 - **Texto:** `autorizar`, `negar` ou `revogar #PEDIDO #AUTORIZAÇÃO`, em mensagem nova na DM do bot ou no canal de trabalho.
 - **Painel:** autorizar exige a senha do acesso remoto.
 
-"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale para a thread até `liberar encerrar`, só em pedidos do dono e no modo `perigoso`. `talkNever` e `protectedPath` listam o que continua perguntando, e o gate ainda bloqueia `danger`. `workReach` (`release_reach.go`) reconhece antes o que é trabalho comum: push simples para branch que não é compartilhada, criar e editar PR, `rm -r` em pasta temporária, chamada a `localhost`. `talkHeld` devolve o motivo de cada pergunta, mostrado no aviso. Só `mudança em cluster` pode ser liberada para a conversa, por um segundo clique ou `liberar cluster`. `release_own.go` reconhece a leitura do próprio bot: `sqlite3 -readonly` com consulta, comandos de status e leitura de arquivos sem credencial. O que ele não reconhece por completo, como opção desconhecida, variável ou expansão, pergunta. 
+"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale para a thread até `liberar encerrar`, só em pedidos do dono e no modo `perigoso`. Num comando do dono, quem decide é o avaliador (`decideReleased`, em `release_asked.go`), e o gate ainda bloqueia `danger`. `talkNever` e `protectedPath` listam o que o filtro considera arriscado: nesses casos um modelo maior precisa concordar que o comando é comum. Arquivos do próprio bot e exclusão em cluster só passam se os dois disserem que é leitura.
+
+Se o veredito for `SERIOUS` ou `CLUSTER`, `askedClassify` compara o comando com o que o dono escreveu no pedido e nos complementos. A resposta anterior do bot entra só para dar sentido a respostas curtas, e anexos e citações ficam de fora. Os dois resultados ficam em `gate_decisions` (`second` e `asked`).
+
+ Fora disso valem as regras do filtro, também usadas para quem tem `implementar`. `workReach` (`release_reach.go`) reconhece antes o que é trabalho comum: push simples para branch que não é compartilhada, criar e editar PR, `rm -r` em pasta temporária, chamada a `localhost`. `talkHeld` devolve o motivo de cada pergunta, mostrado no aviso. Só `mudança em cluster` pode ser liberada para a conversa, por um segundo clique ou `liberar cluster`. `release_own.go` reconhece a leitura do próprio bot: `sqlite3 -readonly` com consulta, comandos de status e leitura de arquivos sem credencial. O que ele não reconhece por completo, como opção desconhecida, variável ou expansão, pergunta. 
 
 A lista não vê o que um script faz, por isso há a segunda leitura (`release_effect.go`). `runScripts` acha os scripts que o comando executa, inclusive os chamados por outro script, e o avaliador lê o conteúdo junto. `SERIOUS` pergunta mesmo com a conversa liberada, e `CLUSTER` pergunta até o cluster ser liberado. Um script ausente, longo demais ou com caminho que depende de outro comando pergunta. `codeAlters` barra sem o avaliador o código que chama programas ou a rede com um verbo de alteração. O veredito vale para o conteúdo lido, então um script alterado é avaliado de novo. Com o gate desligado, script e `kill` perguntam. Ficam fora do alcance: binários, dependências instaladas e código chamado por testes e builds.
 
@@ -113,6 +123,16 @@ O motor não tem as credenciais do Slack. Para falar com outra pessoa ou canal, 
 - Limites: 2400 caracteres, destino por ID do Slack, sem texto com cara de credencial, e não pode postar na thread do próprio pedido.
 - Como bot, o envio pode ser coberto pela liberação do pedido inteiro. Em nome do dono, sempre pergunta, exceto no modo `admin`.
 - `apagar_mensagem` só apaga mensagem do próprio bot: a credencial do dono não chama `chat.delete`. O controlador lê a mensagem, mostra o texto na aprovação e sempre pergunta, mesmo com o pedido liberado, exceto no modo `admin`. Se não conseguir ler a mensagem, não apaga.
+
+## Lembretes
+
+`agendar_lembrete`, `listar_lembretes` e `cancelar_lembrete` (`reminder.go`) usam o mesmo servidor e não pedem aprovação, porque não dão acesso novo:
+
+- Só um pedido do dono agenda. Terceiros e consultas em paralelo não.
+- Na hora, o controlador recoloca na fila o texto original do dono, na mesma thread e sessão. As regras de aprovação leem só esse texto e valem como em qualquer pedido.
+- A anotação do motor vai em `_reminder`, como dado. Ela não conta como palavra do dono e é recusada se parecer conter credencial.
+- Limites: 20 lembretes na fila, 60 dias e 10 voltas seguidas do mesmo pedido.
+- Com o controlador desligado na hora marcada, o lembrete dispara quando ele voltar, e o motor sabe do atraso.
 
 ## Arquivos
 

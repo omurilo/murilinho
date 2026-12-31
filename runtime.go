@@ -53,7 +53,7 @@ func safeText(s string, n int) string {
 	return s
 }
 func initDB(db *sql.DB) error {
-	if _, err := db.Exec(schema); err != nil {
+	if err := migrate(db, migrations); err != nil {
 		return err
 	}
 	if _, err := db.Exec("INSERT OR IGNORE INTO config VALUES('motor','codex'),('workers','8'),('review_notification_since',?)", unixNow()); err != nil {
@@ -177,6 +177,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	if err = id.install(); err != nil {
 		return err
 	}
+	fresh := !exists(filepath.Join(root, "engine.sqlite3"))
 	db, err := openStore(root, true)
 	if err != nil {
 		return err
@@ -184,6 +185,12 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	defer db.Close()
 	if err = initDB(db); err != nil {
 		return err
+	}
+	if fresh {
+		// Who is starting sees every action first and relaxes it later.
+		if _, err = db.Exec("INSERT OR IGNORE INTO config VALUES('permission_mode',?)", modeAsk); err != nil {
+			return err
+		}
 	}
 	var conflicts int
 	if err = db.QueryRow("SELECT count(*) FROM jobs WHERE kind='request' AND json_extract(event,'$.user') IS NOT NULL AND json_extract(event,'$.user')!=?", id.Owner).Scan(&conflicts); err != nil || conflicts != 0 {

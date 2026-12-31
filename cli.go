@@ -34,8 +34,11 @@ O perfil fica em ~/.murilinho. Para usar outra pasta, defina MURILINHO_HOME.
   permission ask|dangerous|admin|status   aprovação de ferramentas
   approval-ttl status|90|1h30m   prazo das aprovações de ferramenta
   gate status|on|off     análise de comandos no modo perigoso
+  sites status | liberar DOMÍNIO | tirar DOMÍNIO   páginas que o Claude abre sem perguntar
   parallel N             limite de tarefas
-  quota | economy        cotas e uso
+  quota [claude|codex]   cotas e consumo. Também aceita cota status
+  backup [status | dir PASTA | keep DIAS]   cópia verificada do banco e tempo do histórico
+  economy                uso dos motores
   remote status|start|stop|access
   automation            validar automation.json (comandos agendados e manter acordado)
   drain | stop           finalizar trabalhos antes de encerrar ou interromper
@@ -338,6 +341,12 @@ func cli(args []string) error {
 			return r.activate(u)
 		}
 		return err
+	case "backup":
+		reply, err := backupCommand(ctx, db, args[1:])
+		if err == nil {
+			fmt.Println(reply)
+		}
+		return err
 	case "dm-context":
 		return dmContext(ctx, db, s, args[1:])
 	case "monitor":
@@ -352,13 +361,27 @@ func cli(args []string) error {
 			fmt.Println(body)
 		}
 		return err
+	case "claude-statusline":
+		return importStatusLine(db, os.Stdin)
+	case "cota":
+		if arg != "status" || len(args) > 3 {
+			return errors.New("use cota status [claude|codex]")
+		}
+		arg = ""
+		if len(args) == 3 {
+			arg = args[2]
+		}
+		fallthrough
 	case "quota":
-		body, err := quotaStatus(ctx, db, root, "", readLimits)
+		if len(args) == 1 || arg == "status" {
+			arg = ""
+		}
+		body, err := quotaStatus(ctx, db, root, strings.ToLower(arg), readLimits)
 		if err == nil {
 			fmt.Println(body)
 		}
 		return err
-	case "motor", "economy", "parallel", "steering", "permissao", "permissão", "approval-ttl", "gate":
+	case "motor", "economy", "parallel", "steering", "permissao", "permissão", "approval-ttl", "gate", "sites":
 		return transaction(db, func(tx *sql.Tx) error {
 			if action == "gate" {
 				m := gateCmd.FindStringSubmatch(strings.TrimSpace("gate " + strings.ToLower(arg)))
@@ -366,6 +389,17 @@ func cli(args []string) error {
 					return errors.New("use status, on ou off")
 				}
 				reply, err := setGate(tx, m[1])
+				if err == nil {
+					fmt.Println(reply)
+				}
+				return err
+			}
+			if action == "sites" {
+				m := sitesCmd.FindStringSubmatch(strings.ToLower(strings.Join(args, " ")))
+				if m == nil {
+					return errors.New("use sites status, sites liberar DOMÍNIO ou sites tirar DOMÍNIO")
+				}
+				reply, err := setSites(tx, m)
 				if err == nil {
 					fmt.Println(reply)
 				}

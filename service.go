@@ -193,60 +193,54 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGUSR1)
 	defer signal.Stop(signals)
-	fatal := make(chan error, 12)
-	launch := func(fn func() error) {
+	routine := func(name string, delay time.Duration, fn func() error) {
 		frontWG.Add(1)
-		go func() {
-			defer frontWG.Done()
-			if e := fn(); e != nil && front.Err() == nil {
-				fatal <- e
-			}
-		}()
+		go func() { defer frontWG.Done(); r.keep(front, name, delay, fn) }()
 	}
 	s := Slack{Root: r.Root}
-	launch(func() error { return servePanel(front, r.Root, r.DB, l) })
-	if watch {
-		launch(func() error { return s.Watch(front, r.DB) })
-	}
-	tick := func(delay time.Duration, fn func() error) error {
-		// A call under way ends normally: cutting a delivery would leave it uncertain.
-		for front.Err() == nil {
-			if err := fn(); err != nil {
+	panel := l
+	routine("painel", time.Second, func() error {
+		if panel == nil {
+			again, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+			if err != nil {
 				return err
 			}
-			select {
-			case <-front.Done():
-				return nil
-			case <-time.After(delay):
-			}
+			panel = again
 		}
-		return nil
-	}
-	launch(func() error { return tick(500*time.Millisecond, r.intake) })
-	launch(func() error {
-		return tick(400*time.Millisecond, func() error { return r.handleTunnel(ctx, controlTunnel) })
+		on := panel
+		panel = nil
+		defer on.Close()
+		return servePanel(front, r.Root, r.DB, on)
 	})
-	launch(func() error { return tick(time.Second, func() error { return r.completeQuota(ctx, readLimits) }) })
-	launch(func() error { return tick(time.Second, func() error { return r.completeModels(ctx, listModels) }) })
-	launch(func() error { return tick(350*time.Millisecond, func() error { return r.deliver(ctx, s) }) })
+	routine("fila", 500*time.Millisecond, r.intake)
+	routine("lembretes", 5*time.Second, func() error { return r.fireReminders(front, time.Now()) })
+	routine("tunel", 400*time.Millisecond, func() error { return r.handleTunnel(ctx, controlTunnel) })
+	routine("cota", time.Second, func() error { return r.completeQuota(ctx, readLimits) })
+	routine("modelos", time.Second, func() error { return r.completeModels(ctx, listModels) })
+	routine("entrega", 350*time.Millisecond, func() error { return r.deliver(ctx, s) })
 	if _, err = r.DB.Exec("UPDATE job_files SET status='uncertain' WHERE status='sending'"); err != nil {
 		return err
 	}
-	launch(func() error { return tick(time.Second, func() error { return r.sendFiles(ctx, s.request) }) })
-	launch(func() error { return tick(6*time.Hour, func() error { return r.cleanFiles(time.Now()) }) })
-	launch(func() error { return tick(time.Second, func() error { return r.notify(ctx, s) }) })
-	launch(func() error { return tick(time.Second, func() error { return r.offer(ctx, s.Call) }) })
-	launch(func() error { return tick(2*time.Second, func() error { return r.lapse(ctx, s.request) }) })
-	launch(func() error { return tick(time.Second, func() error { return r.settle(ctx, s.request) }) })
-	// Optional and never fatal: a bad file or command must not stop the service.
-	if auto, err := loadAutomation(r.Root); err != nil {
-		automationLog("config", "ignorada, "+err.Error())
-	} else if auto != nil && watch {
-		launch(func() error { auto.run(front, r.Root); return nil })
-	}
-	launch(func() error { return tick(2*time.Second, r.reapRetired) })
+	routine("arquivos", time.Second, func() error { return r.sendFiles(ctx, s.request) })
+	routine("limpeza", 6*time.Hour, func() error { return r.cleanFiles(time.Now()) })
+	routine("backup", 10*time.Minute, func() error { return r.upkeep(front, time.Now()) })
+	routine("avisos", time.Second, func() error { return r.notify(ctx, s) })
+	routine("paralelo", time.Second, func() error { return r.offer(ctx, s.Call) })
+	routine("espera", 20*time.Second, func() error { return r.showWaits(front, s.Call, unixNow()) })
+	routine("prazos", 2*time.Second, func() error { return r.lapse(ctx, s.request) })
+	routine("aprovacoes", time.Second, func() error { return r.settle(ctx, s.request) })
+	routine("versao-anterior", 2*time.Second, r.reapRetired)
 	if watch {
-		launch(func() error { r.watchUpdates(front, updates); return nil })
+		routine("slack", time.Second, func() error { return s.Watch(front, r.DB) })
+		routine("conversas", 15*time.Second, func() error { return r.checkConversation(front, s.request) })
+		routine("prs", 10*time.Second, func() error { return r.checkPR(front, readPR) })
+		routine("atualizacoes", time.Second, func() error { r.watchUpdates(front, updates); return errRoutineDone })
+		// Optional: a bad file or command must not stop the service.
+		if auto, err := loadAutomation(r.Root); err != nil {
+			automationLog("config", "ignorada, "+err.Error())
+		} else if auto != nil {
+			routine("automacao", time.Minute, func() error { auto.run(front, r.Root); return errRoutineDone })
+		}
 	}
 	dispatcher := Dispatcher{DB: r.DB, Clock: time.Now, Foreground: r.perform, Investigation: r.perform, Settled: make(chan struct{})}
 	finished := make(chan error, 1)
@@ -289,10 +283,6 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		close(drain)
 		return <-finished
 	case err := <-finished:
-		return err
-	case err := <-fatal:
-		close(drain)
-		<-finished
 		return err
 	case <-ctx.Done():
 		return nil

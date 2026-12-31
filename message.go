@@ -46,7 +46,7 @@ func messageTools() []Event {
 	tool := func(name, text string, required []string, props Event) Event {
 		return Event{"name": name, "description": text, "inputSchema": Event{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "_meta": Event{"anthropic/alwaysLoad": true}}
 	}
-	return []Event{
+	return append(reminderTools(tool, field), []Event{
 		tool(messageFind, "Procura pessoas e canais do Slack pelo nome e devolve os IDs. Não envia nada. Se houver mais de um resultado possível, pergunte ao proprietário.", []string{"nome"}, Event{"nome": field("Nome, apelido ou canal")}),
 		tool(messageSend, "Envia uma mensagem no Slack para uma pessoa, canal ou thread. O controlador mostra destino e texto ao proprietário quando precisa de aprovação e só depois envia. Não use para responder o pedido atual, porque a resposta final já é publicada. Para anexar um arquivo, grave-o antes na pasta de saída do pedido e informe o nome em arquivo.", []string{"destino", "texto"}, Event{
 			"destino":   field("ID do Slack: U… para pessoa, C… ou G… para canal"),
@@ -61,7 +61,7 @@ func messageTools() []Event {
 		tool(messageDelete, "Apaga uma mensagem enviada pelo bot. Não apaga mensagem do proprietário nem de outras pessoas. Use só quando o proprietário pedir. O controlador mostra a mensagem a ele e sempre pede a aprovação. Não tem volta.", []string{"canal", "ts"}, Event{
 			"canal": field("ID do canal ou da conversa"), "ts": field("Timestamp da mensagem"),
 		}),
-	}
+	}...)
 }
 
 func messageTool(method, name string) bool {
@@ -69,7 +69,7 @@ func messageTool(method, name string) bool {
 		return false
 	}
 	tool, ok := strings.CutPrefix(name, "mcp__"+messageServer+"__")
-	return ok && panelIn(tool, messageFind, messageSend, messageEdit, messageDelete)
+	return ok && panelIn(tool, messageFind, messageSend, messageEdit, messageDelete, reminderSet, reminderList, reminderCancel)
 }
 
 func messageCommand(bin, root string, run int64) []string {
@@ -189,6 +189,7 @@ type messenger struct {
 	job, run int64
 	origin   Event
 	root     string // profile folder, where the request's outbox lives
+	consult  bool   // a consultation always asks before sending
 	approve  func(Event) bool
 	stop     func() // ends the run when an approval expires, so it can be renewed
 }
@@ -234,6 +235,12 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 	switch request.str("tool") {
 	case messageFind:
 		return m.find(ctx, in.str("nome"))
+	case reminderSet:
+		return m.remind(in, time.Now())
+	case reminderList:
+		return reminderRows(m.db)
+	case reminderCancel:
+		return reminderDrop(m.db, in.str("numero"))
 	case messageSend, messageEdit:
 	case messageDelete:
 		return m.remove(ctx, in.str("canal"), in.str("ts"))
@@ -409,7 +416,7 @@ var deleteWords = strings.NewReplacer("Nada foi enviado", "Nada foi apagado", "A
 // A run-wide grant covers sending text as the bot. Speaking as the owner,
 // deleting and attaching a file always ask, except in admin mode.
 func (m messenger) allowed(p Event) bool {
-	if permissionMode(m.db) == modeAdmin {
+	if permissionMode(m.db) == modeAdmin && !m.consult {
 		return true
 	}
 	if p.str("as") == "bot" && !p.has("delete") && !p.has("file") && runApproved(m.db, m.run, messageMethod, Event{}) {

@@ -116,6 +116,11 @@ func watchSocketEvent(payload Event) Event {
 	}
 	if e != nil {
 		e["via_socket"] = true
+		if ch == botDM && slackOwnerRequest(e) && (contextRequest.MatchString(e.str("text")) || watchConversation.MatchString(strings.TrimSpace(e.str("text")))) {
+			if screen := screenContext(m["app_context"]); len(screen) > 0 {
+				e["_screen"] = screen
+			}
+		}
 	}
 	return e
 }
@@ -182,6 +187,7 @@ func watchCursor(root, name, def string) (string, error) {
 }
 
 type slackWatcher struct {
+	homeUntil                   atomic.Int64
 	db                          *sql.DB
 	decisions                   chan Event
 	root                        string
@@ -192,7 +198,7 @@ type slackWatcher struct {
 	ack                         chan Event
 	mu                          sync.Mutex
 	recent                      []string
-	connected                   atomic.Bool
+	connected, publishing       atomic.Bool
 }
 
 func newSlackWatcher(root string, api slackRequest, now time.Time) (*slackWatcher, error) {
@@ -349,9 +355,19 @@ func (s Slack) Watch(ctx context.Context, db *sql.DB) error {
 	var wg sync.WaitGroup
 	defer func() { stop(); wg.Wait() }()
 	failures := make(chan error, 1)
-	wg.Add(2)
-	go func() { defer wg.Done(); w.ackLoop(ctx) }()
-	go func() { defer wg.Done(); w.sockets(ctx, failures) }()
+	wg.Add(3)
+	// A panic in one part restarts the whole reader, from the saved cursor.
+	for _, part := range []func(){func() { w.homeLoop(ctx) }, func() { w.ackLoop(ctx) }, func() { w.sockets(ctx, failures) }} {
+		go func() {
+			defer wg.Done()
+			if err := guarded(func() error { part(); return nil }); err != nil {
+				select {
+				case failures <- err:
+				default:
+				}
+			}
+		}()
+	}
 	for cycle := 0; ; cycle++ {
 		if ctx.Err() != nil {
 			return ctx.Err()

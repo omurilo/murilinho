@@ -40,8 +40,9 @@ type Receipt struct {
 type Sender func(context.Context, SlackPost) (Receipt, error)
 
 // A network call never holds a SQLite write lock. Only an explicit rate-limit
-// rejection may put the same message back in the outbox.
-func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.Time) (bool, error) {
+// rejection, or a request that never left this Mac, may put the same message
+// back in the outbox.
+func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.Time) (sent bool, err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -50,7 +51,17 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	var id int64
 	var key, state, body string
 	var raw []byte
-	err = tx.QueryRow(`SELECT id,event_key,status,event,response FROM jobs
+	defer func() {
+		if p := recover(); p != nil {
+			// The same record would fail again at every round.
+			_ = tx.Rollback()
+			if id == 0 {
+				panic(p)
+			}
+			sent, err = false, quarantine(db, id, causeDelivery)
+		}
+	}()
+	err = tx.QueryRow(`SELECT id,event_key,status,coalesce(event,''),coalesce(response,'') FROM jobs
  WHERE status IN ('ready','error_ready') AND coalesce((SELECT cast(value AS REAL) FROM config WHERE key='delivery_after'),0)<=?
  ORDER BY id LIMIT 1`, clock().Unix()).Scan(&id, &key, &state, &raw, &body)
 	if err == sql.ErrNoRows {
@@ -61,7 +72,15 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	}
 	var event Event
 	if json.Unmarshal(raw, &event) != nil || event.str("channel") == "" || event.str("ts") == "" || body == "" {
-		return false, fmt.Errorf("entrega inválida #%d", id)
+		if err = quarantine(tx, id, causeDelivery); err != nil {
+			return false, err
+		}
+		if event.str("channel") != "" && event.str("kind") != "system_notice" {
+			if err = queueReview(tx, Job{ID: id, Events: []Event{event}}, causeDelivery); err != nil {
+				return false, err
+			}
+		}
+		return false, tx.Commit()
 	}
 	channel, thread := event.destination()
 	configNotice := strings.HasPrefix(key, "notice:config:")
@@ -131,6 +150,17 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 			post.Blocks = blocks
 		}
 	}
+	if !menuPost && channel == botDM && event.str("channel") == botDM && slackOwnerRequest(event) && state == "ready" {
+		var ran bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM job_runs WHERE job_id=?)", id).Scan(&ran); err != nil {
+			return false, err
+		}
+		if ran {
+			menuPost = true
+			post.Plain = post.Blocks
+			post.Blocks = append(post.Blocks, followupBlocks(id)...)
+		}
+	}
 	res, err := tx.Exec("UPDATE jobs SET status='sending',updated=? WHERE id=? AND status=?", clock().Unix(), id, state)
 	if err != nil {
 		return false, err
@@ -168,6 +198,10 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		if private {
 			_, err = finish.Exec("INSERT OR IGNORE INTO thread_routes(conversation,thread_ts) VALUES(?,?)", event.conversation(), receipt.TS)
 		}
+	case errors.Is(sendErr, errSlackOffline):
+		next = state
+		cause = nil
+		_, err = finish.Exec("INSERT OR REPLACE INTO config(key,value) VALUES('delivery_after',?)", float64(now.UnixNano())/1e9+slackRetry(sendErr))
 	case sendErr == nil && !receipt.OK && receipt.RateLimited:
 		delay := receipt.RetryAfter
 		if delay <= 0 {
@@ -186,6 +220,11 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	}
 	if n, err := res.RowsAffected(); err != nil || n != 1 {
 		return true, fmt.Errorf("estado da entrega mudou #%d", id)
+	}
+	if next == "done" {
+		if err = queueCritique(finish, id, event, receipt.TS, float64(now.Unix())); err != nil {
+			return true, err
+		}
 	}
 	return true, finish.Commit()
 }

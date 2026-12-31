@@ -228,6 +228,70 @@ func TestProviderClaudeOwnTurn(t *testing.T) {
 		t.Fatal(err, p.answer)
 	}
 }
+
+// The first answer comes with two subagents at work. The request must wait for
+// both, and send the answer that closes the last turn.
+func TestProviderClaudeWaitsForAgents(t *testing.T) {
+	defer func(d time.Duration) { agentNotice = d }(agentNotice)
+	agentNotice = 300 * time.Millisecond
+	tasks := func(kinds ...string) Event {
+		list := []any{}
+		for _, k := range kinds {
+			list = append(list, Event{"task_type": k})
+		}
+		return Event{"type": "system", "subtype": "background_tasks_changed", "tasks": list}
+	}
+	start := Event{"type": "system", "subtype": "init", "session_id": "existing"}
+	own := func(text string) Event {
+		return Event{"type": "result", "subtype": "success", "result": text, "origin": Event{"kind": "task-notification"}, "usage": Event{"input_tokens": 1}}
+	}
+	for name, c := range map[string]struct {
+		before, after []Event
+		want          string
+		input         int
+	}{
+		"waits for both":              {[]Event{tasks("local_agent", "local_agent", "local_bash")}, []Event{tasks("local_agent", "local_bash"), start, own("um pronto"), tasks("local_bash"), start, own("os dois prontos")}, "os dois prontos", 3},
+		"empty notice keeps answer":   {[]Event{tasks("local_agent")}, []Event{tasks(), start, own("")}, "iniciado", 2},
+		"finished inside the turn":    {[]Event{tasks("local_agent"), tasks()}, nil, "iniciado", 1},
+		"shell alone holds nothing":   {[]Event{tasks("local_bash")}, nil, "iniciado", 1},
+		"agent started by the notice": {[]Event{tasks("local_agent")}, []Event{tasks(), start, tasks("local_agent"), own("mais um"), tasks(), start, own("fim")}, "fim", 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := fakeProvider(t, "claude")
+			p.hook = func(ev Event) {
+				p.incoming <- start
+				for _, e := range c.before {
+					p.incoming <- e
+				}
+				p.incoming <- Event{"type": "result", "subtype": "success", "result": "iniciado", "user_message_uuid": ev["uuid"], "usage": Event{"input_tokens": 1}}
+				go func() {
+					time.Sleep(150 * time.Millisecond)
+					for _, e := range c.after {
+						p.incoming <- e
+						time.Sleep(20 * time.Millisecond)
+					}
+				}()
+			}
+			if err := p.execute(); err != nil || p.answer != c.want || p.usage["input_tokens"] != c.input {
+				t.Fatal(err, p.answer, p.usage)
+			}
+		})
+	}
+}
+
+// A failure after the first answer still reaches the owner as a failure.
+func TestProviderClaudeAgentTurnFails(t *testing.T) {
+	p := fakeProvider(t, "claude")
+	p.hook = func(ev Event) {
+		p.incoming <- Event{"type": "system", "subtype": "init", "session_id": "existing"}
+		p.incoming <- Event{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{Event{"task_type": "local_agent"}}}
+		p.incoming <- Event{"type": "result", "subtype": "success", "result": "iniciado", "user_message_uuid": ev["uuid"]}
+		p.incoming <- Event{"type": "result", "subtype": "error", "is_error": true, "result": "You've hit your usage limit", "origin": Event{"kind": "task-notification"}}
+	}
+	if err := p.execute(); err == nil || err.Error() != "quota" {
+		t.Fatal(err)
+	}
+}
 func TestProviderClaudeNoCorrelation(t *testing.T) {
 	p := fakeProvider(t, "claude")
 	p.request.Controls = func() []Event { return []Event{{"id": "followup", "text": "continue"}} }

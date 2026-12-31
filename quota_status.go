@@ -72,7 +72,7 @@ func quotaText(motor string, result Event, pauses []string, now time.Time) strin
 			lines = append(lines, "Uso normal indisponível segundo o provedor.")
 		}
 	} else if motor == "claude" {
-		lines = append(lines, "Saldo indisponível nesta integração. Consulte /usage no Claude Code.")
+		lines = append(lines, usageLines(result, now)...)
 	}
 	if len(lines) == 1 {
 		lines = append(lines, "Saldo indisponível no momento. Tente novamente em alguns minutos.")
@@ -94,22 +94,28 @@ func quotaStatus(ctx context.Context, db *sql.DB, root, motor string, read limit
 	if err != nil {
 		return "", err
 	}
-	if motor == "" {
-		motor = summary.Motor
+	now := time.Now().In(zone)
+	if motor != "" && motor != "claude" && motor != "codex" {
+		return "", fmt.Errorf("use quota [claude|codex]")
 	}
-	var result Event
-	if motor == "codex" {
-		result = read(ctx, root, []string{"codex", "app-server", "--stdio"})
+	var parts []string
+	if motor != "codex" {
+		refreshClaude(ctx, db, root, read)
+		now = time.Now().In(zone)
+		parts = append(parts, quotaText("claude", claudeWindows(db, now), summary.Pauses, now)+claudeActivity(db, now))
 	}
-	return quotaText(motor, result, summary.Pauses, time.Now().In(zone)), nil
+	if motor != "claude" {
+		parts = append(parts, quotaText("codex", read(ctx, root, []string{"codex", "app-server", "--stdio"}), summary.Pauses, now))
+	}
+	return strings.Join(parts, "\n\n"), nil
 }
 
 // A single background loop serves pending local requests without holding a
 // database lock during provider I/O. Unfinished reads are safe to repeat.
 func (r Runtime) completeQuota(ctx context.Context, read limitReader) error {
 	var id int64
-	var motor, raw string
-	err := r.DB.QueryRow("SELECT id,coalesce(motor,''),event FROM jobs WHERE status='local_quota' ORDER BY id LIMIT 1").Scan(&id, &motor, &raw)
+	var raw string
+	err := r.DB.QueryRow("SELECT id,event FROM jobs WHERE status='local_quota' ORDER BY id LIMIT 1").Scan(&id, &raw)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -118,6 +124,10 @@ func (r Runtime) completeQuota(ctx context.Context, read limitReader) error {
 	}
 	body := "Consulte a cota na DM do bot."
 	if e, ok := parseEvent([]byte(raw)); ok && slackOwnerRequest(e) && ownerHome(e.str("channel")) {
+		motor := ""
+		if _, m := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))); len(m) > 1 {
+			motor = m[1]
+		}
 		body, err = quotaStatus(ctx, r.DB, r.Root, motor, read)
 		if err != nil {
 			return err

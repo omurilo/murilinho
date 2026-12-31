@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,6 +27,32 @@ type slackProblem struct {
 }
 
 func (p *slackProblem) Error() string { return "slack:" + p.Code }
+
+// errSlackOffline means no connection was ever obtained, so Slack received
+// nothing and the same request may be repeated.
+var errSlackOffline = errors.New("slack:offline")
+
+// slackUnanswered reports a failure that is not a decision by Slack. Unless it
+// is errSlackOffline, the request may still have taken effect.
+func slackUnanswered(err error) bool {
+	if err == nil {
+		return false
+	}
+	var p *slackProblem
+	if errors.As(err, &p) {
+		return panelIn(p.Code, "ratelimited", "internal_error", "fatal_error", "request_timeout", "service_unavailable")
+	}
+	return errors.Is(err, errSlackOffline) || panelIn(err.Error(), "slack:network", "slack:http_error", "slack:invalid_response")
+}
+
+// slackRetry is the wait, in seconds, before repeating an unanswered request.
+func slackRetry(err error) float64 {
+	var p *slackProblem
+	if errors.As(err, &p) && p.Delay > 0 {
+		return p.Delay.Seconds()
+	}
+	return 15
+}
 
 var slackMethod = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9.]+$")
 var slackCode = regexp.MustCompile("^[a-z0-9_]{1,80}$")
@@ -144,10 +172,27 @@ func (s Slack) request(ctx context.Context, identity, method string, params map[
 	if err != nil {
 		return nil, errors.New("slack:request")
 	}
+	if method == "slackLists.items.list" {
+		raw, err := json.Marshal(params)
+		if err != nil {
+			return nil, errors.New("slack:invalid_parameter")
+		}
+		req, err = http.NewRequestWithContext(ctx, "POST", slackAPI+method, bytes.NewReader(raw))
+		if err != nil {
+			return nil, errors.New("slack:request")
+		}
+		req.Header.Set("Content-Type", "application/json")
+	} else {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
 	req.Header.Set("Authorization", "Bearer "+string(bytes.TrimSpace(data)))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	var connected atomic.Bool
+	req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}))
 	resp, err := slackHTTP.Do(req)
 	if err != nil {
+		if !connected.Load() {
+			return nil, errSlackOffline
+		}
 		return nil, errors.New("slack:network")
 	}
 	defer resp.Body.Close()

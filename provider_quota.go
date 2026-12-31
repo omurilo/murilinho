@@ -17,6 +17,9 @@ func readCodexReset(ctx context.Context, root string, args []string) float64 {
 	return quotaWindows(readLimits(ctx, root, args), unixNow())
 }
 func readLimits(ctx context.Context, root string, args []string) Event {
+	if len(args) == 3 && args[0] == "claude" && args[1] == "-p" && args[2] == "/usage" {
+		return directUsage(ctx, root)
+	}
 	var result Event
 	if codexSession(ctx, root, args, func(c *codexTransport) (err error) {
 		result, err = c.rpc("account/rateLimits/read", Event{})
@@ -31,6 +34,9 @@ func readLimits(ctx context.Context, root string, args []string) Event {
 func codexSession(ctx context.Context, root string, args []string, ask func(*codexTransport) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	if err := findEngine(args[0]); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = root
 	input, err := cmd.StdinPipe()

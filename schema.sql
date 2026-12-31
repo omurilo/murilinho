@@ -62,3 +62,25 @@ CREATE TABLE IF NOT EXISTS engine_models(motor TEXT PRIMARY KEY,models TEXT NOT 
 CREATE TABLE IF NOT EXISTS conversation_grants(conversation TEXT PRIMARY KEY,created REAL NOT NULL,until REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS parallel_jobs(job_id INTEGER PRIMARY KEY,state TEXT NOT NULL,created REAL NOT NULL,updated REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS engine_topic_models(conversation TEXT NOT NULL,motor TEXT NOT NULL,model TEXT NOT NULL,PRIMARY KEY(conversation,motor));
+
+CREATE TABLE IF NOT EXISTS claude_windows(
+ name TEXT PRIMARY KEY, used REAL NOT NULL, reset INTEGER NOT NULL, sampled INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_notes(
+ kind TEXT NOT NULL,name TEXT NOT NULL,body TEXT NOT NULL,source INTEGER NOT NULL,
+ PRIMARY KEY(kind,name));
+CREATE TABLE IF NOT EXISTS agent_feedback(job INTEGER PRIMARY KEY,rating TEXT NOT NULL,stamp REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_actions(stamp TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS agent_stops(run INTEGER PRIMARY KEY,requested REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_watches(
+ job INTEGER PRIMARY KEY, url TEXT NOT NULL, thread TEXT NOT NULL,
+ next REAL NOT NULL, expires REAL NOT NULL, state TEXT NOT NULL DEFAULT '', revision INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS reminders(
+ id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL, event TEXT NOT NULL, motor TEXT NOT NULL, note TEXT NOT NULL,
+ due REAL NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS reminders_due ON reminders(status,due);
+CREATE TABLE IF NOT EXISTS agent_project_history(
+ job INTEGER PRIMARY KEY, project TEXT NOT NULL, origin INTEGER NOT NULL, facts TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS agent_project_by_origin ON agent_project_history(project,origin,job);
+CREATE TABLE IF NOT EXISTS agent_thread_watch(
+ job INTEGER PRIMARY KEY, channel TEXT NOT NULL, root TEXT NOT NULL, destination TEXT NOT NULL,
+ seen TEXT NOT NULL, due REAL NOT NULL, expires REAL NOT NULL, revision INTEGER NOT NULL DEFAULT 0);

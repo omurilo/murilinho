@@ -12,7 +12,8 @@ import (
 )
 
 // A message that arrives after the steering window, while the same thread is
-// busy, waits its turn. The owner may instead run it at once in a session of
+// busy, waits its turn. One that only asks something runs at once, see
+// parallel_auto.go. For the others the owner may instead run it at once in a session of
 // its own. Not answering keeps the queue order.
 const parallelPrompt = "\nPEDIDO PARALELO. O proprietário mandou este pedido enquanto outro da mesma thread ainda roda em outra sessão, e escolheu não esperar. Você tem o histórico da thread e o contexto compartilhado, mas não vê o que o outro pedido está fazendo agora. Não repita o trabalho dele nem presuma que ele terminou. Se este pedido depender do resultado do outro, confira o estado atual antes de agir e, se não der para confirmar, diga isso e use outcome blocked."
 
@@ -62,6 +63,15 @@ func (r Runtime) offer(ctx context.Context, call func(context.Context, string, m
 		next = "closed"
 	}
 	if _, err = r.DB.Exec("UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=? AND state='ask'", next, unixNow(), id); err != nil || next == "closed" {
+		return err
+	}
+	if r.consults(ctx, id, e) {
+		// Its turn may have come while the model was reading.
+		_, err = r.DB.Exec("UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=?3 AND state='asking' AND EXISTS(SELECT 1 FROM jobs WHERE id=?3 AND status='pending')", stateConsult, unixNow(), id)
+		return err
+	}
+	// Nothing to ask when the thread moved on in the meantime.
+	if err = r.DB.QueryRow(`UPDATE parallel_jobs SET state=CASE WHEN EXISTS(SELECT 1 FROM jobs j JOIN jobs a ON a.conversation=j.conversation AND a.id<j.id AND a.status='running' WHERE j.id=?1 AND j.status='pending') THEN 'asking' ELSE 'closed' END WHERE job_id=?1 RETURNING state`, id).Scan(&next); err != nil || next == "closed" {
 		return err
 	}
 	subject := noticeCut(strings.Join(strings.Fields(safeText(e.str("text"), 300)), " "), 120)

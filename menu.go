@@ -18,13 +18,14 @@ type commandSpec struct {
 // The same registry drives command routing and the Slack menu.
 var dmCommands = []commandSpec{
 	{"help", "Consulta", "ajuda · help · comandos", "Abre este menu.", regexp.MustCompile("^(ajuda|help|comandos)$")},
-	{"queue", "Consulta", "fila status · murilinho status", "Mostra a fila, o motor e as pausas.", regexp.MustCompile("^(fila|murilinho) status$")},
-	{"quota", "Consulta", "cota status", "Mostra o saldo e a renovação disponíveis na DM.", regexp.MustCompile("^cota status$")},
+	{"queue", "Consulta", "fila status · murilinho status", "Mostra a fila, o motor e as pausas. Use agente ajuda para rotinas, memória e acompanhamento.", regexp.MustCompile("^(fila|murilinho) status$")},
+	{"quota", "Consulta", "cota status", "Mostra os dois motores. Filtre com cota status claude ou cota status codex.", regexp.MustCompile("^cota status(?: (claude|codex))?$")},
 	{"economy", "Consulta", "economia status", "Mostra o uso de tokens relatado pelos motores.", regexp.MustCompile("^economia status$")},
 	{"tunnel", "Painel remoto", "túnel abrir · túnel status · túnel fechar", "Abrir envia link e senha em duas mensagens efêmeras somente ao dono.", regexp.MustCompile("^(?:t[uú]nel|tunnel|remoto) (abrir|status|fechar)$")},
 	{"engine", "Motor e modelo", "motor status · motor codex · motor claude", "Consulta ou muda o motor dos próximos pedidos. Também aceita usar.", motorCmd},
 	{"permission", "Motor e modelo", "permissão status · permissão perguntar · permissão perigoso · permissão admin", "Perguntar pede cada ação. Perigoso libera só leituras conhecidas. Admin executa tudo sem perguntar, inclusive ações destrutivas.", permissionCmd},
-	{"gate", "Motor e modelo", "gate status · gate on · gate off", "No modo perigoso, um modelo pequeno avalia comandos que o filtro não reconhece. Leitura roda, alteração pede aprovação e ataque é bloqueado.", gateCmd},
+	{"gate", "Motor e modelo", "gate status · gate on · gate off", "No modo perigoso, um modelo pequeno avalia comandos que o filtro não reconhece. Leitura roda, alteração pede aprovação e ataque é bloqueado. Páginas da web também pedem, menos as da lista desta instalação: sites status, sites liberar DOMÍNIO e sites tirar DOMÍNIO.", gateCmd},
+	{"sites", "Motor e modelo", "", "", sitesCmd},           // shown with gate: Slack allows 50 blocks
 	{"submodel", "Motor e modelo", "", "", subagentCommand}, // shown with model: Slack allows 50 blocks
 	{"model", "Motor e modelo", "modelos · modelo status · modelo padrão · modelo subagentes", "Lista os modelos do motor atual disponíveis na sua conta. Em uma thread, vale só para ela. Fora de uma thread, vale para os novos pedidos. Subagentes do Claude podem ter um modelo próprio.", modelCommand},
 	{"access", "Acessos", "acesso status · acesso dar @pessoa leitura · acesso dar @pessoa leitura 2h · acesso dar @pessoa implementar 7d · acesso tirar @pessoa leitura · acesso tirar @pessoa tudo", "Delega um acesso a outra pessoa, com prazo opcional em m, h ou d. Leitura libera ferramentas só para consulta. Implementar libera também mudança de código, push em branch de trabalho e PR. Os demais são fila, economia, modelo, paralelo e steering. Sem acesso, só você executa.", accessCmd},

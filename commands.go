@@ -40,6 +40,9 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 	if e.str("kind") != "request" || e.str("user") != owner {
 		return delegatedCommand(tx, id, e)
 	}
+	if reply, err := agentCommand(tx, id, e); err != nil || reply != "" {
+		return reply, err
+	}
 	text := strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))
 	keyType, m := matchCommand(text)
 	if keyType == "approval" {
@@ -65,6 +68,11 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		return setGate(tx, m[1])
+	case "sites":
+		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
+		}
+		return setSites(tx, m)
 	case "talk":
 		return talkCommand(tx, id, e, m[1])
 	case "approval_ttl":
@@ -91,7 +99,11 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		return "Consulte a cota na DM do bot ou no canal de trabalho.", nil
 	case "queue":
 		s, err := status(tx)
-		return summaryText(s), err
+		if err != nil {
+			return "", err
+		}
+		line, err := queueText(tx, unixNow())
+		return summaryText(s) + line, err
 	case "economy":
 		var n, in, cached, out, ignored, batched int
 		err := tx.QueryRow(`SELECT count(*),coalesce(sum(json_extract(usage_json,'$.input_tokens')),0),coalesce(sum(json_extract(usage_json,'$.cached_input_tokens')),0),coalesce(sum(json_extract(usage_json,'$.output_tokens')),0),(SELECT count(*) FROM jobs WHERE status='ignored'),(SELECT count(*) FROM jobs WHERE parent_id IS NOT NULL) FROM job_runs WHERE json_valid(usage_json)`).Scan(&n, &in, &cached, &out, &ignored, &batched)
@@ -147,6 +159,17 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 		_, err = tx.Exec("UPDATE jobs SET status='ready',response=? WHERE id=?", reply, id)
 		return err
 	}
+	if slackOwnerRequest(e) && e.str("channel") == botDM && e.has("_peer") {
+		result, err := tx.Exec(`UPDATE jobs SET motor=(SELECT CASE motor WHEN 'claude' THEN 'codex' ELSE 'claude' END FROM jobs WHERE id=?1)
+ WHERE id=?2 AND EXISTS(SELECT 1 FROM jobs WHERE id=?1 AND status='done' AND conversation=?3 AND json_extract(event,'$.user')=?4 AND kind='request')`, e.str("_peer"), id, e.conversation(), owner)
+		if err != nil {
+			return err
+		}
+		if n, _ := result.RowsAffected(); n != 1 {
+			_, err = tx.Exec("UPDATE jobs SET status='ready',response='Resposta original indisponível.' WHERE id=?", id)
+		}
+		return err
+	}
 	var motor string
 	if err := tx.QueryRow("SELECT coalesce(motor,'') FROM jobs WHERE id=?", id).Scan(&motor); err != nil {
 		return err
@@ -156,6 +179,9 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 	}
 	if e.independent() {
 		return delegateRead(tx, id, stamp)
+	}
+	if standaloneAgentEvent(e) {
+		return nil
 	}
 	if getConf(tx, "steering_enabled", "1") == "1" {
 		if err := steer(tx, id, e, "message", ""); err != nil {

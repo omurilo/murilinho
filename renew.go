@@ -137,6 +137,12 @@ func (r Runtime) lapse(ctx context.Context, api slackRequest) error {
 	if ctx.Err() != nil {
 		return nil
 	}
+	// Repeating the same change is harmless, so only an answer from Slack counts
+	// as a try. With the Mac asleep or offline it waits for the connection.
+	if slackUnanswered(err) {
+		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._lapse_after',?) WHERE id=?", panelNow()+slackRetry(err), notice)
+		return err
+	}
 	tries := panelNum(e["_lapse_tries"]) + 1
 	if tries < lapseTries {
 		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._lapse_tries',?,'$._lapse_after',?) WHERE id=?", tries, panelNow()+float64(tries*30), notice)

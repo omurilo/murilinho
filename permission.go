@@ -25,7 +25,7 @@ var permissionCmd = regexp.MustCompile(`^permiss[aã]o(?: (status|perguntar|peri
 func permissionLabel(mode string) string {
 	return map[string]string{
 		modeAsk:   "perguntar · pede aprovação para cada ferramenta que o motor submeter",
-		modeRisk:  "perigoso · leituras conhecidas passam, o restante pede aprovação",
+		modeRisk:  "perigoso · leituras passam e o restante pede aprovação, até você liberar a conversa",
 		modeAdmin: "admin (god mode) · executa sem perguntar",
 	}[mode]
 }
@@ -74,7 +74,7 @@ func autoApproved(mode, root, method string, p Event) bool {
 	return false
 }
 
-var secretPath = regexp.MustCompile(`(?i)(^|/)(\.env[^/]*|\.npmrc|\.netrc|\.pgpass|\.ssh|\.gnupg|\.aws|\.kube|\.docker|\.vault-token|[^/]*(token|secret|credential|password|senha)[^/]*|auth\.json|id_(rsa|ed25519|ecdsa)[^/]*|[^/]*\.(pem|key|p12|pfx|tfstate|tfvars|sqlite3)([.-][^/]*)?)(/|$)`)
+var secretPath = regexp.MustCompile(`(?i)(^|/)(\.env[^/]*|\.npmrc|\.netrc|\.pgpass|\.ssh|\.gnupg|\.aws|\.kube|\.docker|\.vault-token|[^/]*(token|secret|credential|password|senha|cookiejar)[^/]*|cookies?([-_.][^/]*)?\.(txt|json|jar|sqlite|db)|cookies|auth\.json|id_(rsa|ed25519|ecdsa)[^/]*|[^/]*\.(pem|key|p12|pfx|tfstate|tfvars|sqlite3)([.-][^/]*)?)(/|$)`)
 
 func holdsProfile(root, dir string) bool {
 	rel, err := filepath.Rel(filepath.Clean(dir), root)
@@ -103,8 +103,6 @@ func readOnlyTool(root, name string, in Event) bool {
 			return false
 		}
 		return in.str("output_mode") != "content" || !holdsProfile(root, target)
-	case "WebFetch":
-		return in.str("url") != "" && !strings.ContainsAny(in.str("url"), "?@#")
 	case "Bash":
 		return !in.has("dangerouslyDisableSandbox") && !in.has("run_in_background") && readOnlyShell(root, root, in.str("command"))
 	}
@@ -246,6 +244,7 @@ func readOnlyShell(root, dir, raw string) bool {
 	}
 	moved := false
 	for _, cmd := range cmds {
+		cmd = unwrap(cmd)
 		name := cmd[0].text
 		args := make([]string, 0, len(cmd))
 		if cmd[0].glob {
@@ -371,8 +370,23 @@ func readOnlyProgram(root, dir, name string, args []string) bool {
 	switch name {
 	case "ls", "cat", "head", "tail", "wc", "nl", "pwd", "echo", "basename", "dirname", "realpath", "readlink", "which", "whoami", "id", "uname", "uptime", "cut", "tr", "comm", "diff", "cmp", "md5", "shasum", "stat", "file", "du", "df", "true", "false", "pgrep":
 		return !anyPrefix(args, "--output") && !(name == "file" && shortFlag(args, "C"))
+	case "seq", "test", "column", "paste", "fold", "rev", "sha256sum", "md5sum":
+		return !anyPrefix(args, "--output")
+	case "printf":
+		// The option -v would set a variable, PATH included.
+		return len(args) > 0 && !strings.HasPrefix(args[0], "-")
+	case "sleep":
+		return len(args) == 1 && shortSleep.MatchString(args[0])
+	case "awk":
+		return readOnlyAwk(args)
+	case "gofmt":
+		return len(args) > 0 && onlyFlags(args, "-l", "-d", "-e", "-s")
+	case "lsof":
+		return !shortFlag(args, "D")
+	case "helm":
+		return helmReads(args)
 	case "sed":
-		return len(args) >= 2 && args[0] == "-n" && sedPrint.MatchString(args[1]) && len(positional(args[2:])) == len(args)-2
+		return readOnlySed(args) || len(args) >= 2 && args[0] == "-n" && sedPrint.MatchString(args[1]) && len(positional(args[2:])) == len(args)-2
 	case "date":
 		return len(args) == 0 || len(args) == 1 && (strings.HasPrefix(args[0], "+") || args[0] == "-u")
 	case "ps":
@@ -439,8 +453,17 @@ func readOnlyProgram(root, dir, name string, args []string) bool {
 	case "docker":
 		return panelIn(first, "ps", "images")
 	case "gh":
-		return !anyPrefix(args, "-w", "--web") && (panelIn(first, "pr", "issue", "run", "release", "repo", "workflow") && panelIn(second, "view", "list", "diff", "checks", "status") || first == "search")
+		if !jqReads(args) {
+			return false
+		}
+		if len(args) > 1 && args[0] == "api" {
+			return readOnlyAPI(name, args[1:])
+		}
+		return !anyPrefix(args, "-w", "--web") && (first == "run" && second == "watch" || panelIn(first, "pr", "issue", "run", "release", "repo", "workflow") && panelIn(second, "view", "list", "diff", "checks", "status") || first == "search")
 	case "glab":
+		if len(args) > 1 && args[0] == "api" {
+			return readOnlyAPI(name, args[1:])
+		}
 		return !anyPrefix(args, "-w", "--web") && panelIn(first, "mr", "issue", "ci") && panelIn(second, "view", "list", "diff", "status")
 	case "aws":
 		if anyPrefix(args, "--endpoint", "--cli-", "--no-verify") {
@@ -462,6 +485,15 @@ func readOnlyGit(args []string) bool {
 	switch args[0] {
 	case "status", "log", "show", "diff", "blame", "ls-files", "ls-tree", "rev-parse", "rev-list", "describe", "shortlog", "merge-base":
 		return true
+	case "grep":
+		return gitGrep(rest)
+	case "cat-file":
+		return len(rest) == 2 && panelIn(rest[0], "-p", "-t", "-s", "-e")
+	case "show-ref", "for-each-ref", "cherry", "check-ignore":
+		return true
+	case "ls-remote":
+		pos := positional(rest)
+		return len(pos) > 0 && panelIn(pos[0], "origin", "upstream") && onlyFlags(rest, "-h", "-t", "-q", "--heads", "--tags", "--refs", "--symref")
 	case "branch":
 		for _, a := range rest {
 			if !panelIn(a, "-a", "-r", "-v", "-vv", "--list", "--show-current", "--all", "--remotes") {
@@ -477,7 +509,7 @@ func readOnlyGit(args []string) bool {
 		// Only updates remote-tracking references of a known remote.
 		return plainFetch(rest)
 	case "stash", "worktree":
-		return len(rest) == 1 && rest[0] == "list"
+		return len(rest) == 1 && rest[0] == "list" || len(rest) == 2 && rest[0] == "list" && rest[1] == "--porcelain"
 	}
 	return false
 }
@@ -524,7 +556,16 @@ func readOnlyKubectl(args []string) bool {
 		if a == "config" {
 			return len(rest) == 1 && panelIn(rest[0], "get-contexts", "current-context", "get-clusters")
 		}
-		return panelIn(a, "get", "describe", "logs", "top", "version", "explain", "api-resources")
+		if len(rest) > 0 && a == "rollout" {
+			return panelIn(rest[0], "status", "history")
+		}
+		if len(rest) > 1 && a == "argo" && rest[0] == "rollouts" {
+			return panelIn(rest[1], "get", "list", "status", "version")
+		}
+		if len(rest) > 1 && a == "auth" {
+			return rest[0] == "can-i"
+		}
+		return panelIn(a, "get", "describe", "logs", "top", "version", "explain", "api-resources", "wait")
 	}
 	return false
 }

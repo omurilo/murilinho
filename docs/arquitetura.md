@@ -33,7 +33,9 @@ Tudo roda em um processo (`murilinho serve`). O watcher só grava eventos em `ev
 
 ### Rotinas do serviço
 
-`Runtime.serve` (`service.go`) lança estas rotinas. Erro em qualquer uma derruba o serviço, exceto a automação, que nunca é fatal.
+`Runtime.serve` (`service.go`) lança estas rotinas. Todas passam por `Runtime.keep` (`routine.go`): erro ou pânico em uma delas não derruba o serviço nem as outras. Ela tenta de novo com espera crescente, registra em `go-engine.log` e, depois de 3 falhas seguidas, avisa o dono uma vez por dia.
+
+Um registro que não pode ser lido, na fila ou na entrega, é separado para revisão (`quarantine`), e os seguintes continuam. O que pode já ter chegado ao Slack vira `delivery_uncertain` e não é reenviado.
 
 | Rotina | Intervalo | Função |
 | --- | --- | --- |
@@ -45,6 +47,8 @@ Tudo roda em um processo (`murilinho serve`). O watcher só grava eventos em `ev
 | `deliver` | 350 ms | Publica respostas prontas |
 | `sendFiles` | 1 s | Envia arquivos de saída |
 | `cleanFiles` | 6 h | Remove pastas de arquivos antigas |
+| `upkeep` | 10 min | Backup diário e limpeza do histórico antigo |
+| `showWaits` | 20 s | Mostra, no status da thread, por que o pedido ainda espera |
 | `notify` | 1 s | Avisos de pedidos em revisão |
 | `completeModels` | 1 s | Consulta os modelos do motor e responde `modelos` e `modelo NOME` |
 | `lapse` | 2 s | Troca a mensagem de aprovação vencida pelo alerta com **Renovar pedido** |
@@ -116,9 +120,13 @@ Um `Event` é um mapa JSON com `channel`, `ts` e um `kind` entre `request`, `bot
 - o motor do pedido não está em pausa por cota;
 - o pedido tem pelo menos 1 s, e a conversa não recebeu outra mensagem nos últimos 1,5 s (enquanto o pedido tiver menos de 5 s).
 
+`queueWaits` (`line.go`) repete essas condições para dizer por que cada pedido espera. Mudou uma, mude a outra. O motivo aparece no `fila status` e no status da thread, e quem está em execução mostra os que esperam por ele.
+
 Até 7 mensagens seguintes da mesma conversa, pessoa, motor e modelo, criadas em até 5 s, entram no mesmo atendimento como `batched`.
 
 Pedidos independentes ("em paralelo, consulta…", só do dono, sem anexos e sem termos de dependência) vão para a tabela `go_background`. Eles rodam em sessão isolada, só leitura, e não esperam a tarefa principal da conversa.
+
+Uma mensagem que chega com a thread ocupada entra em `parallel_jobs`. Antes de perguntar ao dono, `parallel_auto.go` pede ao modelo pequeno do motor que diga se ela é só uma consulta, com uma segunda leitura para confirmar. Se for, o estado vira `consult`: o pedido roda na hora, em sessão própria com ferramentas, e as permissões da conversa e do modo admin não valem para ele. Falha, demora ou dúvida mantêm a pergunta **Processar em paralelo** ou **Aguardar a vez**.
 
 ### Estados do pedido
 
@@ -139,7 +147,7 @@ Pedidos independentes ("em paralelo, consulta…", só do dono, sem anexos e sem
 
 ### Execução
 
-`perform` (`worker.go`) registra a tentativa em `job_runs`, mantém um batimento a cada 3 s e monta o prompt, nesta ordem: regras fixas, persona (`PERSONA.md` para o dono; a padrão embutida para os demais), restrições de leitura quando houver, dados da revisão (`REVISAO=`), instrução do bloco `murilinho_context_v1`, contexto compartilhado do assunto, histórico do Slack e eventos.
+`perform` (`attempt.go`) conduz a tentativa em etapas: `open`, `load`, `prepare`, `ask` e `finish` (`outcome.go`). O que cada papel pode fazer fica em `policy.go`, e `policy_test.go` congela a matriz de permissões por papel e modo: uma mudança ali precisa ser intencional. A tentativa é registrada a tentativa em `job_runs`, com batimento a cada 3 s, e o prompt é montado, nesta ordem: regras fixas, persona (`PERSONA.md` para o dono; a padrão embutida para os demais), restrições de leitura quando houver, dados da revisão (`REVISAO=`), instrução do bloco `murilinho_context_v1`, contexto compartilhado do assunto, histórico do Slack e eventos.
 
 O histórico vem de `conversations.replies`, só o que é mais novo que a última execução, limitado a 12 mensagens e 18 KB.
 
@@ -154,9 +162,13 @@ Quem não é o dono não tem sessão no motor. Por isso o histórico dessas pess
 
 Cada conversa tem uma sessão por motor (tabela `sessions`), então trocar de motor não mistura os históricos. O que acompanha a troca é o contexto compartilhado: ao fim de cada resposta, o motor devolve o bloco `murilinho_context_v1` com objetivo, resumo, decisões, concluídos, pendências e referências, que o controlador guarda em `shared_handoffs` e entrega ao próximo atendimento.
 
+Quando o Claude responde com subagentes ainda rodando, o pedido continua aberto: fechar o processo mataria os subagentes no meio. O Claude avisa quais tarefas estão vivas (`background_tasks_changed`) e abre um turno novo quando cada uma termina. O controlador publica só a última resposta. Comandos de shell em segundo plano não seguram o pedido, porque um servidor local nunca terminaria.
+
 A execução para depois de 30 minutos sem nenhum evento do motor, ou de 3 horas no total. O tempo esperando aprovação do dono não conta. Consultas em paralelo têm limite total de 30 minutos. A causa é `run:time_limit`, que pode se repetir sem travar a retomada, e o aviso traz o botão **Continuar** (`timelimit.go`), que recoloca o pedido na fila sem conceder permissão.
 
 ### O que leva a revisão
+
+O programa do motor é procurado no `PATH` e nas pastas conhecidas, inclusive dentro do app do ChatGPT (`engine_path.go`). O aviso de falha separa motor não encontrado, que não iniciou, que fechou no meio e execução interrompida.
 
 O pedido vai para `needs_review`, com aviso e link do painel, quando há: falha de transporte ou resposta vazia do motor, contexto do Slack que não pôde ser lido, autorização inválida, negativa de Computer Use, aprovação que exige ação manual ou venceu sem resposta, cota esgotada depois de ferramentas já terem rodado, ou reinício no meio da execução. Na DM do bot e no canal de trabalho o aviso é uma mensagem comum. Em qualquer outra conversa ele sai efêmero, só para o dono; se o Slack recusar (o dono não está na conversa), vai para a DM do bot.
 
@@ -172,7 +184,7 @@ Cota esgotada sem efeitos pendentes não vai para revisão: o motor fica em paus
 
 ## Banco de dados
 
-SQLite em `engine.sqlite3`, modo WAL, driver `modernc.org/sqlite` (sem CGO). O esquema está em `schema.sql` e é aplicado a cada início.
+SQLite em `engine.sqlite3`, modo WAL, driver `modernc.org/sqlite` (sem CGO). O esquema base está em `schema.sql`. As mudanças seguintes são migrações numeradas em `upkeep.go`, aplicadas em ordem, uma vez cada, com o número guardado em `PRAGMA user_version`. Antes de migrar um banco com histórico, o controlador guarda uma cópia. Migração publicada não se edita: crie a próxima.
 
 | Grupo | Tabelas |
 | --- | --- |

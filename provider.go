@@ -215,7 +215,7 @@ func (s *providerStream) alive() { s.active, s.activeHeld = time.Now(), s.waited
 
 func (s *providerStream) check() error {
 	if s.ctx.Err() != nil {
-		return providerFailure("transport_error")
+		return providerFailure("interrupted")
 	}
 	held := s.waited()
 	if now := time.Now(); now.After(s.deadline.Add(held)) || !s.active.IsZero() && now.After(s.active.Add(quietLimit+held-s.activeHeld)) {
@@ -233,10 +233,10 @@ func (s *providerStream) read() (Event, error) {
 	}
 	select {
 	case <-s.ctx.Done():
-		return nil, providerFailure("transport_error")
+		return nil, providerFailure("interrupted")
 	case ev, ok := <-s.events:
 		if !ok {
-			return nil, providerFailure("transport_error")
+			return nil, providerFailure("engine_closed")
 		}
 		s.alive()
 		return ev, nil
@@ -366,7 +366,10 @@ func runProviderCommand(ctx context.Context, r ProviderRequest, args []string) (
 		return r.Session, "", nil, providerFailure("protocol")
 	}
 	if ctx.Err() != nil {
-		return r.Session, "", nil, providerFailure("transport_error")
+		return r.Session, "", nil, providerFailure("interrupted")
+	}
+	if err := findEngine(args[0]); err != nil {
+		return r.Session, "", nil, err
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = engineDir(r.Root)
@@ -383,7 +386,7 @@ func runProviderCommand(ctx context.Context, r ProviderRequest, args []string) (
 	}
 	defer out.Close()
 	if cmd.Start() != nil {
-		return r.Session, "", nil, providerFailure("transport_error")
+		return r.Session, "", nil, providerFailure("engine_start")
 	}
 	pid := cmd.Process.Pid
 	marker := childMarker(r.Root, pid)

@@ -181,7 +181,15 @@ func (s Slack) DMPage(ctx context.Context, e Event, cursor, boundary string) (Ev
 	return r.dm(ctx, e, false, cursor, boundary)
 }
 func (s Slack) History(ctx context.Context, e Event, since string) ([]Event, error) {
-	return slackHistory(ctx, s.request, e, since)
+	if slackOwnerRequest(e) && e.str("channel") == botDM && e.has("_menu_click") && (e.has("_selected") || slackTime(e.thread()) > slackTime(e["ts"])) {
+		return selectedHistory(ctx, s.request, e)
+	}
+	history, err := slackHistory(ctx, s.request, e, since)
+	if err != nil {
+		return nil, err
+	}
+	selected, err := selectedHistory(ctx, s.request, e)
+	return append(history, selected...), err
 }
 func slackHistory(ctx context.Context, api slackRequest, e Event, since string) ([]Event, error) {
 	if e.str("kind") == "incoming" || e.str("kind") == "mention" {
@@ -202,7 +210,7 @@ func slackHistory(ctx context.Context, api slackRequest, e Event, since string) 
 		return slackItems(page["messages"]), nil
 	}
 	until := e.str("ts")
-	if e.has("_review_resume") {
+	if e.has("_review_resume") || e.has("_reminder") {
 		until = slackStamp(time.Now())
 	}
 	p := Event{"channel": e.str("channel"), "ts": e.thread(), "latest": until, "inclusive": true, "limit": 100}
