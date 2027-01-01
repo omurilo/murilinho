@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/base"
+
 	"github.com/gorilla/websocket"
 )
 
@@ -23,7 +25,7 @@ func (w *slackWatcher) sockets(ctx context.Context, failures chan<- error) {
 	for ctx.Err() == nil {
 		r, err := w.api(ctx, "app_token", "apps.connections.open", nil)
 		if err == nil {
-			u, err := url.Parse(r.str("url"))
+			u, err := url.Parse(r.Str("url"))
 			if err == nil && u.Scheme == "wss" && u.User == nil && (strings.HasSuffix(u.Hostname(), ".slack.com") || strings.HasSuffix(u.Hostname(), ".slack-msgs.com")) {
 				ws, resp, err := websocket.DefaultDialer.DialContext(ctx, u.String(), nil)
 				if resp != nil && resp.Body != nil {
@@ -64,23 +66,23 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 	for ctx.Err() == nil {
 		reset()
 		var envelope Event
-		if err := ws.ReadJSON(&envelope); err != nil || envelope.str("type") == "disconnect" {
+		if err := ws.ReadJSON(&envelope); err != nil || envelope.Str("type") == "disconnect" {
 			return nil
 		}
-		if envelope.str("type") == "hello" {
+		if envelope.Str("type") == "hello" {
 			// Bound to this authenticated connection only. Reconnects must get a fresh hello.
-			socketApp = slackMap(envelope["connection_info"]).str("app_id")
+			socketApp = base.Map(envelope["connection_info"]).Str("app_id")
 			if socketApp != "" && socketApp != botAppID {
 				return nil
 			}
 			continue
 		}
-		if envelope.str("envelope_id") == "" {
+		if envelope.Str("envelope_id") == "" {
 			continue
 		}
-		if envelope.str("type") == "interactive" {
-			payload := slackMap(envelope["payload"])
-			if payload.str("type") == "message_action" {
+		if envelope.Str("type") == "interactive" {
+			payload := base.Map(envelope["payload"])
+			if payload.Str("type") == "message_action" {
 				w.messageShortcut(ctx, payload, socketApp)
 			} else if decisionButton(payload) {
 				w.decide(ctx, payload)
@@ -93,9 +95,9 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 				go dismissQuestion(ctx, link)
 			}
 		}
-		if envelope.str("type") == "events_api" {
-			w.agentEvent(ctx, slackMap(envelope["payload"]))
-			e := watchSocketEvent(slackMap(envelope["payload"]))
+		if envelope.Str("type") == "events_api" {
+			w.agentEvent(ctx, base.Map(envelope["payload"]))
+			e := watchSocketEvent(base.Map(envelope["payload"]))
 			if e != nil && slackTime(e["ts"]) >= floor {
 				if err := w.emit(e); err != nil {
 					return err
@@ -103,7 +105,7 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 			}
 		}
 		_ = ws.SetWriteDeadline(time.Now().Add(2500 * time.Millisecond))
-		if err := ws.WriteJSON(Event{"envelope_id": envelope.str("envelope_id")}); err != nil {
+		if err := ws.WriteJSON(Event{"envelope_id": envelope.Str("envelope_id")}); err != nil {
 			return nil
 		}
 	}

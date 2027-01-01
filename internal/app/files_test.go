@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"murilinho/internal/base"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func fileServer(t *testing.T, h http.HandlerFunc) string {
@@ -85,8 +86,8 @@ func TestDownloadFiles(t *testing.T) {
 	}
 	in, _ := jobFiles(root, 7)
 	for i, ok := range []bool{true, false, false, false, false, true, true, false} {
-		path := got[i].str("path")
-		if (path != "") != ok || got[i].has("error") == ok {
+		path := got[i].Str("path")
+		if (path != "") != ok || got[i].Has("error") == ok {
 			t.Error(i, got[i])
 		}
 		if ok {
@@ -198,7 +199,7 @@ func TestSendFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err = queueFiles(tx, 1, files); err == nil {
-			_, err = tx.Exec("UPDATE jobs SET status=?,event=? WHERE id=1", status, panelJSON(e))
+			_, err = tx.Exec("UPDATE jobs SET status=?,event=? WHERE id=1", status, base.JSON(e))
 		}
 		if err != nil || tx.Commit() != nil {
 			t.Fatal(err)
@@ -215,7 +216,7 @@ func TestSendFiles(t *testing.T) {
 		case "files.getUploadURLExternal":
 			return Event{"upload_url": site + "/up", "file_id": "F9"}, nil
 		case "files.completeUploadExternal":
-			if p["channel_id"] != botDM || p["thread_ts"] != "5.1" || slackItems(p["files"])[0].str("id") != "F9" {
+			if p["channel_id"] != botDM || p["thread_ts"] != "5.1" || base.Items(p["files"])[0].Str("id") != "F9" {
 				t.Error(p)
 			}
 			return Event{}, complete

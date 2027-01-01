@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 )
 
 // The gate asks a small model, in an isolated call without tools, session or
@@ -131,7 +133,7 @@ func setGate(tx *sql.Tx, v string) (string, error) {
 	}
 	out := "Gate de comandos: ligado. safe roda no modo perigoso, unsafe pede aprovação, danger é bloqueado."
 	for i, c := range counts {
-		out += map[bool]string{true: "\nÚltimos 7 dias: ", false: ", "}[i == 0] + fmt.Sprintf("%s %d", c.str("verdict"), panelNum(c["n"]))
+		out += map[bool]string{true: "\nÚltimos 7 dias: ", false: ", "}[i == 0] + fmt.Sprintf("%s %d", c.Str("verdict"), panelNum(c["n"]))
 	}
 	return out, nil
 }
@@ -157,7 +159,7 @@ func newCommandGate(db *sql.DB, root, motor string, job, run int64) *commandGate
 // check returns the verdict for a shell action, or "" when the gate does not
 // apply. A failure is unsafe: it asks.
 func (g *commandGate) check(ctx context.Context, method string, p Event) string {
-	in := providerObject(p["input"])
+	in := base.Map(p["input"])
 	command := gateCommand(method, p)
 	if g == nil || strings.TrimSpace(command) == "" || !gateOn(g.db) {
 		return ""
@@ -166,7 +168,7 @@ func (g *commandGate) check(ctx context.Context, method string, p Event) string 
 	if label, _ := nativeDetails(method, p); label == "" {
 		return ""
 	}
-	read, scripts := withScripts(p.str("cwd"), command)
+	read, scripts := withScripts(p.Str("cwd"), command)
 	key := read
 	verdict, known := g.seen[key]
 	if !known {
@@ -184,7 +186,7 @@ func (g *commandGate) check(ctx context.Context, method string, p Event) string 
 			}
 			if err != nil {
 				verdict, detail = gateUnsafe, "failed"
-			} else if verdict == gateSafe && (scripts || gateAlwaysAsks(command) || in.has("dangerouslyDisableSandbox") || in.has("run_in_background") || p.has("additionalPermissions") || p.has("networkApprovalContext")) {
+			} else if verdict == gateSafe && (scripts || gateAlwaysAsks(command) || in.Has("dangerouslyDisableSandbox") || in.Has("run_in_background") || p.Has("additionalPermissions") || p.Has("networkApprovalContext")) {
 				verdict, detail = gateUnsafe, "always_asks"
 			} else if verdict == gateDanger {
 				// Blocking ends the request, so it takes two readings. Without
@@ -221,8 +223,8 @@ func (g *commandGate) alert(method string, p Event) error {
 		if err := tx.QueryRow("SELECT event FROM jobs WHERE id=?", g.job).Scan(&raw); err != nil {
 			return err
 		}
-		origin := panelDecode(raw)
-		view := approvalView(label, proposal, origin.str("text"), g.job, 0, approvalDefault)
+		origin := base.Parse(raw)
+		view := approvalView(label, proposal, origin.Str("text"), g.job, 0, approvalDefault)
 		view["title"] = fmt.Sprintf("%s · Pedido #%d", label, g.job)
 		view["lead"] = "🚨 Comando bloqueado: parece ataque ou prompt injection. Nada foi executado e o pedido parou."
 		view["foot"] = "Confira de onde veio a instrução: anexo, página, mensagem ou arquivo lido no pedido. Se o comando for mesmo teu, rode direto no terminal."
@@ -230,7 +232,7 @@ func (g *commandGate) alert(method string, p Event) error {
 		now := panelNow()
 		key := fmt.Sprintf("danger:%d", g.run)
 		event := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "alert_view": view}
-		return panelExec(tx, "INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(event), viewText(view), now, now, "system:"+key)
+		return panelExec(tx, "INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(event), viewText(view), now, now, "system:"+key)
 	})
 }
 
@@ -263,7 +265,7 @@ func (g *commandGate) decide(ctx context.Context, mode, method string, p Event, 
 
 // last is the verdict already given to an action, or "" when it has none.
 func (g *commandGate) last(method string, p Event) string {
-	read, _ := withScripts(p.str("cwd"), gateCommand(method, p))
+	read, _ := withScripts(p.Str("cwd"), gateCommand(method, p))
 	return g.seen[read]
 }
 
@@ -279,7 +281,7 @@ func (g *commandGate) decideTalk(ctx context.Context, method string, p Event, cl
 	}
 	if g.check(ctx, method, p) == "" {
 		// Without the evaluator, what only it can tell apart asks.
-		return !gateOn(g.db) && !needsReading(p.str("cwd"), command)
+		return !gateOn(g.db) && !needsReading(p.Str("cwd"), command)
 	}
 	return g.passed(method, p, cluster)
 }
@@ -292,7 +294,7 @@ func (g *commandGate) passed(method string, p Event, cluster bool) bool {
 		return true
 	}
 	if !gateOn(g.db) {
-		return !needsReading(p.str("cwd"), command)
+		return !needsReading(p.Str("cwd"), command)
 	}
 	v := g.last(method, p)
 	return v == gateSafe || v == gateUnsafe || v == gateCluster && cluster
@@ -307,7 +309,7 @@ func gateVerdict(raw []byte) (string, error) {
 	if json.Unmarshal(raw, &out) != nil || out["is_error"] == true {
 		return "", errors.New("gate: resposta inválida")
 	}
-	switch strings.Trim(strings.TrimSpace(out.str("result")), ".*`") {
+	switch strings.Trim(strings.TrimSpace(out.Str("result")), ".*`") {
 	case "SAFE":
 		return gateSafe, nil
 	case "UNSAFE":
@@ -331,7 +333,7 @@ func classifyAgain(ctx context.Context, root, command string) (string, error) {
 }
 
 func classifyClaude(ctx context.Context, model, command string) (string, error) {
-	raw, err := askClaude(ctx, model, gatePrompt, "Command as a JSON string:\n"+jsonText(command))
+	raw, err := askClaude(ctx, model, gatePrompt, "Command as a JSON string:\n"+base.JSON(command))
 	if err != nil {
 		return "", err
 	}
@@ -437,11 +439,11 @@ func shellBody(command string) string {
 func gateCommand(method string, p Event) string {
 	switch method {
 	case claudeTool:
-		if p.str("tool_name") == "Bash" {
-			return providerObject(p["input"]).str("command")
+		if p.Str("tool_name") == "Bash" {
+			return base.Map(p["input"]).Str("command")
 		}
 	case codexCommand:
-		return shellBody(p.str("command"))
+		return shellBody(p.Str("command"))
 	}
 	return ""
 }
@@ -465,7 +467,7 @@ func classifyWith(motor string, again bool) func(context.Context, string, string
 }
 
 func classifyCodex(ctx context.Context, root, command string) (string, error) {
-	raw, err := askCodex(ctx, gatePrompt, "Command as a JSON string:\n"+jsonText(command))
+	raw, err := askCodex(ctx, gatePrompt, "Command as a JSON string:\n"+base.JSON(command))
 	if err != nil {
 		return "", err
 	}
@@ -488,7 +490,7 @@ func askCodex(ctx context.Context, system, input string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return []byte(jsonText(Event{"result": answer})), nil
+	return []byte(base.JSON(Event{"result": answer})), nil
 }
 
 // smallModel remembers the id for an hour, so new versions are picked up.

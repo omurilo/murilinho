@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 type adminCase struct {
@@ -31,7 +33,7 @@ func adminFixture(t *testing.T) *adminCase {
 	t.Cleanup(func() { panelSlack, panelVerify, slackPeople = prevSlack, prevVerify, prevPeople })
 	slackPeople = &directory{names: map[string]string{}, at: map[string]time.Time{}}
 	panelVerify = func(_ string, e Event) (Event, error) {
-		return Event{"verified": e.str("candidate") == "certa", "approval_verification": true}, nil
+		return Event{"verified": e.Str("candidate") == "certa", "approval_verification": true}, nil
 	}
 	panelSlack = func(string) slackRequest {
 		return func(_ context.Context, who, method string, p map[string]any) (Event, error) {
@@ -72,7 +74,7 @@ func (c *adminCase) call(method, path string, body Event) (int, Event) {
 	c.Helper()
 	var in io.Reader
 	if body != nil {
-		in = strings.NewReader(jsonText(body))
+		in = strings.NewReader(base.JSON(body))
 	}
 	req, _ := http.NewRequest(method, c.srv.URL+path, in)
 	if body != nil {
@@ -102,7 +104,7 @@ func (c *adminCase) does(body Event) Event {
 }
 func (c *adminCase) refuses(body Event, why string) {
 	c.Helper()
-	if code, out := c.call("POST", "/api/admin", body); code != 409 || !strings.Contains(out.str("error"), why) {
+	if code, out := c.call("POST", "/api/admin", body); code != 409 || !strings.Contains(out.Str("error"), why) {
 		c.Fatal(body, code, out)
 	}
 }
@@ -134,8 +136,8 @@ func TestPanelAccess(t *testing.T) {
 		t.Fatal("granted")
 	}
 	out := c.does(grant(nil))
-	row := slackItems(out["access"])[0]
-	if row.str("name") != "Ana Souza" || !holds(c.db, "UANA0001", capRead) || panelTime(row["expires_at"]) < unixNow()+6*86400 || strings.Contains(jsonText(out), "certa") {
+	row := base.Items(out["access"])[0]
+	if row.Str("name") != "Ana Souza" || !holds(c.db, "UANA0001", capRead) || panelTime(row["expires_at"]) < unixNow()+6*86400 || strings.Contains(base.JSON(out), "certa") {
 		t.Fatal(out)
 	}
 	if c.count("SELECT count(*) FROM access_audit WHERE action='grant' AND source='panel'") != 1 {
@@ -146,7 +148,7 @@ func TestPanelAccess(t *testing.T) {
 	if holds(c.db, "UANA0001", capRead) {
 		t.Fatal("still there")
 	}
-	if code, out := c.call("GET", "/api/people?q=ana", nil); code != 200 || len(slackItems(out["people"])) != 1 || slackItems(out["people"])[0].str("id") != "UANA0001" {
+	if code, out := c.call("GET", "/api/people?q=ana", nil); code != 200 || len(base.Items(out["people"])) != 1 || base.Items(out["people"])[0].Str("id") != "UANA0001" {
 		t.Fatal(code, out)
 	}
 }
@@ -196,7 +198,7 @@ func TestPanelReminders(t *testing.T) {
 	if err := c.db.QueryRow("SELECT event FROM jobs WHERE event_key=?", fmt.Sprintf("reminder:%d", id)).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	if e := panelDecode(raw); !slackOwnerRequest(e) || e.str("text") != "conferir o job da madrugada" || e.thread() != "1798800000.000101" {
+	if e := base.Parse(raw); !slackOwnerRequest(e) || e.Str("text") != "conferir o job da madrugada" || eventThread(e) != "1798800000.000101" {
 		t.Fatal(raw)
 	}
 	c.refuses(update, "já disparou")
@@ -215,7 +217,7 @@ func TestPanelWatches(t *testing.T) {
 	}
 	c.does(create(pullURL))
 	out := c.does(create("https://acme.slack.com/archives/CGERAL01/p1798700000000100"))
-	list := slackItems(out["watches"])
+	list := base.Items(out["watches"])
 	if len(list) != 2 || c.count("SELECT count(*) FROM agent_watches WHERE url=? AND next>0", pullURL) != 1 || c.count("SELECT count(*) FROM agent_thread_watch WHERE channel='CGERAL01' AND root='1798700000.000100'") != 1 {
 		t.Fatal(out)
 	}
@@ -255,7 +257,7 @@ func TestPanelWorks(t *testing.T) {
 	d.does(workOpen, Event{"especialista": "desenvolvedor", "titulo": "Corrigir o filtro"})
 	group := func() string {
 		_, out := c.call("GET", "/api/works", nil)
-		return slackItems(out["works"])[0].str("group")
+		return base.Items(out["works"])[0].Str("group")
 	}
 	// The fixture's request stopped for review, and that is the owner's turn.
 	if group() != groupOwner {
@@ -272,7 +274,7 @@ func TestPanelWorks(t *testing.T) {
 	}
 	d.does(workPlan, planOf(nil))
 	code, out := c.call("GET", "/api/works/1", nil)
-	if code != 200 || providerObject(out["plan"]).str("summary") == "" || len(slackItems(out["jobs"])) != 1 || out["done"] != 1.0 || out.str("phase") != "Implementar" {
+	if code != 200 || base.Map(out["plan"]).Str("summary") == "" || len(base.Items(out["jobs"])) != 1 || out["done"] != 1.0 || out.Str("phase") != "Implementar" {
 		t.Fatal(out)
 	}
 	d.does(workPhase, step("encerrar", "", "desistiu"))
@@ -295,11 +297,11 @@ func TestPanelMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, a := providerObject(m["requests"]), providerObject(m["approvals"])
+	r, a := base.Map(m["requests"]), base.Map(m["approvals"])
 	last := m["series"].([]Event)[6]
 	// What the controller closed by itself is nobody's answer time.
 	if r["total"] != 1 || r["median"] != 60.0 || r["wait_median"] != 4.0 || r["without_asking"] != 0 || a["total"] != 2 || a["approved"] != 1 || a["answer_median"] != 30.0 || last["requests"] != 1 || last["output"] != 50 || last["released"] != 1 {
-		t.Fatal(jsonText(m))
+		t.Fatal(base.JSON(m))
 	}
 }
 

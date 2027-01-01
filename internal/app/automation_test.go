@@ -2,12 +2,13 @@ package app
 
 import (
 	"context"
-	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestAutomationConfig(t *testing.T) {

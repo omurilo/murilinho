@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // An approval nobody answered is not a refusal. The request stops with its own
@@ -36,17 +38,17 @@ func lapsedBefore(db *sql.DB, job int64) bool {
 // returns an empty string. Everything the panel requires still applies.
 func renewCheck(tx *sql.Tx, job Event, aid int64) (string, error) {
 	const moved = "O pedido já andou ou foi encerrado."
-	if !panelOwner(panelDecode(job.str("event"))) {
+	if !panelOwner(base.Parse(job.Str("event"))) {
 		return "Peça de novo na conversa.", nil
 	}
-	if job.str("status") != "needs_review" || job.str("error") != causeLapsed {
+	if job.Str("status") != "needs_review" || job.Str("error") != causeLapsed {
 		return moved, nil
 	}
 	last, err := panelOne(tx, "SELECT id,status,provider_run_id FROM task_authorizations WHERE job_id=? AND scope=? ORDER BY id DESC LIMIT 1", job["id"], nativeScope)
 	if err != nil {
 		return "", err
 	}
-	if panelNum(last["id"]) != aid || last.str("status") != "expired" {
+	if panelNum(last["id"]) != aid || last.Str("status") != "expired" {
 		return moved, nil
 	}
 	// Steps of the interrupted run are covered by the renewal. Older ones are not.
@@ -109,14 +111,14 @@ func (r Runtime) lapse(ctx context.Context, api slackRequest) error {
 		if err != nil {
 			return err
 		}
-		origin = panelDecode(row.str("event"))
+		origin = base.Parse(row.Str("event"))
 		why, err = renewCheck(tx, row, aid)
 		return err
 	}); err != nil {
 		return err
 	}
-	e := panelDecode(raw)
-	update := Event{"channel": e.str("channel"), "ts": e.str("delivery_ts")}
+	e := base.Parse(raw)
+	update := Event{"channel": e.Str("channel"), "ts": e.Str("delivery_ts")}
 	if why == "" {
 		update["text"] = fmt.Sprintf("%s Pedido #%d · Aprovação #%d", renewNotice, job, aid)
 		update["blocks"] = renewBlocks(lapsedText(renewNotice, body), aid)
@@ -163,13 +165,13 @@ func (r Runtime) lapse(ctx context.Context, api slackRequest) error {
 // pending action asks for approval again.
 func renewClick(ctx context.Context, db *sql.DB, p Event) Event {
 	a, user := slackButton(p)
-	channel, ts := slackMap(p["channel"]).str("id"), slackMap(p["container"]).str("message_ts")
-	if a == nil || db == nil || user != owner || !ownerHome(channel) || a.str("action_id") != "approval_renew" {
+	channel, ts := base.Map(p["channel"]).Str("id"), base.Map(p["container"]).Str("message_ts")
+	if a == nil || db == nil || user != owner || !ownerHome(channel) || a.Str("action_id") != "approval_renew" {
 		return nil
 	}
-	v := a.str("value")
+	v := a.Str("value")
 	aid, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || aid <= 0 || strconv.FormatInt(aid, 10) != v || a.str("block_id") != "approval_"+v {
+	if err != nil || aid <= 0 || strconv.FormatInt(aid, 10) != v || a.Str("block_id") != "approval_"+v {
 		return nil
 	}
 	tx, err := db.BeginTx(ctx, nil)

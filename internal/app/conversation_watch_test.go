@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"strings"
 	"testing"
+
+	"murilinho/internal/base"
 )
 
 func TestWatchTarget(t *testing.T) {
@@ -78,7 +80,7 @@ func TestWatchDMPrivateBatch(t *testing.T) {
 	}
 	var body, raw string
 	var n int
-	if err := db.QueryRow("SELECT count(*),response,event FROM jobs WHERE kind='system_notice'").Scan(&n, &body, &raw); err != nil || n != 1 || count != 4 || !strings.Contains(body, "2 novas mensagens") || !strings.Contains(body, "D123/p1700000001000001") || strings.Contains(body+raw, "secret detail") || panelDecode(raw).str("channel") != botDM || panelDecode(raw).thread() != e.thread() {
+	if err := db.QueryRow("SELECT count(*),response,event FROM jobs WHERE kind='system_notice'").Scan(&n, &body, &raw); err != nil || n != 1 || count != 4 || !strings.Contains(body, "2 novas mensagens") || !strings.Contains(body, "D123/p1700000001000001") || strings.Contains(body+raw, "secret detail") || base.Parse(raw).Str("channel") != botDM || eventThread(base.Parse(raw)) != eventThread(e) {
 		t.Fatal(err, count, n, body)
 	}
 	delete(e, "attachments")

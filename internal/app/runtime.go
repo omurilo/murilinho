@@ -7,13 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 //go:embed assets/schema.sql
@@ -38,7 +39,6 @@ func obj(v any) Event {
 	}
 	return Event{}
 }
-func jsonText(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 func initDB(db *sql.DB) error {
 	if err := migrate(db, migrations); err != nil {
@@ -127,27 +127,27 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 		return errors.New("não foi possível validar o bot Slack")
 	}
 	user, err := s.UserRead(ctx, "auth.test", nil)
-	if err != nil || bot.str("team_id") != user.str("team_id") || user.has("bot_id") || !bot.has("bot_id") {
+	if err != nil || bot.Str("team_id") != user.Str("team_id") || user.Has("bot_id") || !bot.Has("bot_id") {
 		return errors.New("confira as identidades do bot e do usuário no mesmo workspace")
 	}
-	dm, err := s.Call(ctx, "conversations.open", map[string]any{"users": user.str("user_id")})
+	dm, err := s.Call(ctx, "conversations.open", map[string]any{"users": user.Str("user_id")})
 	if err != nil {
 		return errors.New("falha ao identificar a DM do bot")
 	}
-	id := identity{Owner: user.str("user_id"), Bot: bot.str("user_id"), Team: bot.str("team_id"), DM: obj(dm["channel"]).str("id"), Name: bot.str("user"), App: bot.str("app_id")}
+	id := identity{Owner: user.Str("user_id"), Bot: bot.Str("user_id"), Team: bot.Str("team_id"), DM: obj(dm["channel"]).Str("id"), Name: bot.Str("user"), App: bot.Str("app_id")}
 	if id.Name == "" {
 		id.Name = "Murilinho"
 	}
 	id.Self, _ = s.DiscoverSelf(ctx, id.Owner)
 	if id.App == "" {
-		if result, err := s.Call(ctx, "bots.info", Event{"bot": bot.str("bot_id")}); err == nil {
-			id.App = obj(result["bot"]).str("app_id")
+		if result, err := s.Call(ctx, "bots.info", Event{"bot": bot.Str("bot_id")}); err == nil {
+			id.App = obj(result["bot"]).Str("app_id")
 		}
 	}
 	if id.App == "" && id.DM != "" {
 		// Some installations expose the app identity only on our own posts.
 		if recent, err := s.Call(ctx, "conversations.history", Event{"channel": id.DM, "limit": 15}); err == nil {
-			id.App = ownPostApp(recent, id.Bot, bot.str("bot_id"))
+			id.App = ownPostApp(recent, id.Bot, bot.Str("bot_id"))
 		}
 	}
 	path := filepath.Join(root, "identity.json")
@@ -226,11 +226,11 @@ func ownPostApp(recent Event, user, bot string) string {
 	if user == "" || bot == "" {
 		return ""
 	}
-	for _, m := range slackItems(recent["messages"]) {
-		if m.str("user") != user || m.str("bot_id") != bot {
+	for _, m := range base.Items(recent["messages"]) {
+		if m.Str("user") != user || m.Str("bot_id") != bot {
 			continue
 		}
-		for _, app := range []string{m.str("app_id"), obj(m["bot_profile"]).str("app_id")} {
+		for _, app := range []string{m.Str("app_id"), obj(m["bot_profile"]).Str("app_id")} {
 			if strings.HasPrefix(app, "A") && slackID.MatchString(app) {
 				return app
 			}

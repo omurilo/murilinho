@@ -9,26 +9,28 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func (r Runtime) observe(job, run int64, v Event) error {
-	kind := v.str("type")
+	kind := v.Str("type")
 	return transaction(r.DB, func(tx *sql.Tx) error {
 		now := unixNow()
 		switch kind {
 		case "rate_limit_event":
 			return recordRateEvent(tx, obj(v["rate_limit_info"]), int64(now))
 		case "thread.started", "system":
-			sid := v.str("thread_id")
+			sid := v.Str("thread_id")
 			if sid == "" {
-				sid = v.str("session_id")
+				sid = v.Str("session_id")
 			}
 			if sid != "" {
 				_, err := tx.Exec("UPDATE job_runs SET session_id=?,heartbeat=?,stage='Sessão conectada' WHERE id=?", sid, now, run)
 				return err
 			}
 		case "murilinho.turn":
-			_, err := tx.Exec("UPDATE live_turns SET active=? WHERE job_id=?", v.has("active"), job)
+			_, err := tx.Exec("UPDATE live_turns SET active=? WHERE job_id=?", v.Has("active"), job)
 			return err
 		case "item.started", "item.completed":
 			return observeItem(tx, job, run, obj(v["item"]), kind == "item.completed")
@@ -36,7 +38,7 @@ func (r Runtime) observe(job, run int64, v Event) error {
 			blocks, _ := obj(v["message"])["content"].([]any)
 			for _, block := range blocks {
 				item := obj(block)
-				if err := observeItem(tx, job, run, item, item.str("type") == "tool_result"); err != nil {
+				if err := observeItem(tx, job, run, item, item.Str("type") == "tool_result"); err != nil {
 					return err
 				}
 			}
@@ -45,14 +47,14 @@ func (r Runtime) observe(job, run int64, v Event) error {
 	})
 }
 func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
-	kind := item.str("type")
-	id := item.str("id")
+	kind := item.Str("type")
+	id := item.Str("id")
 	now := unixNow()
 	if kind == "agent_message" || kind == "text" {
 		if !complete && kind != "text" {
 			return nil
 		}
-		msg, _ := splitHandoff(item.str("text"))
+		msg, _ := splitHandoff(item.Str("text"))
 		if msg == "" {
 			return nil
 		}
@@ -60,7 +62,7 @@ func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
 		return err
 	}
 	if kind == "tool_result" {
-		id = item.str("tool_use_id")
+		id = item.Str("tool_use_id")
 	}
 	if id == "" {
 		return nil
@@ -68,7 +70,7 @@ func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
 	state := "running"
 	if complete {
 		state = "completed"
-		if item.str("status") == "failed" || item.has("is_error") || item.has("exit_code") {
+		if item.Str("status") == "failed" || item.Has("is_error") || item.Has("exit_code") {
 			state = "failed"
 		}
 	}
@@ -103,7 +105,7 @@ func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
 	// The result of a tool arrives without its command, so the note left by the
 	// command decides whether that output may be kept.
 	if _, err := tx.Exec(`INSERT INTO execution_payloads(run_id,provider_id,job_id,input_text,output_text,cwd,kind,redacted,input_truncated,output_truncated,note,updated)
- VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,provider_id) DO UPDATE SET output_text=CASE WHEN execution_payloads.note<>'' THEN '' ELSE excluded.output_text END,redacted=max(execution_payloads.redacted,excluded.redacted),output_truncated=excluded.output_truncated,updated=excluded.updated`, run, id, job, input, output, panelText(item.str("cwd"), 512), kind, masked || hidIn || hidOut || note != "", cutIn, cutOut, note, now); err != nil {
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id,provider_id) DO UPDATE SET output_text=CASE WHEN execution_payloads.note<>'' THEN '' ELSE excluded.output_text END,redacted=max(execution_payloads.redacted,excluded.redacted),output_truncated=excluded.output_truncated,updated=excluded.updated`, run, id, job, input, output, panelText(item.Str("cwd"), 512), kind, masked || hidIn || hidOut || note != "", cutIn, cutOut, note, now); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("UPDATE job_runs SET tool_seen=1,heartbeat=?,stage=? WHERE id=?", now, op, run); err != nil {
@@ -155,7 +157,7 @@ func queueReview(tx *sql.Tx, j Job, cause string) error {
 	case cause == "reconciled":
 		msg = "Conferência concluída. Revise o resultado antes de continuar."
 	}
-	_, err = tx.Exec("INSERT OR IGNORE INTO review_notifications(key,job_id,reason,message,events,created) VALUES(?,?,?,?,?,?)", fmt.Sprintf("go-%d-%d-%s", j.ID, generation, cause), j.ID, cause, msg, jsonText(j.Events), unixNow())
+	_, err = tx.Exec("INSERT OR IGNORE INTO review_notifications(key,job_id,reason,message,events,created) VALUES(?,?,?,?,?,?)", fmt.Sprintf("go-%d-%d-%s", j.ID, generation, cause), j.ID, cause, msg, base.JSON(j.Events), unixNow())
 	return err
 }
 
@@ -187,23 +189,23 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 		return err
 	}
 	e := events[0]
-	ch, thread := e.destination()
+	ch, thread := eventDestination(e)
 	if slackPersonal(e) {
 		ch = botDM
 		thread = ""
-		_ = r.DB.QueryRow("SELECT thread_ts FROM thread_routes WHERE conversation=?", e.conversation()).Scan(&thread)
+		_ = r.DB.QueryRow("SELECT thread_ts FROM thread_routes WHERE conversation=?", eventConversation(e)).Scan(&thread)
 	}
 	var port string
 	_ = r.DB.QueryRow("SELECT value FROM config WHERE key='monitor_port'").Scan(&port)
-	base := "http://127.0.0.1:" + port
-	if remote, err := remoteRPC(r.Root, Event{"action": "status"}); err == nil && remote.has("ready") && strings.HasPrefix(remote.str("url"), "https://") {
-		base = strings.TrimSuffix(remote.str("url"), "/")
+	page := "http://127.0.0.1:" + port
+	if remote, err := remoteRPC(r.Root, Event{"action": "status"}); err == nil && remote.Has("ready") && strings.HasPrefix(remote.Str("url"), "https://") {
+		page = strings.TrimSuffix(remote.Str("url"), "/")
 	}
-	subject := strings.NewReplacer("<", "", " >", "", ">", "", "@", "", "\n", " ").Replace(panelClean(e.str("text"), 100))
-	body := fmt.Sprintf("⚠️ Pedido #%d em revisão · %s\n%s. %s\n<%s/#job-%d|Abrir detalhes>", id, subject, reason, msg, base, id)
+	subject := strings.NewReplacer("<", "", " >", "", ">", "", "@", "", "\n", " ").Replace(panelClean(e.Str("text"), 100))
+	body := fmt.Sprintf("⚠️ Pedido #%d em revisão · %s\n%s. %s\n<%s/#job-%d|Abrir detalhes>", id, subject, reason, msg, page, id)
 	blocks := []Event{{"type": "markdown", "text": body}}
 	if reason == causeTime {
-		body = fmt.Sprintf("⏱️ Pedido #%d parou pelo tempo · %s\n%s\n<%s/#job-%d|Abrir detalhes>", id, subject, msg, base, id)
+		body = fmt.Sprintf("⏱️ Pedido #%d parou pelo tempo · %s\n%s\n<%s/#job-%d|Abrir detalhes>", id, subject, msg, page, id)
 		blocks = []Event{{"type": "markdown", "text": body}}
 		if ownerHome(ch) && panelOwner(e) {
 			blocks = continueBlocks(body, id)
@@ -272,10 +274,10 @@ func noticePosted(ctx context.Context, call func(context.Context, string, map[st
 		if err != nil {
 			return "", err
 		}
-		for _, m := range slackItems(page["messages"]) {
-			text := m.str("text")
-			if m.str("user") == botUser && slackTime(m["ts"]) >= since && (strings.Contains(text, fmt.Sprintf("Pedido #%d em revisão", id)) || strings.Contains(text, fmt.Sprintf("Pedido #%d parou pelo tempo", id))) {
-				return m.str("ts"), nil
+		for _, m := range base.Items(page["messages"]) {
+			text := m.Str("text")
+			if m.Str("user") == botUser && slackTime(m["ts"]) >= since && (strings.Contains(text, fmt.Sprintf("Pedido #%d em revisão", id)) || strings.Contains(text, fmt.Sprintf("Pedido #%d parou pelo tempo", id))) {
+				return m.Str("ts"), nil
 			}
 		}
 		next := slackNext(page)
@@ -310,11 +312,11 @@ func reviewNotice(ctx context.Context, call func(context.Context, string, map[st
 		p.Text += "\nOrigem: <#" + p.Channel + ">"
 		p.Blocks = []Event{{"type": "markdown", "text": p.Text}}
 	}
-	p.Channel, p.Thread = botDM, e.str("mirror_thread_ts")
+	p.Channel, p.Thread = botDM, e.Str("mirror_thread_ts")
 	return send(ctx, p)
 }
 func (r Runtime) mark(ctx context.Context, s Slack, e Event, warning bool) {
-	if e.str("kind") == "system_notice" || e.has("_menu_click") {
+	if e.Str("kind") == "system_notice" || e.Has("_menu_click") {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -325,9 +327,9 @@ func (r Runtime) mark(ctx context.Context, s Slack, e Event, warning bool) {
 	}
 	for _, prev := range []string{"eyes", "warning", "white_check_mark"} {
 		if prev != name {
-			_, _ = s.Call(ctx, "reactions.remove", Event{"channel": e.str("channel"), "timestamp": e.str("ts"), "name": prev})
+			_, _ = s.Call(ctx, "reactions.remove", Event{"channel": e.Str("channel"), "timestamp": e.Str("ts"), "name": prev})
 		}
 	}
 	_ = s.React(ctx, e, name)
-	_, _ = s.Call(ctx, "assistant.threads.setStatus", Event{"channel_id": e.str("channel"), "thread_ts": e.thread(), "status": ""})
+	_, _ = s.Call(ctx, "assistant.threads.setStatus", Event{"channel_id": e.Str("channel"), "thread_ts": eventThread(e), "status": ""})
 }

@@ -5,10 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 type Runtime struct {
@@ -72,15 +73,15 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 				}
 			}
 		}
-		p += "\nREVISAO=" + jsonText(Event{"notes": notes, "verified_steps": steps, "tool_permission_confirmed": permission})
+		p += "\nREVISAO=" + base.JSON(Event{"notes": notes, "verified_steps": steps, "tool_permission_confirmed": permission})
 	}
 	p += "\nFinalize com <murilinho_context_v1> seguido de JSON factual com outcome (completed, blocked ou needs_review), title (título curto e específico do assunto em português, até 65 caracteres, sem dados privados), objective, summary e listas decisions, completed, pending e references, sem raciocínio interno ou segredos, e feche com </murilinho_context_v1>."
 	e := j.Events[len(j.Events)-1]
 	p += r.agentContext(e)
-	if slackOwnerRequest(e) && e.has("_reminder") {
+	if slackOwnerRequest(e) && e.Has("_reminder") {
 		p += reminderDuePrompt
 	}
-	if e.has("_dm_context_next") {
+	if e.Has("_dm_context_next") {
 		bin, _ := os.Executable()
 		quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 		p += fmt.Sprintf("\nSe faltar contexto, use (cd %s && %s dm-context %d '<next_page>') e pare assim que bastar.", quote(r.Root), quote(bin), j.ID)
@@ -88,7 +89,7 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 	if !slackOwnerRequest(e) {
 		p += guestTalkPrompt
 	}
-	return p + "\nCONTEXTO_COMPARTILHADO_DO_ASSUNTO=" + shared + "\nHISTORICO_SLACK=" + jsonText(history) + "\nEVENTOS=" + jsonText(j.Events)
+	return p + "\nCONTEXTO_COMPARTILHADO_DO_ASSUNTO=" + shared + "\nHISTORICO_SLACK=" + base.JSON(history) + "\nEVENTOS=" + base.JSON(j.Events)
 }
 func splitHandoff(s string) (string, Event) {
 	out := Event{}
@@ -98,8 +99,8 @@ func splitHandoff(s string) (string, Event) {
 		var h Event
 		if closed && json.Unmarshal([]byte(body), &h) == nil {
 			for _, k := range []string{"objective", "summary", "outcome", "title"} {
-				if h.str(k) != "" {
-					out[k] = base.SafeText(h.str(k), 600)
+				if h.Str(k) != "" {
+					out[k] = base.SafeText(h.Str(k), 600)
 				}
 			}
 			for _, k := range []string{"decisions", "completed", "pending", "references"} {

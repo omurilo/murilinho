@@ -39,8 +39,3 @@ func Phase(now time.Time) string {
 	}
 	return "unknown"
 }
-
-// object is a JSON object of the window.
-type object map[string]any
-
-func (o object) str(k string) string { v, _ := o[k].(string); return v }

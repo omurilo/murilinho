@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func gateAction(command string) Event {
@@ -161,11 +163,11 @@ func TestGateDangerRun(t *testing.T) {
 		t.Fatal("a blocked command was offered for approval")
 	}
 	ok, err := deliverOne(context.Background(), db, func(_ context.Context, p SlackPost) (Receipt, error) {
-		shown := panelJSON(p.Blocks)
+		shown := base.JSON(p.Blocks)
 		if p.Channel != botDM || strings.Contains(shown, "button") || strings.Contains(shown, "Aprovação #") || !strings.Contains(shown, "prompt injection") || !strings.Contains(shown, "ajustar regra") || !strings.Contains(shown, "Expira em nada") {
 			t.Error(shown)
 		}
-		if len(p.Blocks) != 1 || p.Blocks[0].str("type") != "rich_text" || len(p.Plain) != 1 {
+		if len(p.Blocks) != 1 || p.Blocks[0].Str("type") != "rich_text" || len(p.Plain) != 1 {
 			t.Error("the command must be shown literally")
 		}
 		return Receipt{OK: true, TS: "1.1"}, nil

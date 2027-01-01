@@ -20,8 +20,8 @@ func delegateRead(tx *sql.Tx, id int64, now float64) error {
 		return err
 	}
 	e, ok := parseEvent(raw)
-	action, _ := e.decision()
-	if !ok || action != "ai" || !e.independent() {
+	action, _ := eventDecision(e)
+	if !ok || action != "ai" || !isIndependent(e) {
 		return fmt.Errorf("pedido não elegível")
 	}
 	_, err := tx.Exec("INSERT INTO go_background VALUES(?,?)", id, now)
@@ -46,7 +46,7 @@ func claimRead(tx *sql.Tx, now float64) (*Job, error) {
 		return nil, err
 	}
 	e, ok := parseEvent(raw)
-	if !ok || !e.independent() || e.conversation() != j.Conversation {
+	if !ok || !isIndependent(e) || eventConversation(e) != j.Conversation {
 		return nil, quarantine(tx, j.ID, causeEvent)
 	}
 	j.Events = []Event{e}
@@ -133,7 +133,7 @@ func (d Dispatcher) work(ctx context.Context, j Job) (err error) {
 	fn := d.Foreground
 	if j.Background {
 		fn = d.readQueue
-		if !independentRead.MatchString(strings.TrimSpace(strings.ToLower(mention.ReplaceAllString(j.Events[0].str("text"), "")))) {
+		if !independentRead.MatchString(strings.TrimSpace(strings.ToLower(mention.ReplaceAllString(j.Events[0].Str("text"), "")))) {
 			fn = d.Investigation
 		}
 	}

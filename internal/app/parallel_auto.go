@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"murilinho/internal/base"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 // A message that only asks something does not need the thread's turn. A small
@@ -39,7 +40,7 @@ func consultVerdict(raw []byte) (bool, error) {
 	if json.Unmarshal(raw, &out) != nil || out["is_error"] == true {
 		return false, errors.New("consulta: resposta inválida")
 	}
-	switch strings.Trim(strings.TrimSpace(out.str("result")), ".*`") {
+	switch strings.Trim(strings.TrimSpace(out.Str("result")), ".*`") {
 	case "CONSULT":
 		return true, nil
 	case "WAIT":
@@ -51,7 +52,7 @@ func consultVerdict(raw []byte) (bool, error) {
 // classifyConsult takes two readings to say yes. A request for a change that
 // ran as a consultation would come back undone, and the owner would repeat it.
 func classifyConsult(ctx context.Context, motor, message string, unfinished []string) (bool, error) {
-	input := "Messages as JSON:\n" + jsonText(Event{"unfinished_requests": unfinished, "new_message": message})
+	input := "Messages as JSON:\n" + base.JSON(Event{"unfinished_requests": unfinished, "new_message": message})
 	for _, again := range []bool{false, true} {
 		raw, err := askSmall(ctx, motor, again, consultPrompt, input)
 		if err != nil {
@@ -66,7 +67,7 @@ func classifyConsult(ctx context.Context, motor, message string, unfinished []st
 
 // consults reports whether a waiting request may run now as a consultation.
 func (r Runtime) consults(ctx context.Context, id int64, e Event) bool {
-	text := strings.TrimSpace(base.SafeText(e.str("text"), 2000))
+	text := strings.TrimSpace(base.SafeText(e.Str("text"), 2000))
 	if text == "" || standaloneAgentEvent(e) {
 		return false
 	}

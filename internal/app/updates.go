@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
-	"murilinho/internal/release"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
+	"murilinho/internal/release"
 )
 
 func updateStatus(tx *sql.Tx, root string) string {

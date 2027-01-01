@@ -5,9 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
-	"murilinho/internal/escuta"
-	"murilinho/internal/release"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -16,6 +13,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"murilinho/internal/base"
+	"murilinho/internal/escuta"
+	"murilinho/internal/release"
 
 	"golang.org/x/term"
 )

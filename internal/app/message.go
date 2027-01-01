@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"murilinho/internal/release"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +16,9 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
+	"murilinho/internal/release"
 )
 
 // The message tool must outlive the longest approval, or a late yes would send
@@ -107,10 +109,10 @@ func serveMessages(ctx context.Context, db *sql.DB, run int64, onlyWork bool, in
 		if json.Unmarshal(scan.Bytes(), &msg) != nil || msg["id"] == nil {
 			continue
 		}
-		id, p := msg["id"], providerObject(msg["params"])
-		switch msg.str("method") {
+		id, p := msg["id"], base.Map(msg["params"])
+		switch msg.Str("method") {
 		case "initialize":
-			version := p.str("protocolVersion")
+			version := p.Str("protocolVersion")
 			if version == "" {
 				version = "2025-06-18"
 			}
@@ -123,7 +125,7 @@ func serveMessages(ctx context.Context, db *sql.DB, run int64, onlyWork bool, in
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				ok, text := relayMessage(ctx, db, run, Event{"tool": p.str("name"), "input": p["arguments"]})
+				ok, text := relayMessage(ctx, db, run, Event{"tool": p.Str("name"), "input": p["arguments"]})
 				reply(id, "result", Event{"content": []Event{{"type": "text", "text": text}}, "isError": !ok})
 			}()
 		default:
@@ -135,7 +137,7 @@ func serveMessages(ctx context.Context, db *sql.DB, run int64, onlyWork bool, in
 
 func relayMessage(ctx context.Context, db *sql.DB, run int64, request Event) (bool, string) {
 	const closed = "O pedido já terminou. Nada foi enviado."
-	res, err := db.ExecContext(ctx, "INSERT INTO outgoing_messages(job_id,run_id,request,created,updated) SELECT job_id,id,?,?,? FROM job_runs WHERE id=? AND finished IS NULL", jsonText(request), panelNow(), panelNow(), run)
+	res, err := db.ExecContext(ctx, "INSERT INTO outgoing_messages(job_id,run_id,request,created,updated) SELECT job_id,id,?,?,? FROM job_runs WHERE id=? AND finished IS NULL", base.JSON(request), panelNow(), panelNow(), run)
 	if err != nil {
 		return false, "O controlador não recebeu a solicitação. Nada foi enviado."
 	}
@@ -238,7 +240,7 @@ func (m messenger) next(ctx context.Context) {
 		return
 	}
 	state := "done"
-	text, err := m.handle(ctx, id, panelDecode(raw))
+	text, err := m.handle(ctx, id, base.Parse(raw))
 	if err != nil {
 		state, text = "failed", err.Error()
 	}
@@ -246,37 +248,37 @@ func (m messenger) next(ctx context.Context) {
 }
 
 func (m messenger) handle(ctx context.Context, id int64, request Event) (string, error) {
-	in := providerObject(request["input"])
-	if workTool(request.str("tool")) {
+	in := base.Map(request["input"])
+	if workTool(request.Str("tool")) {
 		if m.works == nil {
 			return "", errors.New("Este pedido não usa trabalhos. Siga sem eles.")
 		}
-		return m.works.handle(ctx, request.str("tool"), in)
+		return m.works.handle(ctx, request.Str("tool"), in)
 	}
 	if m.onlyWork {
 		return "", errors.New("Ferramenta indisponível para este pedido.")
 	}
-	switch request.str("tool") {
+	switch request.Str("tool") {
 	case messageFind:
-		return m.find(ctx, in.str("nome"))
+		return m.find(ctx, in.Str("nome"))
 	case reminderSet:
 		return m.remind(in, time.Now())
 	case reminderList:
 		return reminderRows(m.db)
 	case reminderCancel:
-		return reminderDrop(m.db, in.str("numero"))
+		return reminderDrop(m.db, in.Str("numero"))
 	case messageSend, messageEdit:
 	case messageDelete:
-		return m.remove(ctx, in.str("canal"), in.str("ts"))
+		return m.remove(ctx, in.Str("canal"), in.Str("ts"))
 	default:
 		return "", errors.New("Ferramenta desconhecida.")
 	}
-	edit := request.str("tool") == messageEdit
-	target, ts := in.str("destino"), in.str("thread_ts")
+	edit := request.Str("tool") == messageEdit
+	target, ts := in.Str("destino"), in.Str("thread_ts")
 	if edit {
-		target, ts = in.str("canal"), in.str("ts")
+		target, ts = in.Str("canal"), in.Str("ts")
 	}
-	text, as, file := strings.TrimSpace(in.str("texto")), in.str("como"), in.str("arquivo")
+	text, as, file := strings.TrimSpace(in.Str("texto")), in.Str("como"), in.Str("arquivo")
 	if as == "" {
 		as = "bot"
 	}
@@ -293,7 +295,7 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 		return "", fmt.Errorf("A mensagem passa de %d caracteres e não caberia inteira na aprovação. Encurte ou divida.", messageLimit)
 	case credentialShape.MatchString(text):
 		return "", errors.New("O texto parece conter uma credencial. Nada foi enviado.")
-	case !edit && as == "bot" && target == m.origin.str("channel") && ts == m.origin.thread():
+	case !edit && as == "bot" && target == m.origin.Str("channel") && ts == eventThread(m.origin):
 		return "", errors.New("Esta é a thread do pedido. Use a resposta final, que o controlador publica.")
 	}
 	identity := map[string]string{"bot": "bot_token", "dono": "token_send"}[as]
@@ -332,11 +334,11 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 		return "", errors.New("O arquivo mudou depois da aprovação. Nada foi enviado.")
 	}
 	slot, err := m.api(send, "bot_token", "files.getUploadURLExternal", Event{"filename": attached.name, "length": attached.size})
-	if err == nil && slot.str("file_id") == "" {
+	if err == nil && slot.Str("file_id") == "" {
 		err = errors.New("slack:request")
 	}
 	if err == nil {
-		if e := putFile(send, slot.str("upload_url"), data); e != nil {
+		if e := putFile(send, slot.Str("upload_url"), data); e != nil {
 			return "", errors.New("Não consegui subir o arquivo: " + e.Error() + ". Nada foi enviado.")
 		}
 	}
@@ -351,7 +353,7 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 	if err != nil {
 		return "", err
 	}
-	params := Event{"files": []Event{{"id": slot.str("file_id"), "title": attached.name}}, "channel_id": channel}
+	params := Event{"files": []Event{{"id": slot.Str("file_id"), "title": attached.name}}, "channel_id": channel}
 	if ts != "" {
 		params["thread_ts"] = ts
 	}
@@ -370,11 +372,11 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 func (m messenger) attachment(name string) (outgoing, []byte, error) {
 	_, out := jobFiles(m.root, m.job)
 	dir, err := filepath.EvalSymlinks(out)
-	base, rootErr := filepath.EvalSymlinks(engineDir(m.root))
+	filesRoot, rootErr := filepath.EvalSymlinks(engineDir(m.root))
 	switch {
 	case m.root == "" || name != filepath.Base(name) || strings.HasPrefix(name, "."):
 		return outgoing{}, nil, errors.New("Informe só o nome de um arquivo da pasta de saída deste pedido. Nada foi enviado.")
-	case err != nil || rootErr != nil || dir != filepath.Join(base, "files", fmt.Sprint(m.job), "saida"):
+	case err != nil || rootErr != nil || dir != filepath.Join(filesRoot, "files", fmt.Sprint(m.job), "saida"):
 		return outgoing{}, nil, errors.New("Não achei a pasta de saída deste pedido. Nada foi enviado.")
 	}
 	path := filepath.Join(out, name)
@@ -404,9 +406,9 @@ func (m messenger) remove(ctx context.Context, channel, ts string) (string, erro
 	// The owner reads what will disappear. Without it there is nothing to approve.
 	text := ""
 	r, err := m.api(ctx, "bot_token", "conversations.replies", Event{"channel": channel, "ts": ts, "latest": ts, "oldest": ts, "inclusive": true, "limit": 1})
-	for _, item := range slackItems(r["messages"]) {
-		if err == nil && item.str("ts") == ts {
-			if text = strings.TrimSpace(item.str("text")); text == "" {
+	for _, item := range base.Items(r["messages"]) {
+		if err == nil && item.Str("ts") == ts {
+			if text = strings.TrimSpace(item.Str("text")); text == "" {
 				text = "(mensagem sem texto)"
 			}
 		}
@@ -443,7 +445,7 @@ func (m messenger) allowed(p Event) bool {
 	if permissionMode(m.db) == modeAdmin && !m.consult {
 		return true
 	}
-	if p.str("as") == "bot" && !p.has("delete") && !p.has("file") && runApproved(m.db, m.run, messageMethod, Event{}) {
+	if p.Str("as") == "bot" && !p.Has("delete") && !p.Has("file") && runApproved(m.db, m.run, messageMethod, Event{}) {
 		return true
 	}
 	return m.approve != nil && m.approve(p)
@@ -493,22 +495,22 @@ func (m messenger) describe(ctx context.Context, identity, target string) (perso
 	if strings.ContainsAny(target[:1], "CGD") {
 		person = ""
 		r, e := m.api(ctx, identity, "conversations.info", Event{"channel": target})
-		c := slackMap(r["channel"])
+		c := base.Map(r["channel"])
 		if target[0] == 'D' {
-			if e != nil || !messageTarget.MatchString(c.str("user")) {
+			if e != nil || !messageTarget.MatchString(c.Str("user")) {
 				return "", "", errors.New("Não consegui conferir de quem é essa conversa. Use o ID da pessoa. Nada foi enviado.")
 			}
-			person = c.str("user")
+			person = c.Str("user")
 		} else {
-			if e == nil && c.str("name") != "" {
-				where = "#" + c.str("name")
+			if e == nil && c.Str("name") != "" {
+				where = "#" + c.Str("name")
 			}
 			return "", where, nil
 		}
 	}
 	for _, who := range []string{"bot_token", "token"} {
 		r, e := m.api(ctx, who, "users.info", Event{"user": person})
-		if u := slackMap(r["user"]); e == nil && u != nil {
+		if u := base.Map(r["user"]); e == nil && u != nil {
 			where = personName(u)
 			break
 		}
@@ -517,8 +519,8 @@ func (m messenger) describe(ctx context.Context, identity, target string) (perso
 }
 
 func personName(u Event) string {
-	p := slackMap(u["profile"])
-	for _, v := range []string{p.str("real_name"), u.str("real_name"), p.str("display_name"), u.str("name")} {
+	p := base.Map(u["profile"])
+	for _, v := range []string{p.Str("real_name"), u.Str("real_name"), p.Str("display_name"), u.Str("name")} {
 		if v = strings.Join(strings.Fields(v), " "); v != "" {
 			return v
 		}
@@ -533,7 +535,7 @@ func (m messenger) post(ctx context.Context, id int64, identity string, p Event)
 
 // deliver also tells which conversation received the message.
 func (m messenger) deliver(ctx context.Context, id int64, identity string, p Event) (string, string, error) {
-	channel := p.str("target")
+	channel := p.Str("target")
 	if strings.ContainsAny(channel[:1], "UW") {
 		r, err := m.api(ctx, identity, "conversations.open", Event{"users": channel})
 		if err != nil {
@@ -543,33 +545,33 @@ func (m messenger) deliver(ctx context.Context, id int64, identity string, p Eve
 			}
 			return "", "", errors.New("Não consegui abrir a conversa. Nada foi enviado.")
 		}
-		if channel = slackMap(r["channel"]).str("id"); channel == "" {
+		if channel = base.Map(r["channel"]).Str("id"); channel == "" {
 			return "", "", errors.New("Não consegui abrir a conversa. Nada foi enviado.")
 		}
 	}
-	params := Event{"channel": channel, "text": p.str("text"), "blocks": []Event{{"type": "markdown", "text": p.str("text")}}}
+	params := Event{"channel": channel, "text": p.Str("text"), "blocks": []Event{{"type": "markdown", "text": p.Str("text")}}}
 	method, done := "chat.postMessage", "Mensagem enviada"
-	if p.has("edit") {
+	if p.Has("edit") {
 		method, done = "chat.update", "Mensagem editada"
-		params["ts"] = p.str("thread")
+		params["ts"] = p.Str("thread")
 	} else {
 		params["client_msg_id"] = clientMessageID(fmt.Sprintf("outgoing:%d", id))
 		params["unfurl_links"] = false
-		if p.str("thread") != "" {
-			params["thread_ts"] = p.str("thread")
+		if p.Str("thread") != "" {
+			params["thread_ts"] = p.Str("thread")
 		}
 	}
 	r, err := m.api(ctx, identity, method, params)
 	if err != nil {
 		return "", "", messageProblem(err)
 	}
-	ts := r.str("ts")
+	ts := r.Str("ts")
 	if r["ok"] != true || ts == "" {
 		return "", "", messageProblem(errors.New("unconfirmed"))
 	}
 	out := fmt.Sprintf("%s. Canal %s, ts %s.", done, channel, ts)
-	if l, err := m.api(ctx, "bot_token", "chat.getPermalink", Event{"channel": channel, "message_ts": ts}); err == nil && l.str("permalink") != "" {
-		out += " Link: " + l.str("permalink")
+	if l, err := m.api(ctx, "bot_token", "chat.getPermalink", Event{"channel": channel, "message_ts": ts}); err == nil && l.Str("permalink") != "" {
+		out += " Link: " + l.Str("permalink")
 	}
 	return out, channel, nil
 }
@@ -602,7 +604,7 @@ func (m messenger) find(ctx context.Context, name string) (string, error) {
 				failed = append(failed, map[string]string{"members": "pessoas", "channels": "canais"}[key])
 				return
 			}
-			for _, item := range slackItems(r[key]) {
+			for _, item := range base.Items(r[key]) {
 				if v := line(item); v != "" {
 					if len(out) == 25 {
 						complete = false
@@ -612,24 +614,24 @@ func (m messenger) find(ctx context.Context, name string) (string, error) {
 				}
 			}
 			next := slackNext(r)
-			if next == "" || next == params.str("cursor") {
+			if next == "" || next == params.Str("cursor") {
 				return
 			}
 			params["cursor"] = next
 		}
 	}
 	scan("users.list", "members", Event{"limit": 1000}, func(u Event) string {
-		p := slackMap(u["profile"])
-		if u.has("deleted") || u.has("is_bot") || !match(u.str("name"), u.str("real_name"), p.str("real_name"), p.str("display_name")) {
+		p := base.Map(u["profile"])
+		if u.Has("deleted") || u.Has("is_bot") || !match(u.Str("name"), u.Str("real_name"), p.Str("real_name"), p.Str("display_name")) {
 			return ""
 		}
-		return fmt.Sprintf("pessoa %s · %s · @%s · %s", u.str("id"), personName(u), p.str("display_name"), p.str("title"))
+		return fmt.Sprintf("pessoa %s · %s · @%s · %s", u.Str("id"), personName(u), p.Str("display_name"), p.Str("title"))
 	})
 	scan("conversations.list", "channels", Event{"limit": 1000, "exclude_archived": true, "types": "public_channel,private_channel"}, func(c Event) string {
-		if !match(c.str("name")) {
+		if !match(c.Str("name")) {
 			return ""
 		}
-		return fmt.Sprintf("canal %s · #%s", c.str("id"), c.str("name"))
+		return fmt.Sprintf("canal %s · #%s", c.Str("id"), c.Str("name"))
 	})
 	text := strings.Join(out, "\n")
 	if text == "" {
@@ -652,35 +654,35 @@ func plainText(s string) string { return plainAccents.Replace(strings.ToLower(s)
 // owner must read exactly what other people will receive.
 func messageNotice(p Event) (label, body string) {
 	label = "Enviar mensagem"
-	if p.has("edit") {
+	if p.Has("edit") {
 		label = "Editar mensagem"
 	}
-	if p.has("delete") {
+	if p.Has("delete") {
 		label = "APAGAR mensagem"
 	}
-	if p.str("as") == "dono" {
+	if p.Str("as") == "dono" {
 		label += " · EM SEU NOME"
 	} else {
 		label += " · como bot"
 	}
-	if !p.has("delete") && messageCrowd.MatchString(p.str("text")) {
+	if !p.Has("delete") && messageCrowd.MatchString(p.Str("text")) {
 		label += " · ATENÇÃO: notifica um grupo"
 	}
-	target := p.str("target")
-	if p.str("where") != "" {
-		target = p.str("where") + " (" + target + ")"
+	target := p.Str("target")
+	if p.Str("where") != "" {
+		target = p.Str("where") + " (" + target + ")"
 	}
 	body = "Para: " + target
 	switch {
-	case p.has("edit"), p.has("delete"):
-		body += "\nMensagem: " + p.str("thread")
-	case p.str("thread") != "":
-		body += "\nNa thread: " + p.str("thread")
+	case p.Has("edit"), p.Has("delete"):
+		body += "\nMensagem: " + p.Str("thread")
+	case p.Str("thread") != "":
+		body += "\nNa thread: " + p.Str("thread")
 	}
-	if p.has("file") {
-		body += fmt.Sprintf("\nAnexo: %s (%s)", p.str("file"), fileSize(int64(slackTime(p["size"]))))
+	if p.Has("file") {
+		body += fmt.Sprintf("\nAnexo: %s (%s)", p.Str("file"), fileSize(int64(slackTime(p["size"]))))
 	}
-	return label, body + "\n\n" + p.str("text")
+	return label, body + "\n\n" + p.Str("text")
 }
 
 func fileSize(n int64) string {
@@ -692,7 +694,7 @@ func fileSize(n int64) string {
 
 // messageMention lets Slack render the real name, even without read scopes.
 func messageMention(p Event) string {
-	for _, id := range []string{p.str("person"), p.str("target")} {
+	for _, id := range []string{p.Str("person"), p.Str("target")} {
 		if !messageTarget.MatchString(id) {
 			continue
 		}

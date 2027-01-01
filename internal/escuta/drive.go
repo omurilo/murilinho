@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // restoreArchive rebuilds a session from its sealed copy. Every part is checked

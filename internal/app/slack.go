@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 type Slack struct{ Root string }
@@ -58,29 +60,7 @@ var slackMethod = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9.]+$")
 var slackCode = regexp.MustCompile("^[a-z0-9_]{1,80}$")
 var slackHTTP = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-func slackMap(v any) Event {
-	switch x := v.(type) {
-	case Event:
-		return x
-	case map[string]any:
-		return Event(x)
-	}
-	return nil
-}
-func slackItems(v any) []Event {
-	if items, ok := v.([]Event); ok {
-		return items
-	}
-	rows, _ := v.([]any)
-	out := make([]Event, 0, len(rows))
-	for _, item := range rows {
-		if e := slackMap(item); e != nil {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-func slackNext(e Event) string      { return slackMap(e["response_metadata"]).str("next_cursor") }
+func slackNext(e Event) string      { return base.Map(e["response_metadata"]).Str("next_cursor") }
 func slackStamp(t time.Time) string { return fmt.Sprintf("%d.%06d", t.Unix(), t.Nanosecond()/1000) }
 func slackTime(v any) float64 {
 	switch x := v.(type) {
@@ -214,7 +194,7 @@ func decodeSlack(resp *http.Response) (Event, error) {
 		return nil, errors.New("slack:invalid_response")
 	}
 	if v["ok"] != true {
-		code := v.str("error")
+		code := v.Str("error")
 		if !slackCode.MatchString(code) {
 			code = "api_error"
 		}
@@ -244,13 +224,13 @@ func (s Slack) DiscoverSelf(ctx context.Context, uid string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		for _, c := range slackItems(reply["channels"]) {
-			if c["is_im"] == true && c.str("user") == uid && strings.HasPrefix(c.str("id"), "D") {
-				return c.str("id"), nil
+		for _, c := range base.Items(reply["channels"]) {
+			if c["is_im"] == true && c.Str("user") == uid && strings.HasPrefix(c.Str("id"), "D") {
+				return c.Str("id"), nil
 			}
 		}
 		next := slackNext(reply)
-		if next == "" || next == p.str("cursor") {
+		if next == "" || next == p.Str("cursor") {
 			break
 		}
 		p["cursor"] = next
@@ -288,13 +268,13 @@ func slackSend(ctx context.Context, api slackRequest, p SlackPost) (Receipt, err
 	if err != nil {
 		return Receipt{}, err
 	}
-	return Receipt{OK: r["ok"] == true, TS: r.str("ts")}, nil
+	return Receipt{OK: r["ok"] == true, TS: r.Str("ts")}, nil
 }
 func (s Slack) React(ctx context.Context, e Event, name string) error {
 	return slackReaction(ctx, s.request, e, name)
 }
 func slackReaction(ctx context.Context, api slackRequest, e Event, name string) error {
-	if e.str("channel") == selfDM {
+	if e.Str("channel") == selfDM {
 		return nil
 	}
 	op := "reactions.add"
@@ -302,8 +282,8 @@ func slackReaction(ctx context.Context, api slackRequest, e Event, name string) 
 		op = "reactions.remove"
 		name = strings.TrimPrefix(name, "-")
 	}
-	r, err := api(ctx, "bot_token", op, Event{"channel": e.str("channel"), "timestamp": e.str("ts"), "name": name})
-	if r.str("error") == "already_reacted" || r.str("error") == "no_reaction" {
+	r, err := api(ctx, "bot_token", op, Event{"channel": e.Str("channel"), "timestamp": e.Str("ts"), "name": name})
+	if r.Str("error") == "already_reacted" || r.Str("error") == "no_reaction" {
 		return nil
 	}
 	return err

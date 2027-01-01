@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"murilinho/internal/base"
 	"path/filepath"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 // Enroll the existing controller during the authorized run. No service is
@@ -40,11 +41,11 @@ func enrollLegacy(ctx context.Context, root string, args []string) error {
 	}
 	s := Slack{Root: root}
 	u, err := s.UserRead(ctx, "auth.test", nil)
-	if err != nil || u.str("user_id") != uid {
+	if err != nil || u.Str("user_id") != uid {
 		return errors.New("proprietário incompatível")
 	}
 	d, err := s.Call(ctx, "conversations.open", Event{"users": uid})
-	if err != nil || obj(d["channel"]).str("id") != dm {
+	if err != nil || obj(d["channel"]).Str("id") != dm {
 		return errors.New("DM do bot incompatível")
 	}
 	if _, _, err = legacyOwner(db, args[0], args[1]); err != nil {

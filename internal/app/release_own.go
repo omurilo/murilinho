@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 // Why a released conversation still asks. The owner sees the reason, and one of
@@ -253,8 +255,8 @@ const clusterConfirm = "Daqui para frente, esta conversa também altera clusters
 func heldButtons(blocks []Event, held string) {
 	for _, b := range blocks {
 		var keep []Event
-		for _, x := range slackItems(b["elements"]) {
-			if x.str("action_id") == "approval_talk" {
+		for _, x := range base.Items(b["elements"]) {
+			if x.Str("action_id") == "approval_talk" {
 				if held != "cluster" {
 					continue
 				}

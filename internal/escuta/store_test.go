@@ -10,12 +10,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // fileKeys has no keyring, as in a computer without a desktop.

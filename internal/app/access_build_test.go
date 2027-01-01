@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"murilinho/internal/base"
 )
 
 func buildFixture(t *testing.T) (*sql.DB, string, string) {
@@ -83,7 +85,7 @@ func guestRun(t *testing.T, db *sql.DB, root, verdict string, engine func(Provid
 	}
 	defer func() { gateClassify = prev }()
 	e := Event{"kind": "bot_mention", "user": reader, "channel": "C0OUTRO0001", "thread_ts": "8.1", "ts": "9", "text": "<@UBOT> alinha os campos"}
-	if _, err := db.Exec("UPDATE jobs SET status='running',motor='claude',kind='bot_mention',event=?,input_events=?", panelJSON(e), panelJSON([]Event{e})); err != nil {
+	if _, err := db.Exec("UPDATE jobs SET status='running',motor='claude',kind='bot_mention',event=?,input_events=?", base.JSON(e), base.JSON([]Event{e})); err != nil {
 		t.Fatal(err)
 	}
 	ran := false
@@ -96,7 +98,7 @@ func guestRun(t *testing.T, db *sql.DB, root, verdict string, engine func(Provid
 		}
 		return "s", engine(q, run), nil, nil
 	}
-	if _, err := r.perform(context.Background(), Job{ID: 1, Motor: "claude", Conversation: e.conversation(), Events: []Event{e}}); err != nil || !ran {
+	if _, err := r.perform(context.Background(), Job{ID: 1, Motor: "claude", Conversation: eventConversation(e), Events: []Event{e}}); err != nil || !ran {
 		t.Fatal(ran, err)
 	}
 }

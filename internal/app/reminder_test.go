@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestReminderTime(t *testing.T) {
@@ -30,7 +32,7 @@ func TestReminderFires(t *testing.T) {
 	m, calls, asked := messageFixture(t, modeAsk)
 	// Marks of the first run must not return with the request.
 	m.origin["_review_resume"], m.origin["_menu_click"] = true, true
-	if _, err := m.db.Exec("UPDATE jobs SET input_events=? WHERE id=1", jsonText([]Event{m.origin})); err != nil {
+	if _, err := m.db.Exec("UPDATE jobs SET input_events=? WHERE id=1", base.JSON([]Event{m.origin})); err != nil {
 		t.Fatal(err)
 	}
 	out, err := reminderCall(m, reminderSet, Event{"quando": "1h", "anotacao": "conferir as respostas"})
@@ -66,10 +68,10 @@ func TestReminderFires(t *testing.T) {
 	}
 	e := j.Events[0]
 	mark := obj(e["_reminder"])
-	if !slackOwnerRequest(e) || e.str("text") != m.origin.str("text") || e.thread() != m.origin.thread() || e.str("ts") != m.origin.str("ts") || j.Motor != "codex" {
+	if !slackOwnerRequest(e) || e.Str("text") != m.origin.Str("text") || eventThread(e) != eventThread(m.origin) || e.Str("ts") != m.origin.Str("ts") || j.Motor != "codex" {
 		t.Fatal(e, j.Motor)
 	}
-	if e.has("_review_resume") || e.has("_menu_click") || mark.str("note") != "conferir as respostas" || mark.str("due") == "" {
+	if e.Has("_review_resume") || e.Has("_menu_click") || mark.Str("note") != "conferir as respostas" || mark.Str("due") == "" {
 		t.Fatal(e)
 	}
 	if !strings.Contains(r.prompt(*j, nil, "{}", "", false, false), "LEMBRETE DISPARADO") {
@@ -115,7 +117,7 @@ func TestReminderRefuses(t *testing.T) {
 	}
 	m.consult = false
 	// A second voice in the same batch is not the owner.
-	if _, err := reminderEvent(jsonText([]Event{owned, guest})); err == nil {
+	if _, err := reminderEvent(base.JSON([]Event{owned, guest})); err == nil {
 		t.Error("texto de terceiro entrou no pedido")
 	}
 	for i := range reminderPending {

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // Callbacks are serialized on the caller's goroutine. Only the framing of
@@ -45,16 +47,7 @@ type ProviderError struct {
 
 func (e *ProviderError) Error() string    { return e.Reason }
 func providerFailure(reason string) error { return &ProviderError{Reason: reason} }
-func providerObject(x any) Event {
-	switch v := x.(type) {
-	case Event:
-		return v
-	case map[string]any:
-		return Event(v)
-	}
-	return nil
-}
-func providerJSON(x any) string { b, _ := json.Marshal(x); return strings.ToLower(string(b)) }
+func providerJSON(x any) string           { b, _ := json.Marshal(x); return strings.ToLower(string(b)) }
 func providerReason(raw any) string {
 	value := providerJSON(raw)
 	for _, group := range [][]string{
@@ -93,7 +86,7 @@ func providerNumber(x any) int {
 	return 0
 }
 func providerUsage(raw any) map[string]int {
-	obj := providerObject(raw)
+	obj := base.Map(raw)
 	result := map[string]int{}
 	for key, alt := range map[string]string{"input_tokens": "inputTokens", "cached_input_tokens": "cachedInputTokens", "output_tokens": "outputTokens"} {
 		val := obj[key]
@@ -146,7 +139,7 @@ func (s *providerStream) controls() []Event {
 	return s.request.Controls()
 }
 func (s *providerStream) fail(raw any, op string) error {
-	err := &ProviderError{Reason: providerReason(raw), Operation: op, RPCCode: providerNumber(providerObject(raw)["code"])}
+	err := &ProviderError{Reason: providerReason(raw), Operation: op, RPCCode: providerNumber(base.Map(raw)["code"])}
 	if err.Reason == "quota" {
 		err.ResetAt = providerReset(raw)
 		if e := s.observe(Event{"type": "murilinho.quota", "reset_at": err.ResetAt}); e != nil {
@@ -171,7 +164,7 @@ func providerReset(raw any) float64 {
 			}
 			return
 		}
-		for k, sub := range providerObject(v) {
+		for k, sub := range base.Map(v) {
 			switch k {
 			case "resets_at", "resetsAt", "reset_at", "reset_timestamp", "reset_time", "resetAt":
 				ts := float64(providerNumber(sub))
@@ -319,7 +312,7 @@ func providerArgs(r ProviderRequest) []string {
 				args = append(args, "--chrome")
 			}
 			if len(r.Messages) > 0 {
-				args = append(args, "--mcp-config", jsonText(Event{"mcpServers": Event{messageServer: Event{"type": "stdio", "command": r.Messages[0], "args": r.Messages[1:], "timeout": messageWait.Milliseconds(), "alwaysLoad": true}}}))
+				args = append(args, "--mcp-config", base.JSON(Event{"mcpServers": Event{messageServer: Event{"type": "stdio", "command": r.Messages[0], "args": r.Messages[1:], "timeout": messageWait.Milliseconds(), "alwaysLoad": true}}}))
 			}
 			if r.Agents != "" {
 				args = append(args, "--agents", r.Agents)

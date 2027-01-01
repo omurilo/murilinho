@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 )
 
 const appScope = "murilinho_config"
@@ -128,16 +129,8 @@ func panelIn(s string, a ...string) bool {
 	}
 	return false
 }
-func panelJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
-func panelDecode(v string) Event {
-	var e Event
-	if json.Unmarshal([]byte(v), &e) != nil {
-		return nil
-	}
-	return e
-}
 func panelOwner(e Event) bool {
-	return owner != "" && e.str("kind") == "request" && e.str("user") == owner && !e.has("bot_id") && !e.has("bot")
+	return owner != "" && e.Str("kind") == "request" && e.Str("user") == owner && !e.Has("bot_id") && !e.Has("bot")
 }
 func canPropose(s string) bool {
 	return panelIn(s, "needs_review", "failed", "uncertain", "done", "pending", "retry_wait", "held_upgrade")
@@ -191,7 +184,7 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 		return 0, err
 	}
 	// A delegated request only ever proposes actions of its own execution.
-	if e := panelDecode(job.str("event")); !panelOwner(e) && !(run != 0 && delegated(tx, e)) {
+	if e := base.Parse(job.Str("event")); !panelOwner(e) && !(run != 0 && delegated(tx, e)) {
 		return 0, panelError("Autoria do pedido não confirmada.")
 	}
 	text = strings.TrimSpace(text)
@@ -210,7 +203,7 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 			return 0, panelError("Execução inválida.")
 		}
 		scope, source, rid, callback = nativeScope, "provider", run, method
-	} else if !canPropose(job.str("status")) {
+	} else if !canPropose(job.Str("status")) {
 		return 0, panelError("Aguarde o pedido ficar inativo.")
 	}
 	prev, err := panelRows(tx, "SELECT id FROM task_authorizations WHERE job_id=? AND scope=? AND status IN ('pending','granted')", id, scope)
@@ -235,7 +228,7 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 	if err != nil {
 		return 0, err
 	}
-	if scope == appScope && job.str("status") == "done" {
+	if scope == appScope && job.Str("status") == "done" {
 		if err = panelExec(tx, "UPDATE jobs SET status='needs_review',error='authorization:proposed',updated=? WHERE id=?", now, id); err != nil {
 			return 0, err
 		}
@@ -250,7 +243,7 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 		body := fmt.Sprintf("Configuração do Murilinho · Pedido #%d · Autorização #%d\nConfira a proposta em Detalhes no painel. Válida até %s.\nEnvie apenas um dos comandos nesta DM.\n\nautorizar #%d #%d\n\nnegar #%d #%d", id, aid, until, id, aid, id, aid)
 		key := fmt.Sprintf("config:%d", aid)
 		event := Event{"channel": botDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "config_authorization": aid}
-		if err = panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(event), body, now, now, "system:"+key); err != nil {
+		if err = panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(event), body, now, now, "system:"+key); err != nil {
 			return 0, err
 		}
 	}
@@ -271,25 +264,25 @@ func decideGrantAs(tx *sql.Tx, actor string, id, aid int64, action, source, key 
 	if err != nil {
 		return "", err
 	}
-	origin := panelDecode(job.str("event"))
-	if !panelOwner(origin) && !(row.str("scope") == nativeScope && guestEvent(origin)) {
+	origin := base.Parse(job.Str("event"))
+	if !panelOwner(origin) && !(row.Str("scope") == nativeScope && guestEvent(origin)) {
 		return "", panelError("Autoria não confirmada.")
 	}
-	if actor != owner && (actor == "" || action == "revoke" || row.str("scope") != nativeScope || row.str("actor") != actor || origin.str("user") != actor || !delegated(tx, origin)) {
+	if actor != owner && (actor == "" || action == "revoke" || row.Str("scope") != nativeScope || row.Str("actor") != actor || origin.Str("user") != actor || !delegated(tx, origin)) {
 		return "", panelError("Só o proprietário decide esta ação.")
 	}
 	state := map[string]string{"grant": "granted", "deny": "denied", "revoke": "revoked"}[action]
-	if state == "" || row.str("status") != "pending" && !(state == "revoked" && row.str("status") == "granted") || panelTime(row["expires_at"]) <= panelNow() {
+	if state == "" || row.Str("status") != "pending" && !(state == "revoked" && row.Str("status") == "granted") || panelTime(row["expires_at"]) <= panelNow() {
 		return "", panelError("Autorização inválida, decidida ou expirada.")
 	}
 	if state == "granted" {
-		switch row.str("scope") {
+		switch row.Str("scope") {
 		case nativeScope:
 			if !activeGrant(tx, id, panelNum(row["provider_run_id"])) {
 				return "", panelError("Execução encerrada.")
 			}
 		case appScope:
-			if !canPropose(job.str("status")) {
+			if !canPropose(job.Str("status")) {
 				return "", panelError("Pedido em execução.")
 			}
 		default:
@@ -314,18 +307,18 @@ func decideGrantAs(tx *sql.Tx, actor string, id, aid int64, action, source, key 
 		return "", err
 	}
 	msg := fmt.Sprintf("Autorização #%d do pedido #%d: %s.", aid, id, state)
-	if state == "granted" && row.str("scope") == appScope {
+	if state == "granted" && row.Str("scope") == appScope {
 		note, err := autoResume(tx, job, aid)
 		return msg + " " + note, err
 	}
 	return msg, nil
 }
 func slackDecision(tx *sql.Tx, e Event, eventKey string) (string, error) {
-	m := approvalText.FindStringSubmatch(e.str("text"))
+	m := approvalText.FindStringSubmatch(e.Str("text"))
 	if m == nil {
 		return "", nil
 	}
-	if !panelOwner(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || eventKey == "" {
+	if !panelOwner(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || eventKey == "" {
 		return "Autorização recusada. Use uma mensagem própria, nova, na DM do bot ou no canal de trabalho, sem anexos.", nil
 	}
 	id, x := strconv.ParseInt(m[2], 10, 64)
@@ -346,10 +339,10 @@ func consumeGrant(tx *sql.Tx, jobID, runID int64) (string, error) {
 	if err := tx.QueryRow("SELECT event FROM jobs WHERE id=?", jobID).Scan(&raw); err != nil {
 		return "", err
 	}
-	e := panelDecode(raw)
+	e := base.Parse(raw)
 	aid := panelNum(e["_auto_resume_authorization_id"])
 	if !panelOwner(e) || !activeGrant(tx, jobID, runID) {
-		if e.has("_auto_resume_authorization_id") {
+		if e.Has("_auto_resume_authorization_id") {
 			return "", panelError("Execução inválida.")
 		}
 		return "", nil
@@ -358,7 +351,7 @@ func consumeGrant(tx *sql.Tx, jobID, runID int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if e.has("_auto_resume_authorization_id") && (aid < 1 || len(row) == 0) {
+	if e.Has("_auto_resume_authorization_id") && (aid < 1 || len(row) == 0) {
 		return "", panelError("Autorização da retomada indisponível.")
 	}
 	if len(row) == 0 {
@@ -369,7 +362,7 @@ func consumeGrant(tx *sql.Tx, jobID, runID int64) (string, error) {
 		return "", err
 	}
 	row["consumed_run_id"] = runID
-	return "\nAUTORIZACAO_HUMANA_POR_PEDIDO=" + panelJSON(row) + "\nVale somente para esta proposta, tentativa e prazo. Não supera negativa de ferramenta, provedor, sandbox ou Computer Use nem permite revelar segredos. Confira os efeitos anteriores.\n", nil
+	return "\nAUTORIZACAO_HUMANA_POR_PEDIDO=" + base.JSON(row) + "\nVale somente para esta proposta, tentativa e prazo. Não supera negativa de ferramenta, provedor, sandbox ou Computer Use nem permite revelar segredos. Confira os efeitos anteriores.\n", nil
 }
 func consumeExact(tx *sql.Tx, id, run, aid int64, scope string) error {
 	if !activeGrant(tx, id, run) {
@@ -417,11 +410,11 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	if err = tx.QueryRow("SELECT event FROM jobs WHERE id=?", jobID).Scan(&rawOrigin); err != nil {
 		return false
 	}
-	origin := panelDecode(rawOrigin)
+	origin := base.Parse(rawOrigin)
 	place, thread := approvalPlace(origin)
-	view := approvalView(label, proposal, origin.str("text"), jobID, aid, ttl)
+	view := approvalView(label, proposal, origin.Str("text"), jobID, aid, ttl)
 	notice := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID, "_tidy": true}
-	if place == origin.str("channel") {
+	if place == origin.Str("channel") {
 		// Inside its own thread the request is already on screen.
 		delete(view, "request")
 	}
@@ -435,7 +428,7 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 		notice["approval_target"] = messageMention(params)
 	}
 	if !panelOwner(origin) {
-		who := origin.str("user")
+		who := origin.Str("user")
 		notice["approval_guest"] = true
 		if builds(tx, origin) {
 			view["lead"] = "Pedido de <@" + who + ">, que tem acesso para implementar. Esta ação fica com você."
@@ -444,7 +437,7 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 			}
 		} else if params["_private"] != true && readerMayApprove(method, params) {
 			// The reader answers where they asked. The owner can still decide in the DM.
-			notice["channel"], notice["thread_ts"], notice["approver"] = origin.str("channel"), origin.thread(), who
+			notice["channel"], notice["thread_ts"], notice["approver"] = origin.Str("channel"), eventThread(origin), who
 			delete(view, "ping")
 			view["lead"] = "<@" + who + ">, preciso da sua aprovação. Seu acesso é de leitura: libere só se for consulta."
 			if panelExec(tx, "UPDATE task_authorizations SET actor=? WHERE id=?", who, aid) != nil {
@@ -455,7 +448,7 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 		}
 	}
 	notice["approval_view"] = view
-	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(notice), viewText(view), now, now, "system:"+key) != nil || tx.Commit() != nil {
+	if panelExec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(notice), viewText(view), now, now, "system:"+key) != nil || tx.Commit() != nil {
 		return false
 	}
 	defer func() {

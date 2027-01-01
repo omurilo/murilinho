@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 )
 
 func guardAudit(tx *sql.Tx, id int64, action, evidence string) error {
@@ -25,7 +27,7 @@ func recordGuardFailure(tx *sql.Tx, jobID, runID int64, cause string) error {
 	}
 	action := "failure"
 	// Running out of time twice is not a repeated failure.
-	blocked := cause != "" && cause != causeLapsed && cause != causeTime && cause == g.str("armed_cause")
+	blocked := cause != "" && cause != causeLapsed && cause != causeTime && cause == g.Str("armed_cause")
 	if blocked {
 		action = "repeat_blocked"
 	}
@@ -52,7 +54,7 @@ func guardInfo(tx *sql.Tx, id int64) (Event, error) {
 }
 func resumeChecks(tx *sql.Tx, job Event, auto bool) (string, error) {
 	id := panelNum(job["id"])
-	if !validReview(job.str("status")) {
+	if !validReview(job.Str("status")) {
 		return "Confira o estado do pedido em Detalhes.", nil
 	}
 	info, err := panelOne(tx, `SELECT
@@ -85,7 +87,7 @@ func resumeChecks(tx *sql.Tx, job Event, auto bool) (string, error) {
 	case !auto:
 		return "", nil
 	}
-	for _, s := range []string{job.str("error"), info.str("last_error"), info.str("cause")} {
+	for _, s := range []string{job.Str("error"), info.Str("last_error"), info.Str("cause")} {
 		for _, p := range []string{"tool_permission:", "approval:", "provider:", "transport:"} {
 			if strings.HasPrefix(s, p) {
 				return "Resolva o bloqueio pelo fluxo original da ferramenta ou provedor.", nil
@@ -95,7 +97,7 @@ func resumeChecks(tx *sql.Tx, job Event, auto bool) (string, error) {
 	switch {
 	case job["parent_id"] != nil || flag("unfinished") || flag("concurrent"):
 		return "Confira a execução concorrente ou o pedido principal.", nil
-	case job.str("status") == "uncertain" || info.str("mode") == "reconcile":
+	case job.Str("status") == "uncertain" || info.Str("mode") == "reconcile":
 		return "Confira a entrega ou os efeitos incertos.", nil
 	case !flag("accepted"):
 		return "Confirme o aceite do histórico em Detalhes.", nil
@@ -106,7 +108,7 @@ func resumeChecks(tx *sql.Tx, job Event, auto bool) (string, error) {
 }
 func enqueueReview(tx *sql.Tx, job Event, aid int64, mode string) error {
 	id := panelNum(job["id"])
-	e := panelDecode(job.str("event"))
+	e := base.Parse(job.Str("event"))
 	if e == nil {
 		return panelError("Evento inválido.")
 	}
@@ -126,7 +128,7 @@ func enqueueReview(tx *sql.Tx, job Event, aid int64, mode string) error {
 	if err := panelExec(tx, `INSERT INTO job_reviews(job_id,mode,version) VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET mode=excluded.mode,version=version+excluded.version`, id, mode, aid > 0); err != nil {
 		return err
 	}
-	res, err := tx.Exec("UPDATE jobs SET status='pending',error='review_resume',event=?,not_before=0,updated=? WHERE id=? AND status=?", panelJSON(e), panelNow(), id, job["status"])
+	res, err := tx.Exec("UPDATE jobs SET status='pending',error='review_resume',event=?,not_before=0,updated=? WHERE id=? AND status=?", base.JSON(e), panelNow(), id, job["status"])
 	if err != nil {
 		return err
 	}
@@ -160,10 +162,10 @@ func panelResolution(tx *sql.Tx, id int64, p Event) (string, error) {
 	input, _ := p["resolution_evidence"].(map[string]any)
 	safe := Event{}
 	normalize := func(e Event) string {
-		return strings.ToLower(strings.Join(strings.Fields(e.str("change")), " ") + "\n" + strings.Join(strings.Fields(e.str("observed")), " "))
+		return strings.ToLower(strings.Join(strings.Fields(e.Str("change")), " ") + "\n" + strings.Join(strings.Fields(e.Str("observed")), " "))
 	}
 	for _, k := range []string{"change", "observed"} {
-		s := strings.TrimSpace(Event(input).str(k))
+		s := strings.TrimSpace(Event(input).Str(k))
 		if n := utf8.RuneCountInString(s); n < 12 || n > 1000 || panelUnsafe(s) {
 			return "", panelError("Use 12 a 1000 caracteres sem credenciais em cada campo.")
 		}
@@ -174,11 +176,11 @@ func panelResolution(tx *sql.Tx, id int64, p Event) (string, error) {
 		return "", err
 	}
 	for _, v := range previous {
-		if normalize(panelDecode(v.str("evidence"))) == normalize(safe) {
+		if normalize(base.Parse(v.Str("evidence"))) == normalize(safe) {
 			return "", panelError("Evidência já usada.")
 		}
 	}
-	notes := panelJSON(safe)
+	notes := base.JSON(safe)
 	if err = panelExec(tx, "UPDATE review_guard SET repeat_blocked=0,evidence=? WHERE job_id=?", notes, id); err != nil {
 		return "", err
 	}
@@ -203,7 +205,7 @@ func panelValidate(ctx context.Context, db *sql.DB, root string, id int64, p Eve
 	if !validReview(status) || strings.HasPrefix(code, "tool_permission:") && p["tool_permission_confirmed"] != true {
 		return nil, panelError("Confira o pedido e as permissões originais.")
 	}
-	e := panelDecode(raw)
+	e := base.Parse(raw)
 	if e == nil {
 		return nil, panelError("Evento inválido.")
 	}
@@ -218,11 +220,11 @@ func panelValidate(ctx context.Context, db *sql.DB, root string, id int64, p Eve
 	}
 	preview := []Event{}
 	for _, m := range msgs {
-		if m.str("ts") != "" {
-			preview = append(preview, Event{"ts": m.str("ts"), "text": panelClean(m.str("text"), 1000)})
+		if m.Str("ts") != "" {
+			preview = append(preview, Event{"ts": m.Str("ts"), "text": panelClean(m.Str("text"), 1000)})
 		}
 	}
-	return Event{"context_preview": preview, "access": e.str("_context_access"), "event": raw}, nil
+	return Event{"context_preview": preview, "access": e.Str("_context_access"), "event": raw}, nil
 }
 
 // Older watcher events omitted user. Only a fresh, exact Slack lookup may
@@ -232,26 +234,26 @@ func verifyPanelOwner(ctx context.Context, db *sql.DB, id int64, call func(conte
 	if err := db.QueryRow("SELECT event FROM jobs WHERE id=?", id).Scan(&raw); err != nil {
 		return err
 	}
-	e := panelDecode(raw)
+	e := base.Parse(raw)
 	if panelOwner(e) {
 		return nil
 	}
-	if e.str("kind") != "request" || e["user"] != nil || e.has("bot_id") || e.has("bot") || e.str("channel") == "" || e.str("ts") == "" {
+	if e.Str("kind") != "request" || e["user"] != nil || e.Has("bot_id") || e.Has("bot") || e.Str("channel") == "" || e.Str("ts") == "" {
 		return panelError("Autoria não confirmada.")
 	}
-	ts := e.str("ts")
-	reply, err := call(ctx, "conversations.replies", map[string]any{"channel": e.str("channel"), "ts": e.thread(), "latest": ts, "oldest": ts, "limit": 1, "inclusive": true})
+	ts := e.Str("ts")
+	reply, err := call(ctx, "conversations.replies", map[string]any{"channel": e.Str("channel"), "ts": eventThread(e), "latest": ts, "oldest": ts, "limit": 1, "inclusive": true})
 	if err != nil || reply["ok"] != true {
 		return panelError("Não foi possível verificar a autoria no Slack.")
 	}
-	for _, m := range slackItems(reply["messages"]) {
-		if m.str("ts") != ts || m.str("user") != owner || m.has("bot_id") || m.has("bot") || !panelIn(m.str("subtype"), "", "file_share", "thread_broadcast") {
+	for _, m := range base.Items(reply["messages"]) {
+		if m.Str("ts") != ts || m.Str("user") != owner || m.Has("bot_id") || m.Has("bot") || !panelIn(m.Str("subtype"), "", "file_share", "thread_broadcast") {
 			continue
 		}
 		e["user"] = owner
 		e["_authorization_identity_verified_at"] = panelNow()
 		return transaction(db, func(tx *sql.Tx) error {
-			result, err := tx.Exec("UPDATE jobs SET event=? WHERE id=? AND event=?", panelJSON(e), id, raw)
+			result, err := tx.Exec("UPDATE jobs SET event=? WHERE id=? AND event=?", base.JSON(e), id, raw)
 			if err != nil {
 				return err
 			}
@@ -264,7 +266,7 @@ func verifyPanelOwner(ctx context.Context, db *sql.DB, id int64, call func(conte
 	return panelError("A mensagem original não confirmou a autoria.")
 }
 func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event) (Event, error) {
-	action := p.str("action")
+	action := p.Str("action")
 	var err error
 	var preview Event
 	if action == "authorization_propose" {
@@ -305,7 +307,7 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 			return nil, panelError("Proposta alterada. Atualize antes de decidir.")
 		}
 		if action == "authorization_propose" {
-			_, err = proposeGrant(tx, id, p.str("proposal"), panelNum(p["ttl_minutes"]), 0, "")
+			_, err = proposeGrant(tx, id, p.Str("proposal"), panelNum(p["ttl_minutes"]), 0, "")
 		} else {
 			msg, err = decideGrant(tx, id, panelNum(p["authorization_id"]), strings.TrimPrefix(action, "authorization_"), "panel", "")
 		}
@@ -332,8 +334,8 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 }
 func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 	id := panelNum(job["id"])
-	action := p.str("action")
-	if !validReview(job.str("status")) || !panelIn(action, "resume", "reconcile", "save", "complete", "validate_context", "record_resolution") {
+	action := p.Str("action")
+	if !validReview(job.Str("status")) || !panelIn(action, "resume", "reconcile", "save", "complete", "validate_context", "record_resolution") {
 		return panelError("Estado ou ação inválida.")
 	}
 	if preview != nil && preview["event"] != job["event"] {
@@ -346,12 +348,12 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 	if !panelVersion(p, "version", panelNum(review["version"])) {
 		return panelError("Revisão alterada. Atualize o pedido.")
 	}
-	notes := p.str("notes")
+	notes := p.Str("notes")
 	if utf8.RuneCountInString(notes) > 2000 || panelUnsafe(notes) {
 		return panelError("Remova credenciais ou reduza a observação.")
 	}
 	permission := p["tool_permission_confirmed"] == true
-	if panelIn(action, "validate_context", "resume", "reconcile") && strings.HasPrefix(job.str("error"), "tool_permission:") && !permission {
+	if panelIn(action, "validate_context", "resume", "reconcile") && strings.HasPrefix(job.Str("error"), "tool_permission:") && !permission {
 		return panelError("Autorize o aplicativo pelo fluxo original.")
 	}
 	if panelIn(action, "resume", "reconcile", "complete", "record_resolution") {
@@ -411,7 +413,7 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 		if x != nil {
 			return x
 		}
-		if strings.HasPrefix(g.str("cause"), "context:") {
+		if strings.HasPrefix(g.Str("cause"), "context:") {
 			if err = panelExec(tx, "UPDATE review_guard SET repeat_blocked=0 WHERE job_id=?", id); err != nil {
 				return err
 			}
@@ -419,7 +421,7 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 				return err
 			}
 		}
-		err = panelExec(tx, "UPDATE job_reviews SET context_access=?,context_checked_at=? WHERE job_id=?", preview.str("access"), panelNow(), id)
+		err = panelExec(tx, "UPDATE job_reviews SET context_access=?,context_checked_at=? WHERE job_id=?", preview.Str("access"), panelNow(), id)
 	case "resume":
 		reason, x := resumeChecks(tx, job, false)
 		if x != nil {

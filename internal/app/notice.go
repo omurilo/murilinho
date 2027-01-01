@@ -8,13 +8,15 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // A run grant ends with its execution and is recorded in the same audit trail.
 const runSource = "slack-run"
 
 func runApproved(db *sql.DB, run int64, method string, p Event) bool {
-	if releasedSecret(method, p) || providerObject(p["input"]).has("dangerouslyDisableSandbox") {
+	if releasedSecret(method, p) || base.Map(p["input"]).Has("dangerouslyDisableSandbox") {
 		return false
 	}
 	var ok bool
@@ -84,25 +86,25 @@ func approvalNotice(label, proposal, request string, job, aid, minutes int64) st
 
 // approvalView separates what the owner reads: who asks, why, and the action.
 func approvalView(label, proposal, request string, job, aid, minutes int64) Event {
-	p := panelDecode(proposal)
+	p := base.Parse(proposal)
 	view := Event{
 		"title":   fmt.Sprintf("%s · Pedido #%d · Aprovação #%d", label, job, aid),
 		"request": noticeLine(request, 120),
 		"foot":    fmt.Sprintf("Expira em %s. Também aceita autorizar #%d #%d ou negar #%d #%d.", ttlText(minutes), job, aid, job, aid),
 	}
-	if p.str("target") != "" && p.str("text") != "" && p["input"] == nil {
+	if p.Str("target") != "" && p.Str("text") != "" && p["input"] == nil {
 		_, body := messageNotice(p)
 		view["info"], view["code"], _ = strings.Cut(body, "\n\n")
-		if id := p.str("person"); personMention.MatchString("<@" + id + ">") {
+		if id := p.Str("person"); personMention.MatchString("<@" + id + ">") {
 			// The mention replaces the name and the ID of the first line.
 			view["to"] = "<@" + id + ">"
-			_, view["info"], _ = strings.Cut(view.str("info"), "\n")
+			_, view["info"], _ = strings.Cut(view.Str("info"), "\n")
 		}
 		// The text below is literal, so the people in it are named apart.
-		view["tags"] = mentioned(p.str("text"))
+		view["tags"] = mentioned(p.Str("text"))
 		return view
 	}
-	in := providerObject(p["input"])
+	in := base.Map(p["input"])
 	first := func(values ...string) string {
 		for _, v := range values {
 			if strings.TrimSpace(v) != "" {
@@ -111,24 +113,24 @@ func approvalView(label, proposal, request string, job, aid, minutes int64) Even
 		}
 		return ""
 	}
-	action := first(in.str("command"), p.str("command"), in.str("file_path"), in.str("notebook_path"), in.str("url"))
-	if in.str("command") == "" && in.str("file_path") != "" {
+	action := first(in.Str("command"), p.Str("command"), in.Str("file_path"), in.Str("notebook_path"), in.Str("url"))
+	if in.Str("command") == "" && in.Str("file_path") != "" {
 		action += filePreview(in)
 	}
-	if changes := slackItems(p["changes"]); action == "" && len(changes) > 0 {
+	if changes := base.Items(p["changes"]); action == "" && len(changes) > 0 {
 		var paths []string
 		for _, c := range changes {
-			paths = append(paths, c.str("path"))
+			paths = append(paths, c.Str("path"))
 		}
 		action = strings.Join(paths, "\n")
 	}
 	if action == "" {
-		action = panelJSON(in)
+		action = base.JSON(in)
 	}
 	if r := []rune(action); len(r) > 900 {
 		action, view["cut"] = string(r[:900]), fmt.Sprintf("[+%d caracteres, veja no painel]", len(r)-900)
 	}
-	view["why"], view["code"] = noticeLine(first(in.str("description"), p.str("reason")), 200), action
+	view["why"], view["code"] = noticeLine(first(in.Str("description"), p.Str("reason")), 200), action
 	return view
 }
 
@@ -140,9 +142,9 @@ func filePreview(in Event) string {
 		}
 		return "\n" + sign + strings.ReplaceAll(strings.TrimSuffix(text, "\n"), "\n", "\n"+sign)
 	}
-	out := mark("- ", in.str("old_string")) + mark("+ ", in.str("new_string"))
+	out := mark("- ", in.Str("old_string")) + mark("+ ", in.Str("new_string"))
 	if out == "" {
-		out = mark("+ ", in.str("content"))
+		out = mark("+ ", in.Str("content"))
 	}
 	if out != "" {
 		out = "\n" + out
@@ -152,31 +154,31 @@ func filePreview(in Event) string {
 
 // viewText is the plain version, used by notifications and as a fallback.
 func viewText(v Event) string {
-	out := v.str("title")
-	if v.str("lead") != "" {
-		out = v.str("lead") + "\n" + out
+	out := v.Str("title")
+	if v.Str("lead") != "" {
+		out = v.Str("lead") + "\n" + out
 	}
-	if v.str("request") != "" {
-		out += "\nPedido: " + v.str("request")
+	if v.Str("request") != "" {
+		out += "\nPedido: " + v.Str("request")
 	}
-	if v.str("why") != "" {
-		out += "\nMotivo, segundo o motor: " + v.str("why")
+	if v.Str("why") != "" {
+		out += "\nMotivo, segundo o motor: " + v.Str("why")
 	}
-	if v.str("to") != "" {
-		out += "\nPara: " + v.str("to")
+	if v.Str("to") != "" {
+		out += "\nPara: " + v.Str("to")
 	}
-	if v.str("info") != "" {
-		out += "\n" + v.str("info")
+	if v.Str("info") != "" {
+		out += "\n" + v.Str("info")
 	}
-	if v.str("tags") != "" {
-		out += "\nMarca no texto: " + v.str("tags")
+	if v.Str("tags") != "" {
+		out += "\nMarca no texto: " + v.Str("tags")
 	}
-	out += "\n\n" + v.str("code")
-	if v.str("cut") != "" {
-		out += "\n" + v.str("cut")
+	out += "\n\n" + v.Str("code")
+	if v.Str("cut") != "" {
+		out += "\n" + v.Str("cut")
 	}
-	if v.str("foot") != "" {
-		out += "\n\n" + v.str("foot")
+	if v.Str("foot") != "" {
+		out += "\n\n" + v.Str("foot")
 	}
 	return out
 }
@@ -194,37 +196,37 @@ func viewBlock(v Event) Event {
 	}
 	line := func(parts ...Event) Event { return Event{"type": "rich_text_section", "elements": parts} }
 	out := []Event{}
-	if v.str("lead") != "" {
-		out = append(out, line(people(v.str("lead")+"\n", "")...))
+	if v.Str("lead") != "" {
+		out = append(out, line(people(v.Str("lead")+"\n", "")...))
 	}
-	title := line(text(v.str("title")+"\n", "bold"))
-	if v.str("ping") != "" {
+	title := line(text(v.Str("title")+"\n", "bold"))
+	if v.Str("ping") != "" {
 		// Without a mention, Slack may not notify a reply in a thread.
-		title = line(Event{"type": "user", "user_id": v.str("ping")}, text(" "+v.str("title")+"\n", "bold"))
+		title = line(Event{"type": "user", "user_id": v.Str("ping")}, text(" "+v.Str("title")+"\n", "bold"))
 	}
 	out = append(out, title)
 	for _, f := range [][2]string{{"request", "Pedido: "}, {"why", "Motivo, segundo o motor: "}, {"to", "Para: "}, {"info", ""}, {"tags", "Marca no texto: "}} {
-		if v.str(f[0]) == "" {
+		if v.Str(f[0]) == "" {
 			continue
 		}
-		parts := people(v.str(f[0])+"\n", "")
+		parts := people(v.Str(f[0])+"\n", "")
 		if f[0] == "info" {
 			// It may carry a name someone chose. Only "to" says who receives.
-			parts = []Event{text(v.str("info")+"\n", "")}
+			parts = []Event{text(v.Str("info")+"\n", "")}
 		}
 		if f[1] != "" {
 			parts = append([]Event{text(f[1], "bold")}, parts...)
 		}
 		out = append(out, line(parts...))
 	}
-	if strings.TrimSpace(v.str("code")) != "" {
-		out = append(out, Event{"type": "rich_text_preformatted", "elements": []Event{text(v.str("code"), "")}})
+	if strings.TrimSpace(v.Str("code")) != "" {
+		out = append(out, Event{"type": "rich_text_preformatted", "elements": []Event{text(v.Str("code"), "")}})
 	}
-	if v.str("cut") != "" {
-		out = append(out, line(text(v.str("cut")+"\n", "italic")))
+	if v.Str("cut") != "" {
+		out = append(out, line(text(v.Str("cut")+"\n", "italic")))
 	}
-	if v.str("foot") != "" {
-		out = append(out, line(text(v.str("foot"), "italic")))
+	if v.Str("foot") != "" {
+		out = append(out, line(text(v.Str("foot"), "italic")))
 	}
 	return Event{"type": "rich_text", "elements": out}
 }
@@ -233,7 +235,7 @@ func viewBlock(v Event) Event {
 func (r Runtime) waiting(ctx context.Context, e Event, job int64, n *narrator, ask func() bool) bool {
 	where := "na DM"
 	place, _ := approvalPlace(e)
-	if place == e.str("channel") {
+	if place == e.Str("channel") {
 		where = "aqui"
 	} else if place != botDM {
 		where = "no canal de trabalho"
@@ -287,8 +289,8 @@ func (r Runtime) point(ctx context.Context, api slackRequest, e Event, job int64
 		if r.DB.QueryRow(`SELECT json_extract(event,'$.channel'),json_extract(event,'$.delivery_ts') FROM jobs
  WHERE event_key LIKE 'notice:approval:%' AND json_extract(event,'$.approval_job')=? AND status='done' AND created>=? AND json_extract(event,'$.approver') IS NULL AND json_extract(event,'$.delivery_ts') IS NOT NULL ORDER BY id DESC LIMIT 1`, job, since).Scan(&ch, &ts) == nil {
 			link, err := api(ctx, "bot_token", "chat.getPermalink", Event{"channel": ch, "message_ts": ts})
-			if err == nil && link.str("permalink") != "" {
-				_, _ = api(ctx, "bot_token", "chat.postEphemeral", Event{"channel": e.str("channel"), "thread_ts": e.thread(), "user": owner, "text": "Preciso da tua aprovação para continuar: <" + link.str("permalink") + "|abrir o pedido>"})
+			if err == nil && link.Str("permalink") != "" {
+				_, _ = api(ctx, "bot_token", "chat.postEphemeral", Event{"channel": e.Str("channel"), "thread_ts": eventThread(e), "user": owner, "text": "Preciso da tua aprovação para continuar: <" + link.Str("permalink") + "|abrir o pedido>"})
 			}
 			return
 		}
@@ -316,8 +318,8 @@ func (r Runtime) settle(ctx context.Context, api slackRequest) error {
 	if err != nil {
 		return err
 	}
-	e := panelDecode(raw)
-	method, update := settled(e.str("channel"), e.str("delivery_ts"), status, source, job, aid)
+	e := base.Parse(raw)
+	method, update := settled(e.Str("channel"), e.Str("delivery_ts"), status, source, job, aid)
 	call, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	_, err = api(call, "bot_token", method, update)

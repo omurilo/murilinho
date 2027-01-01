@@ -35,7 +35,7 @@ func recordRateEvent(tx *sql.Tx, info Event, now int64) error {
 	if !ok || fraction > 1 {
 		return nil
 	}
-	return recordUsage(tx, Event{info.str("rateLimitType"): Event{"used_percentage": fraction * 100, "resets_at": info["resetsAt"]}}, now)
+	return recordUsage(tx, Event{info.Str("rateLimitType"): Event{"used_percentage": fraction * 100, "resets_at": info["resetsAt"]}}, now)
 }
 
 func importStatusLine(db *sql.DB, r io.Reader) error {

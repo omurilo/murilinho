@@ -21,15 +21,15 @@ func TestWorkChannelDecisions(t *testing.T) {
 		return Event{"kind": "request", "user": user, "channel": ch, "ts": "2", "text": text}
 	}
 	useWork(t, "")
-	if a, _ := event(workTest, owner, "tá vivo?").decision(); a != "ignore" {
+	if a, _ := eventDecision(event(workTest, owner, "tá vivo?")); a != "ignore" {
 		t.Fatal("listening before the owner's choice")
 	}
 	useWork(t, workTest)
-	if a, _ := event(workTest, owner, "tá vivo?").decision(); a != "ai" {
+	if a, _ := eventDecision(event(workTest, owner, "tá vivo?")); a != "ai" {
 		t.Fatal("ignored owner in the work channel")
 	}
 	for _, e := range []Event{event(workTest, "UOUTRO", "permissão admin"), event("C0OUTRO0001", owner, "tá vivo?"), event("", owner, "x")} {
-		if a, _ := e.decision(); a != "ignore" {
+		if a, _ := eventDecision(e); a != "ignore" {
 			t.Fatal("accepted", e)
 		}
 	}
@@ -38,7 +38,7 @@ func TestWorkChannelDecisions(t *testing.T) {
 	defer func() { slackTeam, botAppID = oldTeam, oldApp }()
 	slackTeam, botAppID = "T1", "A1"
 	payload := Event{"team_id": "T1", "api_app_id": "A1", "event": m}
-	if e := watchSocketEvent(payload); e.str("kind") != "request" {
+	if e := watchSocketEvent(payload); e.Str("kind") != "request" {
 		t.Fatal(e)
 	}
 	m["user"] = "UOUTRO"
@@ -144,14 +144,14 @@ func TestWorkApprovalPlace(t *testing.T) {
 		}
 	}
 	notice := Event{"kind": "system_notice", "channel": workTest, "thread_ts": "9.1"}
-	if ch, th := notice.destination(); ch != workTest || th != "9.1" {
+	if ch, th := eventDestination(notice); ch != workTest || th != "9.1" {
 		t.Fatal(ch, th)
 	}
-	if ch, th := (Event{"kind": "system_notice", "channel": botDM, "thread_ts": "9.1"}).destination(); ch != botDM || th != "9.1" {
+	if ch, th := eventDestination((Event{"kind": "system_notice", "channel": botDM, "thread_ts": "9.1"})); ch != botDM || th != "9.1" {
 		t.Fatal("an approval in the DM stays in its thread", ch, th)
 	}
 	useWork(t, "")
-	if ch, th := notice.destination(); ch != botDM || th != "" {
+	if ch, th := eventDestination(notice); ch != botDM || th != "" {
 		t.Fatal("notice reached a channel no longer chosen")
 	}
 	if ch, _ := approvalPlace(Event{"channel": workTest, "ts": "1"}); ch != botDM {

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // Another writer holds the database while the owner clicks.
@@ -61,12 +63,12 @@ func TestClickOnBusyDatabase(t *testing.T) {
 		w.clicks.Wait()
 		got := <-calls
 		status, _ := c.job(t)
-		if recovers && (got.method != "chat.update" || !strings.Contains(got.body.str("text"), "Pedido renovado") || status != "pending") {
+		if recovers && (got.method != "chat.update" || !strings.Contains(got.body.Str("text"), "Pedido renovado") || status != "pending") {
 			t.Fatal("click lost", got, status)
 		}
 		if !recovers {
 			release()
-			if got.method != "chat.postMessage" || got.body.str("thread_ts") != renewTS || !strings.Contains(got.body.str("text"), "aprovação #1") || status != "needs_review" {
+			if got.method != "chat.postMessage" || got.body.Str("thread_ts") != renewTS || !strings.Contains(got.body.Str("text"), "aprovação #1") || status != "needs_review" {
 				t.Fatal("no warning", got, status)
 			}
 		}
@@ -83,7 +85,7 @@ func TestInvalidClickIsSilent(t *testing.T) {
 		return nil, nil
 	}}
 	p := renewPayload(nil)
-	slackMap(p["user"])["id"] = "UOUTRO"
+	base.Map(p["user"])["id"] = "UOUTRO"
 	w.decide(context.Background(), p)
 	w.clicks.Wait()
 	if status, _ := c.job(t); status != "needs_review" {

@@ -8,13 +8,15 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 var watchPR = regexp.MustCompile(`(?i)^acompanhar pr <?(https://github\.com/[a-z0-9_.-]+/[a-z0-9_.-]+/pull/[1-9][0-9]*)/?(?:\|[^>]+)?>?$`)
 var stopPR = regexp.MustCompile(`(?i)^parar acompanhamento #?([0-9]+)$`)
 
 func watchCommand(tx *sql.Tx, id int64, e Event, text string) (string, error) {
-	if text == agentShortcuts["agent_watch"] && e.has("_selected") {
+	if text == agentShortcuts["agent_watch"] && e.Has("_selected") {
 		return watchSelected(tx, id, e)
 	}
 	if m := stopPR.FindStringSubmatch(text); m != nil {
@@ -35,7 +37,7 @@ func watchCommand(tx *sql.Tx, id int64, e Event, text string) (string, error) {
 	}
 	if m := watchPR.FindStringSubmatch(text); m != nil {
 		now := unixNow()
-		_, err := tx.Exec("INSERT INTO agent_watches(job,url,thread,next,expires) VALUES(?,?,?,?,?)", id, m[1], e.thread(), now, now+86400)
+		_, err := tx.Exec("INSERT INTO agent_watches(job,url,thread,next,expires) VALUES(?,?,?,?,?)", id, m[1], eventThread(e), now, now+86400)
 		return fmt.Sprintf("Acompanhamento #%d por até 24 h. Aviso aqui sobre CI e pedidos de alteração. Para encerrar, use parar acompanhamento #%d.", id, id), err
 	}
 	if strings.HasPrefix(strings.ToLower(text), "acompanhar pr ") {
@@ -54,24 +56,24 @@ func readPR(ctx context.Context, url string) Event {
 	if err != nil {
 		return nil
 	}
-	return panelDecode(string(out))
+	return base.Parse(string(out))
 }
 func prState(pr Event) (string, bool) {
-	if panelIn(pr.str("state"), "CLOSED", "MERGED") {
+	if panelIn(pr.Str("state"), "CLOSED", "MERGED") {
 		return "PR encerrada", true
 	}
-	if pr.str("state") != "OPEN" {
+	if pr.Str("state") != "OPEN" {
 		return "Consulta indisponível", false
 	}
-	checks := slackItems(pr["statusCheckRollup"])
+	checks := base.Items(pr["statusCheckRollup"])
 	ci := "CI sem verificações"
 	if len(checks) > 0 {
 		ci = "CI passou"
 	}
 	for _, check := range checks {
-		state := check.str("conclusion")
+		state := check.Str("conclusion")
 		if state == "" {
-			state = check.str("state")
+			state = check.Str("state")
 		}
 		if panelIn(state, "ERROR", "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE") {
 			ci = "CI falhou"
@@ -81,7 +83,7 @@ func prState(pr Event) (string, bool) {
 			ci = "CI em andamento"
 		}
 	}
-	if pr.str("reviewDecision") == "CHANGES_REQUESTED" || pr["changesRequested"] == true {
+	if pr.Str("reviewDecision") == "CHANGES_REQUESTED" || pr["changesRequested"] == true {
 		return ci + " · alterações solicitadas", false
 	}
 	return ci, ci == "CI passou"
@@ -120,7 +122,7 @@ func (r Runtime) checkPR(ctx context.Context, read func(context.Context, string)
 		}
 		event := Event{"channel": botDM, "kind": "system_notice", "ts": slackStamp(time.Now()), "thread_ts": thread}
 		key := fmt.Sprintf("notice:watch:%d:%d", job, rev)
-		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, jsonText(event), fmt.Sprintf("#%d · %s\n%s", job, state, url), now, now, key)
+		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, base.JSON(event), fmt.Sprintf("#%d · %s\n%s", job, state, url), now, now, key)
 		return err
 	})
 }
@@ -130,10 +132,10 @@ func (r Runtime) checkPR(ctx context.Context, read func(context.Context, string)
 // notification commit together. Do not call a provider to poll Slack.
 func watchSelected(tx *sql.Tx, id int64, e Event) (string, error) {
 	source := obj(e["_selected"])
-	if !slackOwnerRequest(e) || e.str("channel") != botDM || !slackID.MatchString(source.str("channel")) || !menuStamp.MatchString(source.str("thread_ts")) || !menuStamp.MatchString(e.thread()) {
+	if !slackOwnerRequest(e) || e.Str("channel") != botDM || !slackID.MatchString(source.Str("channel")) || !menuStamp.MatchString(source.Str("thread_ts")) || !menuStamp.MatchString(eventThread(e)) {
 		return "Selecione uma mensagem na conversa que deseja acompanhar.", nil
 	}
-	return registerConversation(tx, id, e, source.str("channel"), source.str("thread_ts"))
+	return registerConversation(tx, id, e, source.Str("channel"), source.Str("thread_ts"))
 }
 func (r Runtime) checkConversation(ctx context.Context, api slackRequest) error {
 	var job, rev int64
@@ -188,7 +190,7 @@ func (r Runtime) checkConversation(ctx context.Context, api slackRequest) error 
 		}
 		key := fmt.Sprintf("notice:thread-watch:%d:%d", job, rev)
 		event := Event{"channel": botDM, "kind": "system_notice", "ts": slackStamp(time.Now()), "thread_ts": dest}
-		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, jsonText(event), fmt.Sprintf("#%d · %s", job, body), now, now, key)
+		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, base.JSON(event), fmt.Sprintf("#%d · %s", job, body), now, now, key)
 		return err
 	})
 }

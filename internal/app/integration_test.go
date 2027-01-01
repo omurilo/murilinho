@@ -102,7 +102,7 @@ func TestIndependentProfileLifecycle(t *testing.T) {
 			t.Fatal("missing steering", len(c))
 		}
 		for _, state := range []string{"sent", "accepted"} {
-			must(q.Ack(c[0].str("id"), state))
+			must(q.Ack(c[0].Str("id"), state))
 		}
 		return "persistent", "feito", nil, nil
 	}

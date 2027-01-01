@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 )
 
 // A reminder brings one of the owner's requests back to the queue at a chosen
@@ -71,11 +72,11 @@ func (m messenger) remind(in Event, now time.Time) (string, error) {
 	if !slackOwnerRequest(m.origin) || m.consult {
 		return "", errors.New("Só um pedido do proprietário agenda lembrete. Nada foi agendado.")
 	}
-	at, err := reminderTime(in.str("quando"), now)
+	at, err := reminderTime(in.Str("quando"), now)
 	if err != nil {
 		return "", err
 	}
-	note := strings.TrimSpace(in.str("anotacao"))
+	note := strings.TrimSpace(in.Str("anotacao"))
 	switch {
 	case note == "":
 		return "", errors.New("Anote o que fazer na hora.")
@@ -107,7 +108,7 @@ func (m messenger) remind(in Event, now time.Time) (string, error) {
 			return errors.New("Já há muitos lembretes na fila. Cancele algum antes.")
 		}
 		// The same engine keeps the session of the conversation.
-		res, err := tx.Exec("INSERT INTO reminders(job_id,event,motor,note,due,created) SELECT id,?,motor,?,?,? FROM jobs WHERE id=?", jsonText(e), note, at.Unix(), now.Unix(), m.job)
+		res, err := tx.Exec("INSERT INTO reminders(job_id,event,motor,note,due,created) SELECT id,?,motor,?,?,? FROM jobs WHERE id=?", base.JSON(e), note, at.Unix(), now.Unix(), m.job)
 		if err != nil {
 			return err
 		}
@@ -130,10 +131,10 @@ func reminderEvent(raw string) (Event, error) {
 	var said []string
 	var e Event
 	for _, one := range events {
-		if !slackOwnerRequest(one) || one.has("_peer") {
+		if !slackOwnerRequest(one) || one.Has("_peer") {
 			return nil, errors.New("Este pedido não aceita lembrete.")
 		}
-		if s := strings.TrimSpace(one.str("text")); s != "" {
+		if s := strings.TrimSpace(one.Str("text")); s != "" {
 			said = append(said, s)
 		}
 		e = one
@@ -141,7 +142,7 @@ func reminderEvent(raw string) (Event, error) {
 	if e == nil || len(said) == 0 {
 		return nil, errors.New("Este pedido não tem texto para repetir na hora. Peça uma mensagem escrita.")
 	}
-	out := Event{"kind": "request", "user": e.str("user"), "channel": e.str("channel"), "ts": e.str("ts"), "thread_ts": events[0].thread(), "text": strings.Join(said, "\n")}
+	out := Event{"kind": "request", "user": e.Str("user"), "channel": e.Str("channel"), "ts": e.Str("ts"), "thread_ts": eventThread(events[0]), "text": strings.Join(said, "\n")}
 	if e["_personal_dm"] == true {
 		out["_personal_dm"] = true
 	}
@@ -217,10 +218,10 @@ func (r Runtime) fireReminders(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		e := panelDecode(raw)
+		e := base.Parse(raw)
 		state := "fired"
 		// The owner of the profile may have changed since.
-		if !slackOwnerRequest(e) || !e.has("_reminder") {
+		if !slackOwnerRequest(e) || !e.Has("_reminder") {
 			state = "invalid"
 		}
 		if _, err = tx.Exec("UPDATE reminders SET status=? WHERE id=?", state, id); err != nil || state != "fired" {
@@ -231,7 +232,7 @@ func (r Runtime) fireReminders(ctx context.Context, now time.Time) error {
 		e["_reminder"] = mark
 		stamp := float64(now.UnixNano()) / 1e9
 		_, err = tx.Exec("INSERT INTO jobs(event_key,event,motor,model,created,updated,kind,conversation,status) VALUES(?,?,?,?,?,?,'request',?,'pending')",
-			fmt.Sprintf("reminder:%d", id), jsonText(e), motor, topicModel(tx, e.conversation(), motor), stamp, stamp, e.conversation())
+			fmt.Sprintf("reminder:%d", id), base.JSON(e), motor, topicModel(tx, eventConversation(e), motor), stamp, stamp, eventConversation(e))
 		return err
 	})
 }

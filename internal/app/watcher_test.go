@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestWatcherIdentity(t *testing.T) {
@@ -17,7 +19,7 @@ func TestWatcherIdentity(t *testing.T) {
 	payload := Event{"api_app_id": botAppID, "team_id": slackTeam}
 	m := Event{"type": "message", "channel_type": "im", "channel": botDM, "ts": "22.1", "user": owner, "text": "autorizar #1 #2"}
 	payload["event"] = m
-	if e := watchSocketEvent(payload); e.str("kind") != "request" || e.str("user") != owner {
+	if e := watchSocketEvent(payload); e.Str("kind") != "request" || e.Str("user") != owner {
 		t.Fatal(e)
 	}
 	for _, k := range []string{"api_app_id", "team_id"} {
@@ -43,7 +45,7 @@ func TestWatcherIdentity(t *testing.T) {
 	m["channel"] = "DOTHER"
 	m["type"] = "app_mention"
 	m["text"] = "<@" + botUser + "> olha isso"
-	if e := watchSocketEvent(payload); e.str("kind") != "request" || e.str("thread_ts") != "22.1" {
+	if e := watchSocketEvent(payload); e.Str("kind") != "request" || e.Str("thread_ts") != "22.1" {
 		t.Fatal(e)
 	}
 	m["user"] = "UOTHER"
@@ -111,8 +113,8 @@ func TestWatcherMirrorUncertain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	slackMap(w.mirror["threads"])["UOTHER"] = "12.0"
-	slackMap(w.mirror["names"])["UOTHER"] = "Outra pessoa"
+	base.Map(w.mirror["threads"])["UOTHER"] = "12.0"
+	base.Map(w.mirror["names"])["UOTHER"] = "Outra pessoa"
 	for n := 0; n < 2; n++ {
 		if err = w.mirrorOne(context.Background(), "DOTHER", Event{"user": "UOTHER"}, Event{"ts": "13.1", "user": "UOTHER", "text": "oi"}, ""); err != nil {
 			t.Fatal(err)

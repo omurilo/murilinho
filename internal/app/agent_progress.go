@@ -3,12 +3,13 @@ package app
 import (
 	"context"
 	"fmt"
-	"murilinho/internal/base"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func (w *slackWatcher) stopAgent(m Event) {
-	ts := m.str("thread_ts")
+	ts := m.Str("thread_ts")
 	stamp := slackTime(m["event_ts"])
 	if !menuStamp.MatchString(ts) || stamp < unixNow()-120 || stamp > unixNow()+30 {
 		return
@@ -62,10 +63,10 @@ func (r Runtime) agentCard(id, run int64, steps int, conversation, stage string)
 // One session per foreground DM thread. The durable stop request follows a
 // running worker across controller handover, even while it awaits approval.
 func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, cancel context.CancelFunc) func() {
-	if !slackOwnerRequest(e) || e.str("channel") != botDM || j.Background || j.Parallel || !menuStamp.MatchString(e.thread()) || botAppID == "" {
+	if !slackOwnerRequest(e) || e.Str("channel") != botDM || j.Background || j.Parallel || !menuStamp.MatchString(eventThread(e)) || botAppID == "" {
 		return func() {}
 	}
-	session := Event{"channel_id": botDM, "thread_ts": e.thread()}
+	session := Event{"channel_id": botDM, "thread_ts": eventThread(e)}
 	done := make(chan struct{})
 	closed := make(chan struct{})
 	go func() {
@@ -86,9 +87,9 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 		}
 	}()
 	uiDone := make(chan struct{})
-	title := base.SafeText(e.str("text"), 65)
-	root := e.thread() == e.str("ts")
-	conversation := e.conversation()
+	title := base.SafeText(e.Str("text"), 65)
+	root := eventThread(e) == e.Str("ts")
+	conversation := eventConversation(e)
 	go func() {
 		defer close(uiDone)
 		call := func(method string, params Event) Event {
@@ -128,14 +129,14 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 					continue
 				}
 				plan, stage := r.agentCard(j.ID, run, n, conversation, stage)
-				if jsonText(plan) == last {
+				if base.JSON(plan) == last {
 					continue
 				}
-				last = jsonText(plan)
+				last = base.JSON(plan)
 				params := Event{"channel": botDM, "text": stage, "blocks": []Event{plan}}
 				if ts == "" {
 					params["thread_ts"] = session["thread_ts"]
-					ts = call("chat.postMessage", params).str("ts")
+					ts = call("chat.postMessage", params).Str("ts")
 					if ts == "" {
 						<-done
 						return

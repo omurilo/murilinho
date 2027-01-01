@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 const (
@@ -73,12 +75,12 @@ func opensSecret(item Event) bool {
 	files := []string{}
 	in := obj(item["input"])
 	for _, k := range []string{"file_path", "notebook_path", "path"} {
-		files = append(files, in.str(k))
+		files = append(files, in.Str(k))
 	}
-	for _, c := range slackItems(item["changes"]) {
-		files = append(files, c.str("path"))
+	for _, c := range base.Items(item["changes"]) {
+		files = append(files, c.Str("path"))
 	}
-	for _, command := range []string{item.str("command"), in.str("command"), in.str("code"), obj(item["arguments"]).str("code")} {
+	for _, command := range []string{item.Str("command"), in.Str("command"), in.Str("code"), obj(item["arguments"]).Str("code")} {
 		text := dropFileText(command)
 		if hardSecret.MatchString(text) || secretReader.MatchString(text) || secretSource.MatchString(text) {
 			return true
@@ -142,18 +144,18 @@ func fieldsText(v any) string {
 }
 
 func stepInput(item Event) (string, bool) {
-	if s := item.str("command"); s != "" {
+	if s := item.Str("command"); s != "" {
 		return s, false
 	}
 	in := obj(item["input"])
-	if s := in.str("command"); s != "" {
+	if s := in.Str("command"); s != "" {
 		return s, false
 	}
-	if diff := filePreview(in); diff != "" && in.str("file_path") != "" {
-		return in.str("file_path") + diff, false
+	if diff := filePreview(in); diff != "" && in.Str("file_path") != "" {
+		return in.Str("file_path") + diff, false
 	}
 	for _, k := range []string{"changes", "input", "arguments", "query"} {
-		if !item.has(k) {
+		if !item.Has(k) {
 			continue
 		}
 		if s, ok := item[k].(string); ok {
@@ -161,15 +163,15 @@ func stepInput(item Event) (string, bool) {
 		}
 		if k == "changes" {
 			out := []string{}
-			for _, c := range slackItems(item[k]) {
+			for _, c := range base.Items(item[k]) {
 				out = append(out, fieldsText(c))
 			}
 			return strings.Join(out, "\n\n"), false
 		}
 		v, hidden := maskValue("", item[k], 0)
-		if m := obj(v); typesText.MatchString(item.str("name") + item.str("server")) {
+		if m := obj(v); typesText.MatchString(item.Str("name") + item.Str("server")) {
 			for _, f := range []string{"text", "value"} {
-				if m.has(f) {
+				if m.Has(f) {
 					m[f], hidden = "[oculto]", true
 				}
 			}
@@ -196,10 +198,10 @@ func outputText(v any) string {
 	}
 	m := obj(v)
 	switch {
-	case m.str("type") == "image":
+	case m.Str("type") == "image":
 		return "[imagem não registrada]"
-	case m.str("type") == "text":
-		return m.str("text")
+	case m.Str("type") == "text":
+		return m.Str("text")
 	case m["content"] != nil:
 		return outputText(m["content"])
 	}
@@ -207,11 +209,11 @@ func outputText(v any) string {
 }
 
 func stepOutput(item Event) string {
-	if s := item.str("aggregated_output"); s != "" {
+	if s := item.Str("aggregated_output"); s != "" {
 		return s
 	}
 	for _, k := range []string{"result", "content", "error"} {
-		if item.has(k) {
+		if item.Has(k) {
 			return outputText(item[k])
 		}
 	}
@@ -223,23 +225,23 @@ func stepOutput(item Event) string {
 func stepTitle(item Event) string {
 	name, about := "", ""
 	in := obj(item["input"])
-	switch item.str("type") {
+	switch item.Str("type") {
 	case "command_execution":
-		name, about = "Shell", item.str("command")
+		name, about = "Shell", item.Str("command")
 	case "file_change":
 		name = "Arquivos"
 		files := []string{}
-		for _, c := range slackItems(item["changes"]) {
-			files = append(files, c.str("path"))
+		for _, c := range base.Items(item["changes"]) {
+			files = append(files, c.Str("path"))
 		}
 		about = strings.Join(files, ", ")
 	case "web_search":
-		name, about = "Pesquisa", item.str("query")
+		name, about = "Pesquisa", item.Str("query")
 	case "mcp_tool_call":
-		name = strings.Trim(item.str("server")+" · "+item.str("tool"), " ·")
+		name = strings.Trim(item.Str("server")+" · "+item.Str("tool"), " ·")
 		in = obj(item["arguments"])
 	default:
-		name = item.str("name")
+		name = item.Str("name")
 		if p := strings.SplitN(name, "__", 3); len(p) == 3 && p[0] == "mcp" {
 			name = p[1] + " · " + p[2]
 		}
@@ -249,7 +251,7 @@ func stepTitle(item Event) string {
 	}
 	for _, k := range []string{"description", "command", "file_path", "notebook_path", "path", "pattern", "query", "url", "skill", "subject", "action"} {
 		if about == "" {
-			about = in.str(k)
+			about = in.Str(k)
 		}
 	}
 	about = strings.Join(strings.Fields(about), " ")
@@ -298,16 +300,16 @@ func panelActivity(db *sql.DB, q url.Values) (Event, error) {
 		return nil, err
 	}
 	for _, r := range rows {
-		if r.str("type") == "approval" {
-			r["label"], r["detail"] = approvalRecord(r.str("label"))
-			r["preview"] = strings.SplitN(r.str("detail"), "\n", 2)[0]
+		if r.Str("type") == "approval" {
+			r["label"], r["detail"] = approvalRecord(r.Str("label"))
+			r["preview"] = strings.SplitN(r.Str("detail"), "\n", 2)[0]
 		}
 		n := 4000
-		if r.str("type") == "step" {
+		if r.Str("type") == "step" {
 			n = 300
 		}
-		r["label"] = panelText(r.str("label"), n)
-		r["preview"] = panelText(r.str("preview"), 300)
+		r["label"] = panelText(r.Str("label"), n)
+		r["preview"] = panelText(r.Str("preview"), 300)
 	}
 	return Event{"items": rows, "more": len(rows) == activityPage, "now": panelNow()}, nil
 }
@@ -315,16 +317,16 @@ func panelActivity(db *sql.DB, q url.Values) (Event, error) {
 // approvalRecord turns the stored proposal, which is the raw request of the
 // engine, into the same title and input the step will have.
 func approvalRecord(proposal string) (string, string) {
-	p := panelDecode(proposal)
+	p := base.Parse(proposal)
 	item := Event{"type": "tool_use", "name": p["tool"], "input": p["input"]}
 	switch {
 	case p == nil:
 		return proposal, proposal
-	case p.str("target") != "" && p["input"] == nil:
+	case p.Str("target") != "" && p["input"] == nil:
 		return messageNotice(p)
-	case p.has("changes"):
+	case p.Has("changes"):
 		item = Event{"type": "file_change", "changes": p["changes"]}
-	case p.has("command"):
+	case p.Has("command"):
 		item = Event{"type": "command_execution", "command": p["command"]}
 	}
 	body, _ := stepInput(item)
@@ -354,7 +356,7 @@ func panelStep(db *sql.DB, id int64) (Event, error) {
 	for _, k := range []string{"captured", "redacted", "input_truncated", "output_truncated"} {
 		s[k] = panelFlag(s[k])
 	}
-	s["operation"] = panelText(s.str("operation"), 1000)
-	s["input"], s["output"] = panelText(s.str("input"), recordInput), panelText(s.str("output"), recordOutput)
+	s["operation"] = panelText(s.Str("operation"), 1000)
+	s["input"], s["output"] = panelText(s.Str("input"), recordInput), panelText(s.Str("output"), recordOutput)
 	return s, nil
 }

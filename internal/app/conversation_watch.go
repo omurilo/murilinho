@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 var watchConversation = regexp.MustCompile(`(?is)^acompanhar\s+(thread|dm)(?:\s+(.+))?$`)
@@ -20,7 +22,7 @@ func watchTarget(e Event, kind, raw string) (string, string) {
 	var ch, root string
 	if raw == "" || strings.EqualFold(raw, "aqui") {
 		ref := obj(e["_screen"])
-		ch, root = ref.str("channel"), ref.str("thread_ts")
+		ch, root = ref.Str("channel"), ref.Str("thread_ts")
 	} else {
 		if strings.HasPrefix(raw, "<") && strings.HasSuffix(raw, ">") {
 			raw, _, _ = strings.Cut(raw[1:len(raw)-1], "|")
@@ -54,7 +56,7 @@ func watchTarget(e Event, kind, raw string) (string, string) {
 }
 
 func conversationCommand(tx *sql.Tx, id int64, e Event, text string) (string, error) {
-	if !slackOwnerRequest(e) || e.str("channel") != botDM || e.has("edited") || e.has("files") || e.has("_review_resume") {
+	if !slackOwnerRequest(e) || e.Str("channel") != botDM || e.Has("edited") || e.Has("files") || e.Has("_review_resume") {
 		return "", nil
 	}
 	if strings.EqualFold(text, "acompanhamentos") {
@@ -95,7 +97,7 @@ func conversationCommand(tx *sql.Tx, id int64, e Event, text string) (string, er
 }
 
 func registerConversation(tx *sql.Tx, id int64, e Event, ch, root string) (string, error) {
-	if !menuStamp.MatchString(e.thread()) || !menuStamp.MatchString(e.str("ts")) {
+	if !menuStamp.MatchString(eventThread(e)) || !menuStamp.MatchString(e.Str("ts")) {
 		return "Envie o pedido na DM do bot.", nil
 	}
 	now := unixNow()
@@ -107,7 +109,7 @@ func registerConversation(tx *sql.Tx, id int64, e Event, ch, root string) (strin
 	if err != sql.ErrNoRows {
 		return "", err
 	}
-	_, err = tx.Exec("INSERT INTO agent_thread_watch(job,channel,root,destination,seen,due,expires) VALUES(?,?,?,?,?,?,?)", id, ch, root, e.thread(), e.str("ts"), now, now+86400)
+	_, err = tx.Exec("INSERT INTO agent_thread_watch(job,channel,root,destination,seen,due,expires) VALUES(?,?,?,?,?,?,?)", id, ch, root, eventThread(e), e.Str("ts"), now, now+86400)
 	kind := "thread"
 	if root == "" {
 		kind = "DM"
@@ -149,21 +151,21 @@ func conversationBatch(ctx context.Context, api slackRequest, ch, root, seen str
 	for i := 0; i < 20; i++ {
 		page, err := reader.read(ctx, e, method, p)
 		if err != nil {
-			code := page.str("error")
+			code := page.Str("error")
 			if code == "" {
 				code = "unavailable"
 			}
 			return seen, "", 0, code
 		}
-		for _, msg := range slackItems(page["messages"]) {
-			ts := msg.str("ts")
+		for _, msg := range base.Items(page["messages"]) {
+			ts := msg.Str("ts")
 			if !menuStamp.MatchString(ts) || ts <= seen || ts == root {
 				continue
 			}
 			if ts > newest {
 				newest = ts
 			}
-			if msg.str("user") == owner || msg.str("user") == botUser || msg.has("bot_id") || msg.str("user") == "" {
+			if msg.Str("user") == owner || msg.Str("user") == botUser || msg.Has("bot_id") || msg.Str("user") == "" {
 				continue
 			}
 			unique[ts] = true
@@ -175,9 +177,9 @@ func conversationBatch(ctx context.Context, api slackRequest, ch, root, seen str
 		if cursor == "" && page["has_more"] != true {
 			return newest, first, len(unique), ""
 		}
-		if cursor == "" && page["has_more"] == true && len(slackItems(page["messages"])) > 0 {
-			rows := slackItems(page["messages"])
-			boundary := rows[len(rows)-1].str("ts")
+		if cursor == "" && page["has_more"] == true && len(base.Items(page["messages"])) > 0 {
+			rows := base.Items(page["messages"])
+			boundary := rows[len(rows)-1].Str("ts")
 			if !menuStamp.MatchString(boundary) {
 				break
 			}

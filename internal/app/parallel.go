@@ -4,12 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"murilinho/internal/base"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // A message that arrives after the steering window, while the same thread is
@@ -19,7 +20,7 @@ import (
 const parallelPrompt = "\nPEDIDO PARALELO. O proprietário mandou este pedido enquanto outro da mesma thread ainda roda em outra sessão, e escolheu não esperar. Você tem o histórico da thread e o contexto compartilhado, mas não vê o que o outro pedido está fazendo agora. Não repita o trabalho dele nem presuma que ele terminou. Se este pedido depender do resultado do outro, confira o estado atual antes de agir e, se não der para confirmar, diga isso e use outcome blocked."
 
 func offerParallel(tx *sql.Tx, id int64, e Event, now float64) error {
-	if !slackOwnerRequest(e) || e.has("_review_resume") || e.has("_menu_click") || e.has("_auto_resume_authorization_id") {
+	if !slackOwnerRequest(e) || e.Has("_review_resume") || e.Has("_menu_click") || e.Has("_auto_resume_authorization_id") {
 		return nil
 	}
 	_, err := tx.Exec(`INSERT OR IGNORE INTO parallel_jobs(job_id,state,created,updated) SELECT j.id,'ask',?1,?1 FROM jobs j
@@ -58,9 +59,9 @@ func (r Runtime) offer(ctx context.Context, call func(context.Context, string, m
 	if err != nil {
 		return err
 	}
-	e := panelDecode(raw)
+	e := base.Parse(raw)
 	next := "asking"
-	if status != "pending" || busy == 0 || e.str("channel") == "" || !panelOwner(e) {
+	if status != "pending" || busy == 0 || e.Str("channel") == "" || !panelOwner(e) {
 		next = "closed"
 	}
 	if _, err = r.DB.Exec("UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=? AND state='ask'", next, unixNow(), id); err != nil || next == "closed" {
@@ -75,11 +76,11 @@ func (r Runtime) offer(ctx context.Context, call func(context.Context, string, m
 	if err = r.DB.QueryRow(`UPDATE parallel_jobs SET state=CASE WHEN EXISTS(SELECT 1 FROM jobs j JOIN jobs a ON a.conversation=j.conversation AND a.id<j.id AND a.status='running' WHERE j.id=?1 AND j.status='pending') THEN 'asking' ELSE 'closed' END WHERE job_id=?1 RETURNING state`, id).Scan(&next); err != nil || next == "closed" {
 		return err
 	}
-	subject := noticeCut(strings.Join(strings.Fields(base.SafeText(e.str("text"), 300)), " "), 120)
+	subject := noticeCut(strings.Join(strings.Fields(base.SafeText(e.Str("text"), 300)), " "), 120)
 	blocks := parallelBlocks(id, busy, subject)
 	post, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	reply, err := call(post, "chat.postEphemeral", Event{"channel": e.str("channel"), "thread_ts": e.thread(), "user": owner, "text": slackMap(blocks[0]["text"]).str("text"), "blocks": blocks})
+	reply, err := call(post, "chat.postEphemeral", Event{"channel": e.Str("channel"), "thread_ts": eventThread(e), "user": owner, "text": base.Map(blocks[0]["text"]).Str("text"), "blocks": blocks})
 	next = "asked"
 	if err != nil || reply["ok"] != true {
 		next = "closed"
@@ -93,18 +94,18 @@ func (r Runtime) offer(ctx context.Context, call func(context.Context, string, m
 // message object, so the click is bound to the request it names instead. It
 // returns the address that removes the question, to be used once and dropped.
 func parallelClick(ctx context.Context, db *sql.DB, p Event) (bool, string) {
-	user, team, channel, box := slackMap(p["user"]), slackMap(p["team"]), slackMap(p["channel"]), slackMap(p["container"])
-	actions := slackItems(p["actions"])
-	if db == nil || owner == "" || botAppID == "" || slackTeam == "" || p.str("type") != "block_actions" || p.str("api_app_id") != botAppID ||
-		team.str("id") != slackTeam || user.str("id") != owner || channel.str("id") == "" || box.str("channel_id") != channel.str("id") ||
-		box.str("type") != "message" || len(actions) != 1 || actions[0].str("type") != "button" {
+	user, team, channel, box := base.Map(p["user"]), base.Map(p["team"]), base.Map(p["channel"]), base.Map(p["container"])
+	actions := base.Items(p["actions"])
+	if db == nil || owner == "" || botAppID == "" || slackTeam == "" || p.Str("type") != "block_actions" || p.Str("api_app_id") != botAppID ||
+		team.Str("id") != slackTeam || user.Str("id") != owner || channel.Str("id") == "" || box.Str("channel_id") != channel.Str("id") ||
+		box.Str("type") != "message" || len(actions) != 1 || actions[0].Str("type") != "button" {
 		return false, ""
 	}
 	a := actions[0]
-	run := a.str("action_id") == "parallel_run"
-	v := a.str("value")
+	run := a.Str("action_id") == "parallel_run"
+	v := a.Str("value")
 	id, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != v || a.str("block_id") != "parallel_"+v || !run && a.str("action_id") != "parallel_wait" {
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != v || a.Str("block_id") != "parallel_"+v || !run && a.Str("action_id") != "parallel_wait" {
 		return false, ""
 	}
 	if age := panelNow() - slackTime(a["action_ts"]); !(age >= -30 && age <= 120) {
@@ -121,8 +122,8 @@ func parallelClick(ctx context.Context, db *sql.DB, p Event) (bool, string) {
 	if tx.QueryRowContext(ctx, "SELECT j.status,j.event FROM parallel_jobs q JOIN jobs j ON j.id=q.job_id WHERE q.job_id=?", id).Scan(&status, &raw) != nil {
 		return false, ""
 	}
-	e := panelDecode(raw)
-	if !panelOwner(e) || e.str("channel") != channel.str("id") {
+	e := base.Parse(raw)
+	if !panelOwner(e) || e.Str("channel") != channel.Str("id") {
 		return false, ""
 	}
 	next := "wait"
@@ -136,7 +137,7 @@ func parallelClick(ctx context.Context, db *sql.DB, p Event) (bool, string) {
 	if _, err = tx.ExecContext(ctx, "UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=? AND state IN ('asking','asked')", next, panelNow(), id); err != nil || tx.Commit() != nil {
 		return false, ""
 	}
-	return true, p.str("response_url")
+	return true, p.Str("response_url")
 }
 
 // dismissQuestion removes the ephemeral question. Slack only allows that

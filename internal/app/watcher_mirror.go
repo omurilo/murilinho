@@ -6,35 +6,37 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func (w *slackWatcher) mirrorSave() error {
 	return watchSave(filepath.Join(w.root, "mirror_threads.json"), w.mirror)
 }
 func (w *slackWatcher) addIM(c Event) {
-	ims := slackMap(w.mirror["ims"])
-	ch, uid := c.str("id"), c.str("user")
-	if ch == "" || ch == botDM || uid == "" || uid == owner || uid == "USLACKBOT" || uid == botUser || ims[ch] != nil || c.has("is_user_deleted") {
+	ims := base.Map(w.mirror["ims"])
+	ch, uid := c.Str("id"), c.Str("user")
+	if ch == "" || ch == botDM || uid == "" || uid == owner || uid == "USLACKBOT" || uid == botUser || ims[ch] != nil || c.Has("is_user_deleted") {
 		return
 	}
-	base := w.mirror.str("floor")
-	if created := slackTime(c["created"]) - 1; created > slackTime(base) {
-		base = slackStamp(time.Unix(int64(created), 0))
+	since := w.mirror.Str("floor")
+	if created := slackTime(c["created"]) - 1; created > slackTime(since) {
+		since = slackStamp(time.Unix(int64(created), 0))
 	}
-	ims[ch] = Event{"user": uid, "last": base, "base": base, "act": time.Now().Unix(), "th": Event{}}
+	ims[ch] = Event{"user": uid, "last": since, "base": since, "act": time.Now().Unix(), "th": Event{}}
 }
 func (w *slackWatcher) discoverIM(ctx context.Context) error {
 	if data, err := os.ReadFile(filepath.Join(w.root, "bot_ims.txt")); err == nil {
 		for _, cid := range strings.Fields(string(data)) {
-			if cid == botDM || slackMap(w.mirror["ims"])[cid] != nil {
+			if cid == botDM || base.Map(w.mirror["ims"])[cid] != nil {
 				continue
 			}
 			r, err := w.api(ctx, "bot_token", "conversations.info", Event{"channel": cid})
 			if err != nil && watchTransient(err) != nil {
 				return err
 			}
-			c := slackMap(r["channel"])
-			if c.has("is_im") {
+			c := base.Map(r["channel"])
+			if c.Has("is_im") {
 				w.addIM(c)
 			}
 		}
@@ -50,15 +52,15 @@ func (w *slackWatcher) discoverIM(ctx context.Context) error {
 	return w.mirrorSave()
 }
 func (w *slackWatcher) mirrorName(ctx context.Context, uid string) string {
-	names := slackMap(w.mirror["names"])
-	if n := names.str(uid); n != "" {
+	names := base.Map(w.mirror["names"])
+	if n := names.Str(uid); n != "" {
 		return n
 	}
 	r, err := w.api(ctx, "token", "users.info", Event{"user": uid})
 	if err == nil {
-		profile := slackMap(slackMap(r["user"])["profile"])
+		profile := base.Map(base.Map(r["user"])["profile"])
 		for _, k := range []string{"display_name", "real_name"} {
-			if n := profile.str(k); n != "" {
+			if n := profile.Str(k); n != "" {
 				names[uid] = n
 				return n
 			}
@@ -70,7 +72,7 @@ func (w *slackWatcher) mirrorName(ctx context.Context, uid string) string {
 // Record the intention before calling Slack. An ambiguous acknowledgment must
 // be investigated rather than turning a restart into a second notification.
 func (w *slackWatcher) mirrorPost(ctx context.Context, key, body, thread string) (string, error) {
-	pending := slackMap(w.mirror["pending"])
+	pending := base.Map(w.mirror["pending"])
 	if pending[key] != nil {
 		return "", nil
 	}
@@ -93,24 +95,24 @@ func (w *slackWatcher) mirrorPost(ctx context.Context, key, body, thread string)
 		}
 		return "", watchTransient(err)
 	}
-	if res.str("ts") == "" {
+	if res.Str("ts") == "" {
 		return "", nil
 	}
 	delete(pending, key)
-	return res.str("ts"), nil
+	return res.Str("ts"), nil
 }
 func (w *slackWatcher) mirrorOne(ctx context.Context, ch string, item, msg Event, thread string) error {
-	ts, uid := msg.str("ts"), item.str("user")
-	if !watchHuman(msg) && msg.str("user") != botUser && !msg.has("bot_id") {
+	ts, uid := msg.Str("ts"), item.Str("user")
+	if !watchHuman(msg) && msg.Str("user") != botUser && !msg.Has("bot_id") {
 		return nil
 	}
-	switch msg.str("subtype") {
+	switch msg.Str("subtype") {
 	case "", "file_share", "thread_broadcast", "bot_message":
 	default:
 		return nil
 	}
-	threads := slackMap(w.mirror["threads"])
-	t := threads.str(uid)
+	threads := base.Map(w.mirror["threads"])
+	t := threads.Str(uid)
 	name := w.mirrorName(ctx, uid)
 	if t == "" {
 		var err error
@@ -134,21 +136,21 @@ func (w *slackWatcher) mirrorOne(ctx context.Context, ch string, item, msg Event
 	}
 	if t != "" {
 		author := name
-		if msg.has("bot_id") || msg.str("user") == botUser {
+		if msg.Has("bot_id") || msg.Str("user") == botUser {
 			author = agentName
 		}
 		body := "<@" + owner + "> "
 		if thread != "" {
 			body += "_(thread)_ "
 		}
-		body += "*" + author + ":* " + msg.str("text")
-		for _, file := range slackItems(msg["files"]) {
-			link := file.str("permalink")
+		body += "*" + author + ":* " + msg.Str("text")
+		for _, file := range base.Items(msg["files"]) {
+			link := file.Str("permalink")
 			if link == "" {
 				resp, _ := w.api(ctx, "bot_token", "chat.getPermalink", Event{"channel": ch, "message_ts": ts})
-				link = resp.str("permalink")
+				link = resp.Str("permalink")
 			}
-			body += "\n:paperclip: " + file.str("name") + " " + link
+			body += "\n:paperclip: " + file.Str("name") + " " + link
 		}
 		if _, err := w.mirrorPost(ctx, ch+":"+ts, body, t); err != nil {
 			return err
@@ -164,15 +166,15 @@ func (w *slackWatcher) mirrors(ctx context.Context, cycle int) error {
 		}
 	}
 	cutoff := float64(time.Now().Add(-48 * time.Hour).Unix())
-	for ch, v := range slackMap(w.mirror["ims"]) {
-		item := slackMap(v)
-		if item == nil || ch == botDM || item.str("user") == owner || item.str("user") == "" {
+	for ch, v := range base.Map(w.mirror["ims"]) {
+		item := base.Map(v)
+		if item == nil || ch == botDM || item.Str("user") == owner || item.Str("user") == "" {
 			continue
 		}
 		if cycle%12 != 0 && slackTime(item["act"]) < float64(time.Now().Add(-2*time.Hour).Unix()) {
 			continue
 		}
-		th := slackMap(item["th"])
+		th := base.Map(item["th"])
 		if th == nil {
 			th = Event{}
 			item["th"] = th
@@ -186,7 +188,7 @@ func (w *slackWatcher) mirrors(ctx context.Context, cycle int) error {
 		}
 		slackSort(parents)
 		if len(parents) > 0 && slackTime(parents[0]["ts"]) > slackTime(item["last"]) && len(parents) >= 100 {
-			parents, err = w.messages(ctx, "bot_token", ch, "", item.str("last"))
+			parents, err = w.messages(ctx, "bot_token", ch, "", item.Str("last"))
 			if err != nil {
 				if watchTransient(err) != nil {
 					return err
@@ -195,7 +197,7 @@ func (w *slackWatcher) mirrors(ctx context.Context, cycle int) error {
 			}
 		}
 		for _, m := range parents {
-			ts := m.str("ts")
+			ts := m.Str("ts")
 			if ts == "" {
 				continue
 			}
@@ -213,11 +215,11 @@ func (w *slackWatcher) mirrors(ctx context.Context, cycle int) error {
 			if latest < cutoff {
 				continue
 			}
-			last := th.str(ts)
+			last := th.Str(ts)
 			if last == "" {
 				last = ts
 				if slackTime(item["base"]) > slackTime(ts) {
-					last = item.str("base")
+					last = item.Str("base")
 				}
 			}
 			if latest <= slackTime(last) {
@@ -234,7 +236,7 @@ func (w *slackWatcher) mirrors(ctx context.Context, cycle int) error {
 				if err = w.mirrorOne(ctx, ch, item, reply, ts); err != nil {
 					return err
 				}
-				th[ts] = reply.str("ts")
+				th[ts] = reply.Str("ts")
 				item["act"] = max(slackTime(item["act"]), slackTime(reply["ts"]))
 				if err = w.mirrorSave(); err != nil {
 					return err

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestExclusiveConsumer(t *testing.T) {

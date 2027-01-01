@@ -92,14 +92,14 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 		if panelTime(r["reviewed"]) != 0 {
 			reviewed++
 		}
-		if r.str("who") != owner {
+		if r.Str("who") != owner {
 			others++
 		}
 		if b := panelTime(r["began"]); b >= created {
 			waited = append(waited, b-created)
 		}
-		name := r.str("motor")
-		if m := r.str("model"); m != "" {
+		name := r.Str("motor")
+		if m := r.Str("model"); m != "" {
 			name += " · " + m
 		}
 		g := models[name]
@@ -109,7 +109,7 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 		}
 		g.count++
 		g.output += int(panelTime(r["output"]))
-		if s := panelTime(r["seconds"]); s > 0 && r.str("status") == "done" {
+		if s := panelTime(r["seconds"]); s > 0 && r.Str("status") == "done" {
 			took, g.took = append(took, s), append(g.took, s)
 		}
 	}
@@ -132,15 +132,15 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 	for _, a := range approvals {
 		add(panelTime(a["created"]), "asked", 1)
 		switch {
-		case panelIn(a.str("status"), "consumed", "granted"):
+		case panelIn(a.Str("status"), "consumed", "granted"):
 			state["approved"]++
-		case a.str("status") == "denied":
+		case a.Str("status") == "denied":
 			state["denied"]++
-		case a.str("status") == "expired":
+		case a.Str("status") == "expired":
 			state["expired"]++
 		}
 		// The controller closes some by itself. That is nobody's answer.
-		if d := panelTime(a["decided_at"]); d > 0 && a.str("source") != "provider" {
+		if d := panelTime(a["decided_at"]); d > 0 && a.Str("source") != "provider" {
 			answer = append(answer, d-panelTime(a["created"]))
 		}
 	}
@@ -174,10 +174,10 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 		return nil, err
 	}
 	for _, t := range threads {
-		if t.str("title") == "" {
+		if t.Str("title") == "" {
 			t["title"] = t["objective"]
 		}
-		t["title"] = panelText(t.str("title"), 120)
+		t["title"] = panelText(t.Str("title"), 120)
 		delete(t, "objective")
 		delete(t, "conversation")
 	}

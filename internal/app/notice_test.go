@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // Reads that used to interrupt the owner, one approval each.
@@ -108,7 +110,7 @@ func TestThreadCommands(t *testing.T) {
 		return Event{"kind": "request", "user": owner, "channel": "CTEAM", "thread_ts": "1", "ts": "2", "via": "bot_thread", "text": text}
 	}
 	for text, want := range map[string]string{"help": "ai", "túnel abrir": "ai", "remoto abrir": "ai", "fila status": "ai", "conversa entre pessoas": "ignore", "ajuda aqui": "ignore"} {
-		if got, _ := event(text).decision(); got != want {
+		if got, _ := eventDecision(event(text)); got != want {
 			t.Error(text, got)
 		}
 	}
@@ -117,7 +119,7 @@ func TestThreadCommands(t *testing.T) {
 	plain := event("help")
 	delete(plain, "via")
 	for _, e := range []Event{other, plain} {
-		if got, _ := e.decision(); got != "ignore" {
+		if got, _ := eventDecision(e); got != "ignore" {
 			t.Error(e, got)
 		}
 	}
@@ -143,17 +145,17 @@ func TestApprovalCard(t *testing.T) {
 		v := approvalView(label, raw, "<@UBOT> sobe a versão", 7, 9, 90)
 		block := viewBlock(v)
 		code := ""
-		for _, e := range slackItems(block["elements"]) {
-			for _, x := range slackItems(e["elements"]) {
-				if x.str("type") != "text" || x.str("text") == "" {
+		for _, e := range base.Items(block["elements"]) {
+			for _, x := range base.Items(e["elements"]) {
+				if x.Str("type") != "text" || x.Str("text") == "" {
 					t.Error("only literal text is allowed", x)
 				}
-				if e.str("type") == "rich_text_preformatted" {
-					code += x.str("text")
+				if e.Str("type") == "rich_text_preformatted" {
+					code += x.Str("text")
 				}
 			}
 		}
-		if v.str("title") == "" || !strings.Contains(viewText(v), code) {
+		if v.Str("title") == "" || !strings.Contains(viewText(v), code) {
 			t.Error("the plain version must carry the same action")
 		}
 		return block, code
@@ -163,7 +165,7 @@ func TestApprovalCard(t *testing.T) {
 	if code != cmd {
 		t.Fatal(code)
 	}
-	if shown := panelJSON(block); !strings.Contains(shown, "Ver *a* pasta") || !strings.Contains(shown, "sobe a versão") || !strings.Contains(shown, "Expira em 1h30min.") {
+	if shown := base.JSON(block); !strings.Contains(shown, "Ver *a* pasta") || !strings.Contains(shown, "sobe a versão") || !strings.Contains(shown, "Expira em 1h30min.") {
 		t.Fatal(shown)
 	}
 	if _, code = card("Edit", Event{"file_path": "/x/a.go", "old_string": "a\nb", "new_string": "c\n"}); code != "/x/a.go\n\n- a\n- b\n+ c" {
@@ -189,7 +191,7 @@ func TestApprovalLayoutFallback(t *testing.T) {
 			if calls == 1 {
 				return Event{"ok": false}, &slackProblem{Code: code}
 			}
-			if p["blocks"].([]Event)[0].str("type") != "section" {
+			if p["blocks"].([]Event)[0].Str("type") != "section" {
 				t.Error("not the simple version")
 			}
 			return Event{"ok": true, "ts": "1.1"}, nil
@@ -219,19 +221,19 @@ func TestApprovalTextFallback(t *testing.T) {
 
 // Slack refuses the whole message when any of these limits is passed.
 func TestButtonLimits(t *testing.T) {
-	size := func(v any) int { return len([]rune(slackMap(v).str("text"))) }
+	size := func(v any) int { return len([]rune(base.Map(v).Str("text"))) }
 	check := func(blocks []Event) {
 		t.Helper()
 		seen := 0
 		for _, b := range blocks {
-			for _, x := range slackItems(b["elements"]) {
-				if x.str("type") != "button" {
+			for _, x := range base.Items(b["elements"]) {
+				if x.Str("type") != "button" {
 					continue
 				}
 				seen++
-				c := slackMap(x["confirm"])
+				c := base.Map(x["confirm"])
 				if size(x["text"]) > 75 || size(c["title"]) > 100 || size(c["text"]) > 300 || size(c["confirm"]) > 30 || size(c["deny"]) > 30 {
-					t.Errorf("%s: %d %d %d", x.str("action_id"), size(x["text"]), size(c["title"]), size(c["text"]))
+					t.Errorf("%s: %d %d %d", x.Str("action_id"), size(x["text"]), size(c["title"]), size(c["text"]))
 				}
 			}
 		}
@@ -253,15 +255,15 @@ func TestApprovalNamesPeople(t *testing.T) {
 	v["lead"] = "Pedido de <@ULEITOR001>, que tem acesso."
 	var users []string
 	shown, code := "", ""
-	for _, e := range slackItems(viewBlock(v)["elements"]) {
-		for _, x := range slackItems(e["elements"]) {
+	for _, e := range base.Items(viewBlock(v)["elements"]) {
+		for _, x := range base.Items(e["elements"]) {
 			switch {
-			case x.str("type") == "user":
-				users = append(users, x.str("user_id"))
-			case e.str("type") == "rich_text_preformatted":
-				code += x.str("text")
+			case x.Str("type") == "user":
+				users = append(users, x.Str("user_id"))
+			case e.Str("type") == "rich_text_preformatted":
+				code += x.Str("text")
 			default:
-				shown += x.str("text")
+				shown += x.Str("text")
 			}
 		}
 	}
@@ -276,14 +278,14 @@ func TestApprovalNamesPeople(t *testing.T) {
 	}
 	// A channel has no person to mention.
 	label, raw = nativeDetails(messageMethod, Event{"target": "CGERAL0001", "where": "#geral", "as": "bot", "text": "oi"})
-	if v = approvalView(label, raw, "", 7, 9, 90); v.str("to") != "" || v.str("tags") != "" || !strings.Contains(viewText(v), "Para: #geral (CGERAL0001)") {
+	if v = approvalView(label, raw, "", 7, 9, 90); v.Str("to") != "" || v.Str("tags") != "" || !strings.Contains(viewText(v), "Para: #geral (CGERAL0001)") {
 		t.Fatal(v)
 	}
 	if s := noticeLine("avisa a <@UMARIA001>", 14); s != "avisa a …" {
 		t.Fatal(s)
 	}
 	first := renewBlocks("Expirou\nPara: <@UMARIA001>", 9)[0]
-	if s := panelJSON(first); !strings.Contains(s, `"user_id":"UMARIA001"`) || strings.Contains(s, "@U") {
+	if s := base.JSON(first); !strings.Contains(s, `"user_id":"UMARIA001"`) || strings.Contains(s, "@U") {
 		t.Fatal(s)
 	}
 }
@@ -294,7 +296,7 @@ func TestApprovalNamesDestinationOnce(t *testing.T) {
 	label, raw := nativeDetails(messageMethod, Event{"target": "UMARIA001", "person": "UMARIA001", "where": "Maria", "as": "bot", "text": "oi"})
 	view := approvalView(label, raw, "", 7, 9, 90)
 	event := Event{"channel": botDM, "kind": "system_notice", "ts": "1", "text": "", "approval_id": 9, "approval_target": "Destino: <@UMARIA001>", "approval_view": view}
-	if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES('notice:approval:9',?,'ready',?,1,1,'system:x','system_notice')", panelJSON(event), viewText(view)); err != nil {
+	if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES('notice:approval:9',?,'ready',?,1,1,'system:x','system_notice')", base.JSON(event), viewText(view)); err != nil {
 		t.Fatal(err)
 	}
 	var post SlackPost
@@ -304,7 +306,7 @@ func TestApprovalNamesDestinationOnce(t *testing.T) {
 	}, time.Now); err != nil || !sent {
 		t.Fatal(sent, err)
 	}
-	if len(post.Blocks) != 2 || post.Blocks[1].str("type") != "actions" || len(post.Plain) != 3 {
+	if len(post.Blocks) != 2 || post.Blocks[1].Str("type") != "actions" || len(post.Plain) != 3 {
 		t.Fatal(post.Blocks, post.Plain)
 	}
 }

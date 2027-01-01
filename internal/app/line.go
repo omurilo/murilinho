@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // queueWait says why a request has not started. The reasons follow claim, in
@@ -51,7 +53,7 @@ func queueWaits(q interface {
 		if err = rows.Scan(&w.ID, &w.Conversation, &raw, &w.Since, &after, &motor, &pause, &w.Busy); err != nil {
 			return nil, err
 		}
-		w.Event = panelDecode(raw)
+		w.Event = base.Parse(raw)
 		clock := func(at float64) string { return time.Unix(int64(at), 0).Format("15:04") }
 		switch {
 		case w.Busy != 0:
@@ -141,14 +143,14 @@ func (r Runtime) showWaits(ctx context.Context, call func(context.Context, strin
 	}
 	shown := 0
 	for _, w := range waits {
-		if w.Busy != 0 || w.Reason == "começando" || now-w.Since < 10 || !slackOwnerRequest(w.Event) || !ownerHome(w.Event.str("channel")) {
+		if w.Busy != 0 || w.Reason == "começando" || now-w.Since < 10 || !slackOwnerRequest(w.Event) || !ownerHome(w.Event.Str("channel")) {
 			continue
 		}
 		if shown++; shown > lineShown {
 			break
 		}
 		post, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, _ = call(post, "assistant.threads.setStatus", Event{"channel_id": w.Event.str("channel"), "thread_ts": w.Event.thread(), "status": "está na fila: " + w.Reason})
+		_, _ = call(post, "assistant.threads.setStatus", Event{"channel_id": w.Event.Str("channel"), "thread_ts": eventThread(w.Event), "status": "está na fila: " + w.Reason})
 		cancel()
 	}
 	return nil

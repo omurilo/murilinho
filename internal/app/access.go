@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // Everything belongs to the owner. A grant delegates one capability to one
@@ -33,14 +35,14 @@ func holds(q querier, user, capability string) bool {
 
 // A third party reaches the bot only by its DM or by an explicit mention.
 func guestEvent(e Event) bool {
-	return panelIn(e.str("kind"), "bot_dm", "bot_mention") && slackID.MatchString(e.str("user")) && e.str("user") != owner && e.str("user") != botUser && !e.has("bot_id") && !e.has("bot")
+	return panelIn(e.Str("kind"), "bot_dm", "bot_mention") && slackID.MatchString(e.Str("user")) && e.Str("user") != owner && e.Str("user") != botUser && !e.Has("bot_id") && !e.Has("bot")
 }
 func delegated(q querier, e Event) bool {
-	return guestEvent(e) && (holds(q, e.str("user"), capRead) || holds(q, e.str("user"), capBuild))
+	return guestEvent(e) && (holds(q, e.Str("user"), capRead) || holds(q, e.Str("user"), capBuild))
 }
 
 // builds reports a request of someone who may change code and open pull requests.
-func builds(q querier, e Event) bool { return guestEvent(e) && holds(q, e.str("user"), capBuild) }
+func builds(q querier, e Event) bool { return guestEvent(e) && holds(q, e.Str("user"), capBuild) }
 
 func accessAudit(tx *sql.Tx, action, user, capability string, expires float64, source string) error {
 	_, err := tx.Exec("INSERT INTO access_audit(at,action,user,capability,expires_at,source) VALUES(?,?,?,?,?,?)", panelNow(), action, user, capability, expires, source)
@@ -66,7 +68,7 @@ func accessCommand(tx *sql.Tx, m []string, source string) (string, error) {
 			return "", err
 		}
 		for _, r := range rows {
-			if err = accessAudit(tx, "revoke", user, r.str("capability"), 0, source); err != nil {
+			if err = accessAudit(tx, "revoke", user, r.Str("capability"), 0, source); err != nil {
 				return "", err
 			}
 		}
@@ -126,26 +128,26 @@ func accessStatus(tx *sql.Tx) (string, error) {
 		if x := panelTime(r["expires_at"]); x > 0 {
 			until = "até " + time.Unix(int64(x), 0).Format("02/01 15:04")
 		}
-		out += fmt.Sprintf("\n<@%s> · %s · %s", r.str("user"), r.str("capability"), until)
+		out += fmt.Sprintf("\n<@%s> · %s · %s", r.Str("user"), r.Str("capability"), until)
 	}
 	return out + "\nTodo o resto continua só com você.", nil
 }
 
 // A delegated local command runs exactly as the owner's, and is audited.
 func delegatedCommand(tx *sql.Tx, id int64, e Event) (string, error) {
-	if !guestEvent(e) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") {
+	if !guestEvent(e) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") {
 		return "", nil
 	}
-	text := strings.ToLower(strings.TrimSpace(mention.ReplaceAllString(e.str("text"), "")))
+	text := strings.ToLower(strings.TrimSpace(mention.ReplaceAllString(e.Str("text"), "")))
 	key, _ := matchCommand(text)
 	for capability, cmd := range capabilities {
-		if cmd == "" || cmd != key || !holds(tx, e.str("user"), capability) {
+		if cmd == "" || cmd != key || !holds(tx, e.Str("user"), capability) {
 			continue
 		}
-		if err := accessAudit(tx, "use", e.str("user"), capability, 0, e.key()); err != nil {
+		if err := accessAudit(tx, "use", e.Str("user"), capability, 0, eventKey(e)); err != nil {
 			return "", err
 		}
-		as := Event{"kind": "request", "user": owner, "channel": e.str("channel"), "thread_ts": e.thread(), "ts": e.str("ts"), "text": text}
+		as := Event{"kind": "request", "user": owner, "channel": e.Str("channel"), "thread_ts": eventThread(e), "ts": e.Str("ts"), "text": text}
 		return command(tx, id, as)
 	}
 	return "", nil
@@ -161,16 +163,16 @@ func readerMayApprove(method string, p Event) bool {
 	cmd := ""
 	switch method {
 	case codexCommand:
-		cmd = p.str("command")
-		if p.has("additionalPermissions") {
+		cmd = p.Str("command")
+		if p.Has("additionalPermissions") {
 			return false
 		}
 	case claudeTool:
-		in := providerObject(p["input"])
-		if p.str("tool_name") != "Bash" || in.has("dangerouslyDisableSandbox") || in.has("run_in_background") {
+		in := base.Map(p["input"])
+		if p.Str("tool_name") != "Bash" || in.Has("dangerouslyDisableSandbox") || in.Has("run_in_background") {
 			return false
 		}
-		cmd = in.str("command")
+		cmd = in.Str("command")
 	default:
 		return false
 	}
@@ -181,14 +183,14 @@ func readerMayApprove(method string, p Event) bool {
 func ownerAsk(tx *sql.Tx, j Job, e Event) error {
 	place, thread := approvalPlace(Event{})
 	now := panelNow()
-	body := fmt.Sprintf("<@%s> me pediu algo que só você pode liberar · Pedido #%d", e.str("user"), j.ID)
-	if v := noticeLine(e.str("text"), 300); v != "" {
+	body := fmt.Sprintf("<@%s> me pediu algo que só você pode liberar · Pedido #%d", e.Str("user"), j.ID)
+	if v := noticeLine(e.Str("text"), 300); v != "" {
 		body += "\nPedido: " + v
 	}
-	if link := e.str("permalink"); strings.HasPrefix(link, "https://") && !strings.ContainsAny(link, " <>|") {
+	if link := e.Str("permalink"); strings.HasPrefix(link, "https://") && !strings.ContainsAny(link, " <>|") {
 		body += "\n" + link
 	}
-	who := e.str("user")
+	who := e.Str("user")
 	switch {
 	case builds(tx, e):
 		body += "\nIsso ficou fora do acesso implementar dessa pessoa."
@@ -199,6 +201,6 @@ func ownerAsk(tx *sql.Tx, j Job, e Event) error {
 	}
 	body += " Para fazer você mesmo, me peça nesta conversa."
 	key := fmt.Sprintf("access:%d", j.ID)
-	_, err := tx.Exec("INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": ""}), body, now, now, "system:"+key)
+	_, err := tx.Exec("INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": ""}), body, now, now, "system:"+key)
 	return err
 }

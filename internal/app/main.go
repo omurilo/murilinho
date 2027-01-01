@@ -4,12 +4,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"murilinho/internal/base"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 
 	_ "modernc.org/sqlite"
 )
@@ -113,7 +114,7 @@ func audit(tx *sql.Tx, s Summary) (Report, error) {
 		r.Jobs++
 		if strings.HasPrefix(key, "notice:") {
 			var notice Event
-			if json.Unmarshal(raw, &notice) != nil || notice.str("kind") != "system_notice" || notice.str("channel") == "" {
+			if json.Unmarshal(raw, &notice) != nil || notice.Str("kind") != "system_notice" || notice.Str("channel") == "" {
 				r.InvalidEvents++
 				continue
 			}
@@ -128,13 +129,13 @@ func audit(tx *sql.Tx, s Summary) (Report, error) {
 			r.InvalidEvents++
 			continue
 		}
-		if key != e.key() {
+		if key != eventKey(e) {
 			r.KeyMismatch++
 		}
-		if conv.String != e.conversation() {
+		if conv.String != eventConversation(e) {
 			r.ConversationMismatch++
 		}
-		action, _ := e.decision()
+		action, _ := eventDecision(e)
 		r.Decisions[action]++
 	}
 	return r, rows.Err()

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestSlackPersonalDM(t *testing.T) {
@@ -46,7 +48,7 @@ func TestSlackPersonalDM(t *testing.T) {
 	}
 	e := Event{"kind": "request", "user": owner, "channel": "DPERSONAL", "ts": "10.1"}
 	rows, err := slackHistory(context.Background(), api, e, "")
-	if err != nil || len(rows) != 2 || rows[0].str("text") != "antes" || e.str("_context_access") != "user" || e.str("_context_last_ts") != "10.1" || !e.has("attachments") || slackMap(e["_dm_context_next"]).str("cursor") != "proxima" {
+	if err != nil || len(rows) != 2 || rows[0].Str("text") != "antes" || e.Str("_context_access") != "user" || e.Str("_context_last_ts") != "10.1" || !e.Has("attachments") || base.Map(e["_dm_context_next"]).Str("cursor") != "proxima" {
 		t.Fatal(rows, e, err)
 	}
 }
@@ -85,7 +87,7 @@ func TestSlackGroupDMThread(t *testing.T) {
 		return nil, nil
 	}
 	rows, err := slackHistory(context.Background(), api, e, "")
-	if err != nil || len(rows) != 1 || calls != 5 || !e.has("_dm_context_next") {
+	if err != nil || len(rows) != 1 || calls != 5 || !e.Has("_dm_context_next") {
 		t.Fatal(err, calls, e)
 	}
 }
@@ -152,7 +154,7 @@ func TestSlackBoundedThread(t *testing.T) {
 	}
 	e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "4", "thread_ts": "1"}
 	rows, err := slackHistory(context.Background(), api, e, "2")
-	if err != nil || called != 2 || len(rows) != 1 || len([]rune(rows[0].str("text"))) != 4000 || !e.has("files") {
+	if err != nil || called != 2 || len(rows) != 1 || len([]rune(rows[0].Str("text"))) != 4000 || !e.Has("files") {
 		t.Fatal(err, called, len(rows))
 	}
 }
@@ -183,14 +185,14 @@ func TestSlackGuestDMContext(t *testing.T) {
 	}
 	var got []string
 	for _, m := range rows {
-		got = append(got, m.str("author")+":"+m.str("text"))
+		got = append(got, m.Str("author")+":"+m.Str("text"))
 	}
 	if strings.Join(got, "|") != "você:O serviço precisa subir a versão|:outra|você:resposta|:Fala" {
 		t.Fatal(got)
 	}
 	fail = true
 	rows, err = slackHistory(context.Background(), api, e, "")
-	if err != nil || len(rows) != 2 || !rows[0].has("note") {
+	if err != nil || len(rows) != 2 || !rows[0].Has("note") {
 		t.Fatal(rows, err)
 	}
 }
@@ -204,7 +206,7 @@ func TestSlackGuestMentionStaysInThread(t *testing.T) {
 		return Event{"messages": []Event{{"user": botUser, "ts": "1.0", "text": "aviso"}, {"user": "UOTHER", "ts": "2.0"}}}, nil
 	}
 	rows, err := slackHistory(context.Background(), api, Event{"kind": "bot_mention", "user": "UOTHER", "channel": "C1", "ts": "2.0", "thread_ts": "1.0"}, "")
-	if err != nil || len(rows) != 1 || rows[0].str("author") != "você" {
+	if err != nil || len(rows) != 1 || rows[0].Str("author") != "você" {
 		t.Fatal(rows, err)
 	}
 }

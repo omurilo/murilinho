@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestProviderCodexInvestigation(t *testing.T) {
@@ -18,7 +20,7 @@ func TestProviderCodexInvestigation(t *testing.T) {
 		p.request.Controls = func() []Event { t.Fatal("background read consumed control"); return nil }
 		sent := false
 		p.write = func(ev Event) error {
-			params := providerObject(ev["params"])
+			params := base.Map(ev["params"])
 			switch ev["method"] {
 			case "initialize":
 				p.reply(ev, Event{})
@@ -126,7 +128,7 @@ func TestProviderHelper(t *testing.T) {
 			os.Exit(2)
 		}
 		reply := func(r Event) { send(Event{"id": msg["id"], "result": r}) }
-		switch msg.str("method") {
+		switch msg.Str("method") {
 		case "initialize":
 			reply(Event{})
 		case "initialized":
@@ -173,7 +175,7 @@ func TestProviderProcess(t *testing.T) {
 			}
 		} else {
 			var entries []string
-			req := ProviderRequest{Root: root, Prompt: "fixture", Motor: mode, Observe: func(ev Event) error { entries = append(entries, ev.str("type")); return nil }}
+			req := ProviderRequest{Root: root, Prompt: "fixture", Motor: mode, Observe: func(ev Event) error { entries = append(entries, ev.Str("type")); return nil }}
 			sid, answer, _, err := runProviderCommand(ctx, req, args)
 			if err != nil || !reflect.DeepEqual([]string{sid, answer}, []string{"simulated", "ok"}) || len(entries) == 0 || entries[0] != "murilinho.process" {
 				t.Fatal(mode, sid, answer, entries, err)

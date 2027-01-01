@@ -4,6 +4,8 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+
+	"murilinho/internal/base"
 )
 
 // Codex runs each subagent in a thread of its own, inside the process of the
@@ -22,18 +24,18 @@ func codexAgents(dir, definitions, model string) (Event, error) {
 	if modelID.MatchString(model) {
 		agents["default_subagent_model"] = model
 	}
-	for name, raw := range panelDecode(definitions) {
-		a := providerObject(raw)
+	for name, raw := range base.Parse(definitions) {
+		a := base.Map(raw)
 		// JSON strings are valid TOML strings.
-		text := "name = " + jsonText(name) + "\ndescription = " + jsonText(a.str("description")) + "\ndeveloper_instructions = " + jsonText(a.str("prompt")) + "\n"
-		if m := a.str("model"); modelID.MatchString(m) && m != "inherit" {
-			text += "model = " + jsonText(m) + "\n"
+		text := "name = " + base.JSON(name) + "\ndescription = " + base.JSON(a.Str("description")) + "\ndeveloper_instructions = " + base.JSON(a.Str("prompt")) + "\n"
+		if m := a.Str("model"); modelID.MatchString(m) && m != "inherit" {
+			text += "model = " + base.JSON(m) + "\n"
 		}
 		file := filepath.Join(dir, name+".toml")
 		if err := os.WriteFile(file, []byte(text), 0600); err != nil {
 			return nil, err
 		}
-		agents[name] = Event{"description": a.str("description"), "config_file": file}
+		agents[name] = Event{"description": a.Str("description"), "config_file": file}
 	}
 	return agents, nil
 }
@@ -41,21 +43,21 @@ func codexAgents(dir, definitions, model string) (Event, error) {
 // learn keeps what an approval needs, in the order the engine sent it, even
 // while the reply of a call is awaited.
 func (c *codexTransport) learn(ev Event) {
-	p := providerObject(ev["params"])
-	thread, item := p.str("threadId"), providerObject(p["item"])
+	p := base.Map(ev["params"])
+	thread, item := p.Str("threadId"), base.Map(p["item"])
 	child := c.children[thread]
-	switch ev.str("method") {
+	switch ev.Str("method") {
 	case "turn/started":
 		if child != nil {
-			child.turn = providerObject(p["turn"]).str("id")
+			child.turn = base.Map(p["turn"]).Str("id")
 		}
 	case "item/started", "item/completed":
 		if thread != "" && thread != c.session && child == nil {
 			return
 		}
-		switch item.str("type") {
+		switch item.Str("type") {
 		case "fileChange":
-			if id := item.str("id"); id != "" && ev.str("method") == "item/started" {
+			if id := item.Str("id"); id != "" && ev.Str("method") == "item/started" {
 				if c.files == nil {
 					c.files = map[string]any{}
 				}
@@ -64,16 +66,16 @@ func (c *codexTransport) learn(ev Event) {
 				delete(c.files, id)
 			}
 		case "subAgentActivity":
-			if item.str("kind") == "started" {
-				c.adopt(item.str("agentThreadId"), item.str("id"))
+			if item.Str("kind") == "started" {
+				c.adopt(item.Str("agentThreadId"), item.Str("id"))
 			}
 		case "collabAgentToolCall":
 			// Models with the earlier subagents report them this way.
 			ids, _ := item["receiverThreadIds"].([]any)
 			for _, id := range ids {
 				id, _ := id.(string)
-				if item.str("tool") == "spawnAgent" {
-					c.adopt(id, item.str("id"))
+				if item.Str("tool") == "spawnAgent" {
+					c.adopt(id, item.Str("id"))
 				}
 			}
 		}
@@ -83,7 +85,7 @@ func (c *codexTransport) learn(ev Event) {
 // follow keeps who is working, in the order the request handles the events: an
 // answer written before a subagent finished does not know its result.
 func (c *codexTransport) follow(method string, p Event) {
-	if child := c.children[p.str("threadId")]; child != nil {
+	if child := c.children[p.Str("threadId")]; child != nil {
 		switch method {
 		case "turn/started":
 			child.live = true
@@ -91,12 +93,12 @@ func (c *codexTransport) follow(method string, p Event) {
 			child.live = false
 		}
 	}
-	item := providerObject(p["item"])
-	if child := c.children[item.str("agentThreadId")]; child != nil && panelIn(item.str("kind"), "completed", "interrupted") {
+	item := base.Map(p["item"])
+	if child := c.children[item.Str("agentThreadId")]; child != nil && panelIn(item.Str("kind"), "completed", "interrupted") {
 		child.live = false
 	}
-	for id, state := range providerObject(item["agentsStates"]) {
-		if child := c.children[id]; child != nil && !panelIn(providerObject(state).str("status"), "pendingInit", "running") {
+	for id, state := range base.Map(item["agentsStates"]) {
+		if child := c.children[id]; child != nil && !panelIn(base.Map(state).Str("status"), "pendingInit", "running") {
 			child.live = false
 		}
 	}
@@ -105,8 +107,8 @@ func (c *codexTransport) follow(method string, p Event) {
 // unmet reports an approval of a subagent whose role is not known yet. It waits
 // for the role, because the reviewer does not change files.
 func (c *codexTransport) unmet(ev Event) bool {
-	child := c.children[providerObject(ev["params"]).str("threadId")]
-	return child != nil && !child.named && panelIn(ev.str("method"), codexCommand, codexFile)
+	child := c.children[base.Map(ev["params"]).Str("threadId")]
+	return child != nil && !child.named && panelIn(ev.Str("method"), codexCommand, codexFile)
 }
 
 func (c *codexTransport) adopt(id, step string) {
@@ -137,7 +139,7 @@ func (c *codexTransport) meet(id string) error {
 	}
 	child.named = true
 	if r, err := c.rpc("thread/read", Event{"threadId": id, "includeTurns": false}); err == nil {
-		child.role = providerObject(r["thread"]).str("agentRole")
+		child.role = base.Map(r["thread"]).Str("agentRole")
 	}
 	name := child.role
 	if panelIn(name, "", "default", "worker") {
@@ -154,15 +156,15 @@ func (c *codexTransport) meet(id string) error {
 // called it, and never become the answer.
 func (c *codexTransport) childEvent(id string, ev, p Event) error {
 	child := c.children[id]
-	switch ev.str("method") {
+	switch ev.Str("method") {
 	case "item/started", "item/completed":
-		if item := providerObject(p["item"]); item.str("type") != "agentMessage" {
-			return c.item(ev.str("method"), item)
+		if item := base.Map(p["item"]); item.Str("type") != "agentMessage" {
+			return c.item(ev.Str("method"), item)
 		}
 	case "thread/tokenUsage/updated":
-		c.spend(id, providerObject(p["tokenUsage"]))
+		c.spend(id, base.Map(p["tokenUsage"]))
 	case "turn/completed":
-		failed := providerObject(p["turn"]).str("status") == "failed"
+		failed := base.Map(p["turn"]).Str("status") == "failed"
 		return c.observe(Event{"type": "item.completed", "item": Event{"type": "tool_result", "tool_use_id": child.step, "is_error": failed}})
 	}
 	return nil
@@ -172,17 +174,17 @@ func (c *codexTransport) childEvent(id string, ev, p Event) error {
 // the run stays out.
 func (c *codexTransport) spend(thread string, u Event) {
 	total, last := providerUsage(u["total"]), providerUsage(u["last"])
-	if c.base == nil {
-		c.base, c.spent = map[string]map[string]int{}, map[string]map[string]int{}
+	if c.before == nil {
+		c.before, c.spent = map[string]map[string]int{}, map[string]map[string]int{}
 	}
-	if c.base[thread] == nil {
-		c.base[thread] = map[string]int{}
+	if c.before[thread] == nil {
+		c.before[thread] = map[string]int{}
 		for k, v := range total {
-			c.base[thread][k] = max(0, v-last[k])
+			c.before[thread][k] = max(0, v-last[k])
 		}
 	}
 	for k, v := range total {
-		total[k] = max(0, v-c.base[thread][k])
+		total[k] = max(0, v-c.before[thread][k])
 	}
 	c.spent[thread] = total
 	c.usage = map[string]int{}
@@ -199,11 +201,11 @@ func (c *codexTransport) outOfReach(p Event) string {
 	if c.refused >= maxRefusals {
 		return ""
 	}
-	if child := c.children[p.str("threadId")]; child != nil && panelIn(child.role, reviewAgent, plannerAgent) {
+	if child := c.children[p.Str("threadId")]; child != nil && panelIn(child.role, reviewAgent, plannerAgent) {
 		return "O agente " + child.role + " só lê. Devolva a sugestão na resposta."
 	}
-	for _, change := range slackItems(p["changes"]) {
-		file := change.str("path")
+	for _, change := range base.Items(p["changes"]) {
+		file := change.Str("path")
 		if file != "" && !path.IsAbs(file) {
 			file = filepath.Join(c.request.Root, file)
 		}
@@ -220,7 +222,7 @@ func (c *codexTransport) explain() {
 	notes := c.notes
 	c.notes = nil
 	for _, n := range notes {
-		_, _ = c.rpc("turn/steer", Event{"threadId": n["threadId"], "expectedTurnId": n["turnId"], "input": codexInput("AVISO DO CONTROLADOR. A alteração de arquivo foi recusada. " + n.str("why"))})
+		_, _ = c.rpc("turn/steer", Event{"threadId": n["threadId"], "expectedTurnId": n["turnId"], "input": codexInput("AVISO DO CONTROLADOR. A alteração de arquivo foi recusada. " + n.Str("why"))})
 	}
 }
 

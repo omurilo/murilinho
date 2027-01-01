@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 // The panel shows works, not only messages: what waits for the owner comes
@@ -109,7 +111,7 @@ func panelWorks(ctx context.Context, db *sql.DB, root string) (Event, error) {
 	works := append(open, ended...)
 	for _, w := range works {
 		if w["mine"] != true {
-			w["requester"] = slackPeople.name(ctx, root, w.str("requester"))
+			w["requester"] = slackPeople.name(ctx, root, w.Str("requester"))
 		}
 	}
 	return Event{"now": unixNow(), "works": works}, nil
@@ -130,7 +132,7 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 		return nil, err
 	}
 	plan := Event{}
-	if s := w.plan.str("resumo"); s != "" {
+	if s := w.plan.Str("resumo"); s != "" {
 		plan["summary"] = panelText(s, 1500)
 	}
 	for from, to := range map[string]string{"passos": "steps", "duvidas": "questions", "sem_volta": "irreversible"} {
@@ -148,7 +150,7 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 		return nil, err
 	}
 	for _, e := range events {
-		e["text"] = panelText(e.str("text"), 1000)
+		e["text"] = panelText(e.Str("text"), 1000)
 	}
 	out["events"] = events
 	jobs, err := panelRows(tx, `SELECT j.id,j.status,j.created,j.event,(SELECT count(*) FROM execution_steps s WHERE s.job_id=j.id) steps,
@@ -158,9 +160,9 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 		return nil, err
 	}
 	for _, j := range jobs {
-		e := panelDecode(j.str("event"))
+		e := base.Parse(j.Str("event"))
 		delete(j, "event")
-		j["title"] = panelText(strings.Join(strings.Fields(e.str("text")), " "), 180)
+		j["title"] = panelText(strings.Join(strings.Fields(e.Str("text")), " "), 180)
 		if out["permalink"] == nil && panelPermalink(e) != "" {
 			out["permalink"] = panelPermalink(e)
 		}

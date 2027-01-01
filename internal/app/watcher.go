@@ -14,18 +14,20 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func watchHuman(m Event) bool {
-	if m.str("user") == "" || m.str("user") == botUser || m.str("user") == "USLACKBOT" || m.has("bot_id") || m.has("bot") || m.has("edited") {
+	if m.Str("user") == "" || m.Str("user") == botUser || m.Str("user") == "USLACKBOT" || m.Has("bot_id") || m.Has("bot") || m.Has("edited") {
 		return false
 	}
-	switch m.str("subtype") {
+	switch m.Str("subtype") {
 	case "", "thread_broadcast", "file_share":
 	default:
 		return false
 	}
-	text := strings.TrimSpace(m.str("text"))
+	text := strings.TrimSpace(m.Str("text"))
 	for strings.HasPrefix(text, ">") || strings.HasPrefix(text, "&gt;") {
 		text = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(text, ">"), "&gt;"))
 	}
@@ -34,10 +36,10 @@ func watchHuman(m Event) bool {
 			return false
 		}
 	}
-	for _, block := range slackItems(m["blocks"]) {
-		if block.str("type") == "context" {
-			for _, elem := range slackItems(block["elements"]) {
-				if strings.Contains(elem.str("text"), "Enviado pelo Claudinho") || strings.Contains(elem.str("text"), "Enviado pelo Codex") {
+	for _, block := range base.Items(m["blocks"]) {
+		if block.Str("type") == "context" {
+			for _, elem := range base.Items(block["elements"]) {
+				if strings.Contains(elem.Str("text"), "Enviado pelo Claudinho") || strings.Contains(elem.Str("text"), "Enviado pelo Codex") {
 					return false
 				}
 			}
@@ -47,28 +49,28 @@ func watchHuman(m Event) bool {
 }
 
 func watchEvent(m Event, ch, thread, kind string) Event {
-	if !watchHuman(m) || ch == "" || !slackDecimal.MatchString(m.str("ts")) {
+	if !watchHuman(m) || ch == "" || !slackDecimal.MatchString(m.Str("ts")) {
 		return nil
 	}
-	if kind == "request" && m.str("user") != owner {
+	if kind == "request" && m.Str("user") != owner {
 		return nil
 	}
-	if kind == "bot_dm" && (ch == botDM || m.str("user") == owner) {
+	if kind == "bot_dm" && (ch == botDM || m.Str("user") == owner) {
 		return nil
 	}
 	e := slackCopy(m, "ts", "user", "subtype", "attachments", "permalink")
 	e["channel"] = ch
 	e["kind"] = kind
-	e["text"] = m.str("text")
+	e["text"] = m.Str("text")
 	if thread == "" {
-		thread = m.str("thread_ts")
+		thread = m.Str("thread_ts")
 	}
 	if thread != "" {
 		e["thread_ts"] = thread
 	}
 	var names []string
-	for _, f := range slackItems(m["files"]) {
-		names = append(names, f.str("name"))
+	for _, f := range base.Items(m["files"]) {
+		names = append(names, f.Str("name"))
 	}
 	if len(names) > 0 {
 		e["files"] = names
@@ -76,16 +78,16 @@ func watchEvent(m Event, ch, thread, kind string) Event {
 	return e
 }
 func watchMention(m Event, ch string, personal bool) Event {
-	if ch == botDM || !mention.MatchString(m.str("text")) {
+	if ch == botDM || !mention.MatchString(m.Str("text")) {
 		return nil
 	}
 	k := "bot_mention"
-	if m.str("user") == owner {
+	if m.Str("user") == owner {
 		k = "request"
 	} else if strings.HasPrefix(ch, "D") {
 		return nil
 	}
-	e := watchEvent(m, ch, m.thread(), k)
+	e := watchEvent(m, ch, eventThread(m), k)
 	if e != nil && personal {
 		e["_personal_dm"] = true
 	}
@@ -95,17 +97,17 @@ func watchMention(m Event, ch string, personal bool) Event {
 	return e
 }
 func watchSocketEvent(payload Event) Event {
-	if slackTeam == "" || payload.str("team_id") != slackTeam || botAppID == "" || payload.str("api_app_id") != botAppID {
+	if slackTeam == "" || payload.Str("team_id") != slackTeam || botAppID == "" || payload.Str("api_app_id") != botAppID {
 		return nil
 	}
-	m := slackMap(payload["event"])
-	ch := m.str("channel")
+	m := base.Map(payload["event"])
+	ch := m.Str("channel")
 	var e Event
-	switch m.str("type") {
+	switch m.Str("type") {
 	case "app_mention":
-		e = watchMention(m, ch, m.str("channel_type") == "mpim")
+		e = watchMention(m, ch, m.Str("channel_type") == "mpim")
 	case "message":
-		if m.str("channel_type") != "im" && (ch == "" || ch != workChannel()) {
+		if m.Str("channel_type") != "im" && (ch == "" || ch != workChannel()) {
 			return nil
 		}
 		k := "bot_dm"
@@ -116,7 +118,7 @@ func watchSocketEvent(payload Event) Event {
 	}
 	if e != nil {
 		e["via_socket"] = true
-		if ch == botDM && slackOwnerRequest(e) && (contextRequest.MatchString(e.str("text")) || watchConversation.MatchString(strings.TrimSpace(e.str("text")))) {
+		if ch == botDM && slackOwnerRequest(e) && (contextRequest.MatchString(e.Str("text")) || watchConversation.MatchString(strings.TrimSpace(e.Str("text")))) {
 			if screen := screenContext(m["app_context"]); len(screen) > 0 {
 				e["_screen"] = screen
 			}
@@ -216,24 +218,24 @@ func newSlackWatcher(root string, api slackRequest, now time.Time) (*slackWatche
 	}
 	// A newly installed profile must not execute replies sent before enrollment.
 	if slackTime(w.state["start"]) > slackTime(w.baseline) {
-		w.baseline = w.state.str("start")
+		w.baseline = w.state.Str("start")
 	}
 	if w.mirror, err = watchLoad(filepath.Join(root, "mirror_threads.json"), Event{"ims": Event{}, "threads": Event{}, "names": Event{}, "pending": Event{}}); err != nil {
 		return nil, err
 	}
-	if !w.mirror.has("floor") {
-		w.mirror["floor"] = w.mirror.str("disc")
-		if !w.mirror.has("floor") {
+	if !w.mirror.Has("floor") {
+		w.mirror["floor"] = w.mirror.Str("disc")
+		if !w.mirror.Has("floor") {
 			w.mirror["floor"] = stamp
 		}
 	}
 	for _, k := range []string{"ch", "mt", "bt"} {
-		if slackMap(w.state[k]) == nil {
+		if base.Map(w.state[k]) == nil {
 			return nil, errors.New("estado de leitura incompleto")
 		}
 	}
 	for _, k := range []string{"ims", "threads", "names", "pending"} {
-		if slackMap(w.mirror[k]) == nil {
+		if base.Map(w.mirror[k]) == nil {
 			return nil, errors.New("estado dos espelhos incompleto")
 		}
 	}
@@ -261,7 +263,7 @@ func (w *slackWatcher) emit(e Event) error {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if slices.Contains(w.recent, e.key()) {
+	if slices.Contains(w.recent, eventKey(e)) {
 		return nil
 	}
 	b, err := json.Marshal(e)
@@ -292,16 +294,16 @@ func (w *slackWatcher) emit(e Event) error {
 	if err = f.Sync(); err != nil {
 		return err
 	}
-	w.recent = append(w.recent, e.key())
+	w.recent = append(w.recent, eventKey(e))
 	if len(w.recent) > 1000 {
 		w.recent = w.recent[1:]
 	}
-	if e.has("_menu_click") {
+	if e.Has("_menu_click") {
 		return nil
 	}
-	switch e.str("kind") {
+	switch e.Str("kind") {
 	case "request", "bot_mention", "bot_dm":
-		if e.str("channel") != selfDM {
+		if e.Str("channel") != selfDM {
 			select {
 			case w.ack <- e:
 			default:
@@ -316,13 +318,13 @@ func (w *slackWatcher) ackLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case e := <-w.ack:
-			a, why := e.decision()
-			if why == "acknowledgement" && e.str("channel") == workChannel() {
+			a, why := eventDecision(e)
+			if why == "acknowledgement" && e.Str("channel") == workChannel() {
 				_ = slackReaction(ctx, w.api, e, "+1")
 			}
 			if a != "ignore" {
 				_ = slackReaction(ctx, w.api, e, "eyes")
-				_, _ = w.api(ctx, "bot_token", "assistant.threads.setStatus", Event{"channel_id": e.str("channel"), "thread_ts": e.thread(), "status": "está pensando…"})
+				_, _ = w.api(ctx, "bot_token", "assistant.threads.setStatus", Event{"channel_id": e.Str("channel"), "thread_ts": eventThread(e), "status": "está pensando…"})
 			}
 		}
 	}

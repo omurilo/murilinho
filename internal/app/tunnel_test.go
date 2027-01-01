@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestCloudflareZones(t *testing.T) {
@@ -63,7 +65,7 @@ func TestTunnelCommand(t *testing.T) {
 			}
 			e[k] = original
 		}
-		log.WriteString(jsonText(e) + "\n")
+		log.WriteString(base.JSON(e) + "\n")
 	}
 	if err = os.WriteFile(filepath.Join(root, "events.log"), []byte(log.String()), 0600); err != nil {
 		t.Fatal(err)

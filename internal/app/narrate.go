@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // narrator shows what the engine is doing as the thread status. The status is
@@ -30,7 +32,7 @@ const narratePrompt = "\nNARRACAO. Antes de cada etapa, escreva uma frase curta 
 func (r Runtime) narrate(e Event) *narrator {
 	// Read the event here: the status goroutine runs while the history reader
 	// writes to the same map, and Go kills the whole process on that race.
-	channel, thread, conversation := e.str("channel"), e.thread(), e.conversation()
+	channel, thread, conversation := e.Str("channel"), eventThread(e), eventConversation(e)
 	return &narrator{open: slackOwnerRequest(e) && ownerHome(channel), every: 2 * time.Second, tail: func() string { return r.behind(conversation) }, set: func(status string) {
 		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
@@ -94,27 +96,27 @@ func (n *narrator) wait(text string) {
 // hear reads the same events the panel records.
 func (n *narrator) hear(v Event) {
 	var items []Event
-	switch v.str("type") {
+	switch v.Str("type") {
 	case "assistant":
-		items = slackItems(obj(v["message"])["content"])
+		items = base.Items(obj(v["message"])["content"])
 	case "item.started", "item.completed":
 		items = []Event{obj(v["item"])}
 	}
 	for _, item := range items {
 		phase, step := "", ""
-		switch item.str("type") {
+		switch item.Str("type") {
 		case "text", "agent_message":
-			text, _ := splitHandoff(item.str("text"))
+			text, _ := splitHandoff(item.Str("text"))
 			line, _, _ := strings.Cut(text, "\n")
 			phase = noticeLine(line, 100)
 		case "tool_use":
-			step = toolStep(item.str("name"), obj(item["input"]))
+			step = toolStep(item.Str("name"), obj(item["input"]))
 		case "command_execution":
 			step = "rodando um comando"
 		case "file_change":
 			step = "editando arquivos"
 		case "mcp_tool_call":
-			step = toolStep("mcp__x__"+item.str("tool"), nil)
+			step = toolStep("mcp__x__"+item.Str("tool"), nil)
 		case "web_search":
 			step = "pesquisando na web"
 		}
@@ -129,10 +131,10 @@ func (n *narrator) hear(v Event) {
 }
 
 func toolStep(name string, in Event) string {
-	if d := noticeLine(in.str("description"), 70); d != "" {
+	if d := noticeLine(in.Str("description"), 70); d != "" {
 		return d
 	}
-	file := noticeLine(path.Base(in.str("file_path")+in.str("notebook_path")), 50)
+	file := noticeLine(path.Base(in.Str("file_path")+in.Str("notebook_path")), 50)
 	switch name {
 	case "Bash":
 		return "rodando um comando"

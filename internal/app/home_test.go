@@ -1,10 +1,11 @@
 package app
 
 import (
-	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"murilinho/internal/base"
 )
 
 func TestFindProfile(t *testing.T) {

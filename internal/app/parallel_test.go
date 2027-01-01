@@ -63,8 +63,8 @@ func TestParallelChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	blocks, _ := sent["blocks"].([]Event)
-	if sent.str("channel") != botDM || sent.str("thread_ts") != "1" || sent.str("user") != owner || len(blocks) != 2 || blocks[1].str("block_id") != "parallel_2" ||
-		!strings.Contains(sent.str("text"), "#1") || !strings.Contains(sent.str("text"), "complemento") || parallelState(t, db, 2) != "asked" {
+	if sent.Str("channel") != botDM || sent.Str("thread_ts") != "1" || sent.Str("user") != owner || len(blocks) != 2 || blocks[1].Str("block_id") != "parallel_2" ||
+		!strings.Contains(sent.Str("text"), "#1") || !strings.Contains(sent.Str("text"), "complemento") || parallelState(t, db, 2) != "asked" {
 		t.Fatalf("pergunta incorreta %v", sent)
 	}
 	sent = nil

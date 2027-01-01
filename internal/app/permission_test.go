@@ -3,6 +3,8 @@ package app
 import (
 	"strings"
 	"testing"
+
+	"murilinho/internal/base"
 )
 
 func TestReadOnlyShell(t *testing.T) {
@@ -77,7 +79,7 @@ func TestPermissionProvider(t *testing.T) {
 		return p, calls, err
 	}
 	behavior := func(p *mockProvider) string {
-		return providerObject(providerObject(p.sent[1]["response"])["response"]).str("behavior")
+		return base.Map(base.Map(p.sent[1]["response"])["response"]).Str("behavior")
 	}
 	if p, calls, err := run(false, "mcp__x__send", Event{}, true, false); err != nil || calls != 0 || behavior(p) != "allow" {
 		t.Fatal("auto", err)
@@ -132,22 +134,22 @@ func TestPermissionCommand(t *testing.T) {
 		}
 		return out
 	}
-	base := func(text string) Event {
+	ask := func(text string) Event {
 		return Event{"kind": "request", "user": owner, "channel": botDM, "text": text}
 	}
 	if permissionMode(db) != modeRisk {
 		t.Fatal("default")
 	}
 	for text, want := range map[string]string{"permissão god mode": modeAdmin, "permissao perguntar": modeAsk, "permissão perigoso": modeRisk} {
-		if send(base(text)); permissionMode(db) != want {
+		if send(ask(text)); permissionMode(db) != want {
 			t.Fatal(text)
 		}
 	}
-	send(base("permissão perigoso"))
-	bad := base("permissão admin")
+	send(ask("permissão perigoso"))
+	bad := ask("permissão admin")
 	bad["channel"] = "COUTRO"
 	send(bad)
-	bad = base("permissão admin")
+	bad = ask("permissão admin")
 	bad["user"] = "UOUTRO"
 	send(bad)
 	if permissionMode(db) != modeRisk {

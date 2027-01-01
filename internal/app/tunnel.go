@@ -54,10 +54,10 @@ func (g *remoteGate) monitorLogin(ctx context.Context) {
 }
 
 func tunnelRequest(e Event) (string, bool) {
-	if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+	if !slackOwnerRequest(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 		return "", false
 	}
-	key, m := matchCommand(strings.ToLower(strings.TrimSpace(e.str("text"))))
+	key, m := matchCommand(strings.ToLower(strings.TrimSpace(e.Str("text"))))
 	if key != "tunnel" {
 		return "", false
 	}
@@ -68,27 +68,27 @@ func tunnelRequest(e Event) (string, bool) {
 // ephemeral post. Never pass them to the durable outbox, logs or the model.
 func ephemeralAccess(ctx context.Context, s Slack, call func(context.Context, string, map[string]any) (Event, error), rpc func(string, Event) (Event, error)) bool {
 	bot, err := call(ctx, "auth.test", nil)
-	if err != nil || bot.str("user_id") != botUser || slackTeam == "" || bot.str("team_id") != slackTeam {
+	if err != nil || bot.Str("user_id") != botUser || slackTeam == "" || bot.Str("team_id") != slackTeam {
 		return false
 	}
 	dm, err := call(ctx, "conversations.open", Event{"users": owner})
-	if err != nil || obj(dm["channel"]).str("id") != botDM {
+	if err != nil || obj(dm["channel"]).Str("id") != botDM {
 		return false
 	}
 	data, err := rpc(s.Root, Event{"action": "access"})
-	if err != nil || data["ready"] != true || !data.has("password") || tunnelHost.FindString(data.str("url")) != data.str("url") || data.str("url") == "" {
+	if err != nil || data["ready"] != true || !data.Has("password") || tunnelHost.FindString(data.Str("url")) != data.Str("url") || data.Str("url") == "" {
 		return false
 	}
 	checked, err := rpc(s.Root, Event{"action": "verify", "candidate": data["password"]})
 	if err != nil || checked["verified"] != true {
 		return false
 	}
-	msg := "Painel do Murilinho · acesso desta execução\n" + data.str("url") + "\nCopie a próxima mensagem inteira. Ela contém só a senha temporária. Fechar o túnel encerra este acesso."
+	msg := "Painel do Murilinho · acesso desta execução\n" + data.Str("url") + "\nCopie a próxima mensagem inteira. Ela contém só a senha temporária. Fechar o túnel encerra este acesso."
 	post := func(body string, markup bool) bool {
 		reply, err := call(ctx, "chat.postEphemeral", Event{"channel": botDM, "user": owner, "text": body, "mrkdwn": markup, "unfurl_links": false, "unfurl_media": false})
 		return err == nil && reply["ok"] == true
 	}
-	return post(msg, true) && post(data.str("password"), false)
+	return post(msg, true) && post(data.Str("password"), false)
 }
 
 func controlTunnel(ctx context.Context, root, op string) string {
@@ -135,7 +135,7 @@ func (r Runtime) handleTunnel(ctx context.Context, fn func(context.Context, stri
 	}
 	body := "Comando antigo ou inválido. Envie um novo comando de túnel na DM do bot."
 	if e, ok := parseEvent([]byte(raw)); ok {
-		age := float64(time.Now().Unix()) - slackTime(e.str("ts"))
+		age := float64(time.Now().Unix()) - slackTime(e.Str("ts"))
 		if op, auth := tunnelRequest(e); auth && age >= -30 && age <= 300 {
 			body = fn(ctx, r.Root, op)
 		}

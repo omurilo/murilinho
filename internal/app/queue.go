@@ -49,13 +49,13 @@ func ingest(tx *sql.Tx, f *os.File, now time.Time) error {
 		if !valid {
 			continue
 		}
-		action, _ := e.decision()
+		action, _ := eventDecision(e)
 		state := "pending"
 		var reply any
 		if action == "ignore" {
 			state = "ignored"
 		}
-		choice := e.motorChoice()
+		choice := motorChoice(e)
 		if choice != "" {
 			state = "ready"
 			selected := choice
@@ -64,7 +64,7 @@ func ingest(tx *sql.Tx, f *os.File, now time.Time) error {
 			}
 			reply = fmt.Sprintf("Motor ativo: *%s*. Vale para os próximos pedidos até você trocar.", selected)
 		}
-		result, err := tx.Exec(`INSERT INTO jobs(event_key,event,motor,created,updated,kind,conversation,status,response) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING`, e.key(), string(line), motor, stamp, stamp, e.str("kind"), e.conversation(), state, reply)
+		result, err := tx.Exec(`INSERT INTO jobs(event_key,event,motor,created,updated,kind,conversation,status,response) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING`, eventKey(e), string(line), motor, stamp, stamp, e.Str("kind"), eventConversation(e), state, reply)
 		if err != nil {
 			return err
 		}
@@ -111,7 +111,7 @@ type Job struct {
 }
 
 func standaloneAgentEvent(e Event) bool {
-	return e.has("_reminder") || e.has("_peer") || e.has("_duo") || e.has("_selected") || e.has("_reference") || e.has("_screen") && contextRequest.MatchString(e.str("text"))
+	return e.Has("_reminder") || e.Has("_peer") || e.Has("_duo") || e.Has("_selected") || e.Has("_reference") || e.Has("_screen") && contextRequest.MatchString(e.Str("text"))
 }
 
 // claim runs in a single immediate transaction on the isolated queue.
@@ -173,7 +173,7 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 				return nil, err
 			}
 			e, ok := parseEvent(b)
-			if !ok || standaloneAgentEvent(e) || e.str("user") != j.Events[0].str("user") || e.str("kind") != j.Events[0].str("kind") || cause == "review_resume" || e.has("_auto_resume_authorization_id") {
+			if !ok || standaloneAgentEvent(e) || e.Str("user") != j.Events[0].Str("user") || e.Str("kind") != j.Events[0].Str("kind") || cause == "review_resume" || e.Has("_auto_resume_authorization_id") {
 				break
 			}
 			ids = append(ids, id)

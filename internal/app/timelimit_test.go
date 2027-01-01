@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestTimeLimits(t *testing.T) {
@@ -78,7 +80,7 @@ func (c *renewCase) shown(t *testing.T) {
 
 func continuePayload() Event {
 	p := renewPayload(nil)
-	a := slackItems(p["actions"])[0]
+	a := base.Items(p["actions"])[0]
 	a["action_id"], a["block_id"], a["action_ts"] = "run_continue", "continue_1", fmt.Sprint(panelNow())
 	return p
 }
@@ -97,16 +99,16 @@ func TestContinueAfterTimeLimit(t *testing.T) {
 			c.shown(t)
 		}
 		for _, k := range []string{"user", "channel", "container"} {
-			bad := panelDecode(panelJSON(continuePayload()))
-			slackMap(bad[k])[map[string]string{"user": "id", "channel": "id", "container": "message_ts"}[k]] = "UOUTRA0001"
+			bad := base.Parse(base.JSON(continuePayload()))
+			base.Map(bad[k])[map[string]string{"user": "id", "channel": "id", "container": "message_ts"}[k]] = "UOUTRA0001"
 			if approvalClick(ctx, c.db, bad) != nil {
 				t.Fatal("accepted wrong", k)
 			}
 		}
-		if r := approvalClick(ctx, c.db, continuePayload()); r == nil || !strings.Contains(r.str("text"), "retomado") {
+		if r := approvalClick(ctx, c.db, continuePayload()); r == nil || !strings.Contains(r.Str("text"), "retomado") {
 			t.Fatal(round, r)
 		}
-		if r := approvalClick(ctx, c.db, continuePayload()); r == nil || !strings.Contains(r.str("text"), "já andou") {
+		if r := approvalClick(ctx, c.db, continuePayload()); r == nil || !strings.Contains(r.Str("text"), "já andou") {
 			t.Fatal("second click", r)
 		}
 		c.run(t)
@@ -130,7 +132,7 @@ func TestContinueRefusals(t *testing.T) {
 			t.Fatal(err)
 		}
 		before, _ := c.job(t)
-		if r := approvalClick(context.Background(), c.db, continuePayload()); r == nil || strings.Contains(r.str("text"), "retomado") {
+		if r := approvalClick(context.Background(), c.db, continuePayload()); r == nil || strings.Contains(r.Str("text"), "retomado") {
 			t.Error(name, r)
 		}
 		if after, _ := c.job(t); after != before {
@@ -158,7 +160,7 @@ func TestTimeLimitIsNotARepeat(t *testing.T) {
 	if c.count(t, "SELECT repeat_blocked FROM review_guard WHERE job_id=1") != 0 {
 		t.Fatal("blocked")
 	}
-	shown := panelJSON(continueBlocks("x", 7))
+	shown := base.JSON(continueBlocks("x", 7))
 	if !strings.Contains(shown, "continue_7") || !strings.Contains(shown, "run_continue") {
 		t.Fatal(shown)
 	}

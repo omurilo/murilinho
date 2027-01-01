@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"murilinho/internal/base"
 )
 
 // The matrix freezes who may do what. Each line is one kind of request in one
@@ -72,9 +74,9 @@ func policyCases() []policyCase {
 		}
 		return out
 	}
-	grant := "INSERT INTO conversation_grants VALUES('" + own.conversation() + "',1,99999999999)"
+	grant := "INSERT INTO conversation_grants VALUES('" + eventConversation(own) + "',1,99999999999)"
 	reviewed := []string{
-		`INSERT INTO jobs(id,event_key,event,status,response,motor,created,updated,conversation,kind) VALUES(7,'k7','{"user":"` + owner + `","_duo":1,"_test_review":1,"delivery_ts":"9"}','done','feito','codex',1,1,'` + own.conversation() + `','request')`,
+		`INSERT INTO jobs(id,event_key,event,status,response,motor,created,updated,conversation,kind) VALUES(7,'k7','{"user":"` + owner + `","_duo":1,"_test_review":1,"delivery_ts":"9"}','done','feito','codex',1,1,'` + eventConversation(own) + `','request')`,
 		"INSERT INTO review_outcomes VALUES(7,'completed')",
 	}
 	return []policyCase{
@@ -105,7 +107,7 @@ func policyLine(t *testing.T, c policyCase, mode string) string {
 		}
 	}
 	e := c.event
-	if _, err := db.Exec("UPDATE jobs SET status='running',motor='claude',kind=?,event=?,input_events=?,conversation=? WHERE id=1", e.str("kind"), panelJSON(e), panelJSON([]Event{e}), e.conversation()); err != nil {
+	if _, err := db.Exec("UPDATE jobs SET status='running',motor='claude',kind=?,event=?,input_events=?,conversation=? WHERE id=1", e.Str("kind"), base.JSON(e), base.JSON([]Event{e}), eventConversation(e)); err != nil {
 		t.Fatal(err)
 	}
 	line := ""
@@ -146,7 +148,7 @@ func policyLine(t *testing.T, c policyCase, mode string) string {
 		return "s", "feito", nil, nil
 	}
 	j := c.job
-	j.ID, j.Motor, j.Session, j.Conversation, j.Events = 1, "claude", "sessao", e.conversation(), []Event{e}
+	j.ID, j.Motor, j.Session, j.Conversation, j.Events = 1, "claude", "sessao", eventConversation(e), []Event{e}
 	if _, err := r.perform(context.Background(), j); err != nil || line == "" {
 		t.Fatal(c.name, err)
 	}

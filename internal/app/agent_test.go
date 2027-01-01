@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestAgentQuota(t *testing.T) {
@@ -34,7 +36,7 @@ func TestAgentQuota(t *testing.T) {
 		t.Fatal(s, err)
 	}
 	v, err := homeView(context.Background(), db, root, read)
-	if err != nil || reads != 2 || !strings.Contains(jsonText(v), "87.5%") || !strings.Contains(jsonText(v), "Cota do codex") || strings.Contains(jsonText(v), "discard") {
+	if err != nil || reads != 2 || !strings.Contains(base.JSON(v), "87.5%") || !strings.Contains(base.JSON(v), "Cota do codex") || strings.Contains(base.JSON(v), "discard") {
 		t.Fatal(err, v)
 	}
 	if len(claudeWindows(db, now.Add(time.Hour))) != 0 {
@@ -51,7 +53,7 @@ func TestAgentPersonalNotes(t *testing.T) {
 			}
 		}
 		e["text"] = "projeto cliente confira"
-		if reply, err := agentCommand(tx, 1, e); reply != "" || err != nil || obj(e["_reference"]).str("body") != "acesso somente por SSO" {
+		if reply, err := agentCommand(tx, 1, e); reply != "" || err != nil || obj(e["_reference"]).Str("body") != "acesso somente por SSO" {
 			t.Fatal(reply, err, e)
 		}
 		e["text"] = "ver rotina resumo"
@@ -67,7 +69,7 @@ func TestAgentStopScope(t *testing.T) {
 	now := time.Now()
 	ts := slackStamp(now.Add(-10 * time.Second))
 	e["ts"] = ts
-	if _, err := db.Exec("UPDATE jobs SET status='running',conversation=?,event=? WHERE id=1", e.conversation(), jsonText(e)); err != nil {
+	if _, err := db.Exec("UPDATE jobs SET status='running',conversation=?,event=? WHERE id=1", eventConversation(e), base.JSON(e)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO job_runs(job_id,worker,started,heartbeat,stage) VALUES(1,1,?,?, 'work')", now.Unix()-3, now.Unix()); err != nil {
@@ -150,7 +152,7 @@ func TestAgentPeerIsolation(t *testing.T) {
 	e["_peer"] = "1"
 	e["thread_ts"] = "1"
 	e["ts"] = "2"
-	if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(2,?,?,'request',?,'pending','codex',1,1)", e.key(), jsonText(e), e.conversation()); err != nil {
+	if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(2,?,?,'request',?,'pending','codex',1,1)", eventKey(e), base.JSON(e), eventConversation(e)); err != nil {
 		t.Fatal(err)
 	}
 	var j *Job
@@ -215,7 +217,7 @@ func TestAgentActionScope(t *testing.T) {
 	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
 	ts := slackStamp(time.Now())
 	e["delivery_ts"] = ts
-	if _, err := db.Exec("UPDATE jobs SET event=?,status='done' WHERE id=1", jsonText(e)); err != nil {
+	if _, err := db.Exec("UPDATE jobs SET event=?,status='done' WHERE id=1", base.JSON(e)); err != nil {
 		t.Fatal(err)
 	}
 	clicked := make(chan struct{}, 2)
@@ -248,12 +250,12 @@ func TestAgentActionScope(t *testing.T) {
 func TestAgentQuietGrant(t *testing.T) {
 	for _, state := range []string{"consumed", "granted"} {
 		method, p := settled(botDM, "123", state, runSource, 1, 2)
-		if method != "chat.delete" || p.has("text") || p.str("ts") != "123" || p.str("channel") != botDM {
+		if method != "chat.delete" || p.Has("text") || p.Str("ts") != "123" || p.Str("channel") != botDM {
 			t.Fatal(method, p)
 		}
 	}
 	for _, state := range []string{"denied", "granted"} {
-		if method, p := settled(botDM, "123", state, talkSource, 1, 2); method != "chat.update" || !p.has("text") {
+		if method, p := settled(botDM, "123", state, talkSource, 1, 2); method != "chat.update" || !p.Has("text") {
 			t.Fatal("missing security notice")
 		}
 	}
@@ -316,7 +318,7 @@ func TestAgentThreadSubscription(t *testing.T) {
 	}
 	var n int
 	var body, raw string
-	if err := db.QueryRow("SELECT count(*),response,event FROM jobs WHERE kind='system_notice'").Scan(&n, &body, &raw); err != nil || n != 1 || strings.Contains(body, "external content") || panelDecode(raw).str("channel") != botDM {
+	if err := db.QueryRow("SELECT count(*),response,event FROM jobs WHERE kind='system_notice'").Scan(&n, &body, &raw); err != nil || n != 1 || strings.Contains(body, "external content") || base.Parse(raw).Str("channel") != botDM {
 		t.Fatal(err, n, body, raw)
 	}
 	panelDo(t, db, func(tx *sql.Tx) error { _, err := watchCommand(tx, 2, e, "parar acompanhamento #1"); return err })
@@ -333,7 +335,7 @@ func TestAgentLivePlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	plan := (Runtime{DB: db}).livePlan(1, 2, "Executando IA")
-	if !strings.Contains(jsonText(plan), "Pesquisar na web") || strings.Contains(jsonText(plan), "private sample") {
+	if !strings.Contains(base.JSON(plan), "Pesquisar na web") || strings.Contains(base.JSON(plan), "private sample") {
 		t.Fatal(plan)
 	}
 }
@@ -345,7 +347,7 @@ func TestAgentDocument(t *testing.T) {
 		}
 		return Event{"items": []Event{{"id": "R123", "fields": []Event{{"text": "exemplo"}}}}}, nil
 	}, e)
-	if err != nil || !strings.Contains(jsonText(rows), "exemplo") {
+	if err != nil || !strings.Contains(base.JSON(rows), "exemplo") {
 		t.Fatal(err, rows)
 	}
 }
@@ -359,7 +361,7 @@ func TestHomeDecisionBoundToNotice(t *testing.T) {
 		t.Fatal(err)
 	}
 	const ts = "1700000000.000001"
-	if _, err := db.Exec("INSERT INTO jobs(event_key,event,kind,status,created,updated,response) VALUES('notice:approval:3',?,'system_notice','done',1,1,'Revisar esta ação')", jsonText(Event{"channel": botDM, "approval_job": 1, "delivery_ts": ts})); err != nil {
+	if _, err := db.Exec("INSERT INTO jobs(event_key,event,kind,status,created,updated,response) VALUES('notice:approval:3',?,'system_notice','done',1,1,'Revisar esta ação')", base.JSON(Event{"channel": botDM, "approval_job": 1, "delivery_ts": ts})); err != nil {
 		t.Fatal(err)
 	}
 	var button Event
@@ -369,7 +371,7 @@ func TestHomeDecisionBoundToNotice(t *testing.T) {
 			t.Fatal(err, blocks)
 		}
 		row := blocks[3]
-		actions := slackItems(row["elements"])
+		actions := base.Items(row["elements"])
 		if len(actions) != 2 {
 			t.Fatal(actions)
 		}
@@ -457,11 +459,11 @@ func TestProgressGroups(t *testing.T) {
 	}
 	r := Runtime{DB: db}
 	plan := r.livePlan(1, 2, "Executando o pedido · 9 etapas registradas")
-	tasks := slackItems(plan["tasks"])
-	if len(tasks) != 6 || tasks[2].str("status") != "error" || tasks[3].str("title") != "Acompanhar compilação · 6 vezes" || tasks[4].str("status") != "in_progress" || tasks[5].str("status") != "pending" || strings.Contains(jsonText(plan), "privado") {
+	tasks := base.Items(plan["tasks"])
+	if len(tasks) != 6 || tasks[2].Str("status") != "error" || tasks[3].Str("title") != "Acompanhar compilação · 6 vezes" || tasks[4].Str("status") != "in_progress" || tasks[5].Str("status") != "pending" || strings.Contains(base.JSON(plan), "privado") {
 		t.Fatal(plan)
 	}
-	if !strings.Contains(jsonText(r.livePlan(1, 2, "Aguardando aprovação")), "Aguardando aprovação") {
+	if !strings.Contains(base.JSON(r.livePlan(1, 2, "Aguardando aprovação")), "Aguardando aprovação") {
 		t.Fatal("missing approval")
 	}
 }
@@ -517,7 +519,7 @@ func TestSocketMessageShortcut(t *testing.T) {
 	}
 	b, err := os.ReadFile(filepath.Join(root, "events.log"))
 	e, ok := parseEvent(b)
-	if err != nil || !ok || e.str("ts") != ts || e.thread() != ts || obj(e["_selected"]).str("message_ts") != "1700000000.000002" || strings.Contains(string(b), "temporary") || strings.Contains(string(b), "never copy") {
+	if err != nil || !ok || e.Str("ts") != ts || eventThread(e) != ts || obj(e["_selected"]).Str("message_ts") != "1700000000.000002" || strings.Contains(string(b), "temporary") || strings.Contains(string(b), "never copy") {
 		t.Fatal("bad event")
 	}
 	var n int

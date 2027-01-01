@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"strconv"
+
+	"murilinho/internal/base"
 )
 
 // Slack refuses the whole message when a confirmation passes 300 characters.
@@ -42,7 +44,7 @@ func approvalBlocks(text, target string, aid int64, whole, own bool) []Event {
 // connection. Never persist the payload, trigger_id or response_url.
 func ownerButton(p Event) Event {
 	a, user := slackButton(p)
-	if user != owner || !ownerHome(slackMap(p["channel"]).str("id")) {
+	if user != owner || !ownerHome(base.Map(p["channel"]).Str("id")) {
 		return nil
 	}
 	return a
@@ -51,14 +53,14 @@ func ownerButton(p Event) Event {
 // slackButton returns a fresh click on one of the bot's own messages and who
 // clicked. The caller decides whether that person may act.
 func slackButton(p Event) (Event, string) {
-	user, team, channel := slackMap(p["user"]), slackMap(p["team"]), slackMap(p["channel"])
-	box, msg := slackMap(p["container"]), slackMap(p["message"])
-	ts := box.str("message_ts")
-	actions := slackItems(p["actions"])
+	user, team, channel := base.Map(p["user"]), base.Map(p["team"]), base.Map(p["channel"])
+	box, msg := base.Map(p["container"]), base.Map(p["message"])
+	ts := box.Str("message_ts")
+	actions := base.Items(p["actions"])
 	if owner == "" || botDM == "" || botAppID == "" || slackTeam == "" || botUser == "" ||
-		p.str("type") != "block_actions" || p.str("api_app_id") != botAppID || team.str("id") != slackTeam || !slackID.MatchString(user.str("id")) ||
-		channel.str("id") == "" || box.str("channel_id") != channel.str("id") || box.str("type") != "message" || ts == "" || msg.str("ts") != ts || msg.str("user") != botUser ||
-		len(actions) != 1 || actions[0].str("type") != "button" {
+		p.Str("type") != "block_actions" || p.Str("api_app_id") != botAppID || team.Str("id") != slackTeam || !slackID.MatchString(user.Str("id")) ||
+		channel.Str("id") == "" || box.Str("channel_id") != channel.Str("id") || box.Str("type") != "message" || ts == "" || msg.Str("ts") != ts || msg.Str("user") != botUser ||
+		len(actions) != 1 || actions[0].Str("type") != "button" {
 		return nil, ""
 	}
 	a := actions[0]
@@ -66,18 +68,18 @@ func slackButton(p Event) (Event, string) {
 	if !(age >= -30 && age <= 120) {
 		return nil, ""
 	}
-	return a, user.str("id")
+	return a, user.Str("id")
 }
 func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 	a, user := slackButton(p)
-	if a == nil || db == nil || user == owner && !ownerHome(slackMap(p["channel"]).str("id")) {
+	if a == nil || db == nil || user == owner && !ownerHome(base.Map(p["channel"]).Str("id")) {
 		return nil
 	}
-	ts := slackMap(p["container"]).str("message_ts")
-	action := map[string]string{"approval_grant": "grant", "approval_run": "grant", "approval_talk": "grant", "approval_deny": "deny"}[a.str("action_id")]
-	v := a.str("value")
+	ts := base.Map(p["container"]).Str("message_ts")
+	action := map[string]string{"approval_grant": "grant", "approval_run": "grant", "approval_talk": "grant", "approval_deny": "deny"}[a.Str("action_id")]
+	v := a.Str("value")
 	aid, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || aid <= 0 || strconv.FormatInt(aid, 10) != v || action == "" || a.str("block_id") != "approval_"+v {
+	if err != nil || aid <= 0 || strconv.FormatInt(aid, 10) != v || action == "" || a.Str("block_id") != "approval_"+v {
 		return nil
 	}
 	tx, err := db.BeginTx(ctx, nil)
@@ -91,21 +93,21 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
  WHERE a.id=? AND a.scope=? AND a.status='pending' AND a.expires_at>?
  AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.approval_job')=a.job_id
  AND json_extract(n.event,'$.channel')=?
- AND a.actor=?6 AND coalesce(json_extract(n.event,'$.approver'),?7)=?6`, aid, nativeScope, panelNow(), ts, slackMap(p["channel"]).str("id"), user, owner).Scan(&job, &run)
+ AND a.actor=?6 AND coalesce(json_extract(n.event,'$.approver'),?7)=?6`, aid, nativeScope, panelNow(), ts, base.Map(p["channel"]).Str("id"), user, owner).Scan(&job, &run)
 	if err != nil || !activeGrant(tx, job, run) {
 		return nil
 	}
 	source := "slack"
-	if a.str("action_id") == "approval_run" {
+	if a.Str("action_id") == "approval_run" {
 		if user != owner {
 			return nil
 		}
 		source = runSource
 	}
-	if a.str("action_id") == "approval_talk" {
+	if a.Str("action_id") == "approval_talk" {
 		var key string
 		var raw string
-		if user != owner || tx.QueryRow("SELECT coalesce(conversation,''),event FROM jobs WHERE id=?", job).Scan(&key, &raw) != nil || key == "" || !panelOwner(panelDecode(raw)) {
+		if user != owner || tx.QueryRow("SELECT coalesce(conversation,''),event FROM jobs WHERE id=?", job).Scan(&key, &raw) != nil || key == "" || !panelOwner(base.Parse(raw)) {
 			return nil
 		}
 		var held string
@@ -129,6 +131,6 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 		return nil
 	}
 	state := map[string]string{"grant": "granted", "deny": "denied"}[action]
-	_, update := settled(slackMap(p["channel"]).str("id"), ts, state, source, job, aid)
+	_, update := settled(base.Map(p["channel"]).Str("id"), ts, state, source, job, aid)
 	return update
 }

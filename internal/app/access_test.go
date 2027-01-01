@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 const reader, stranger = "UREADER", "USTRANGER"
@@ -120,7 +122,7 @@ func TestReaderApproval(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db, _, _ := panelFixture(t)
 			e := Event{"kind": "bot_mention", "user": reader, "channel": room, "thread_ts": "8.1", "ts": "9", "text": "<@UBOT> olha os pods"}
-			if _, err := db.Exec("UPDATE jobs SET status='running',motor='claude',kind='bot_mention',event=?; INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(2,1,0,1,1,'test')", panelJSON(e)); err != nil {
+			if _, err := db.Exec("UPDATE jobs SET status='running',motor='claude',kind='bot_mention',event=?; INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(2,1,0,1,1,'test')", base.JSON(e)); err != nil {
 				t.Fatal(err)
 			}
 			if name != "no-access" {
@@ -155,10 +157,10 @@ func TestReaderApproval(t *testing.T) {
 			}
 			var grant Event
 			ok, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
-				if p.Channel != place || (place == room && p.Thread != "8.1") || len(p.Blocks) != 2 || len(slackItems(p.Blocks[1]["elements"])) != buttons || !strings.Contains(p.Text, cmd) || !strings.Contains(p.Text, "<@"+reader+">") {
+				if p.Channel != place || (place == room && p.Thread != "8.1") || len(p.Blocks) != 2 || len(base.Items(p.Blocks[1]["elements"])) != buttons || !strings.Contains(p.Text, cmd) || !strings.Contains(p.Text, "<@"+reader+">") {
 					t.Fatal("wrong approval notice", p.Channel, p.Thread, p.Text)
 				}
-				grant = slackItems(p.Blocks[1]["elements"])[0]
+				grant = base.Items(p.Blocks[1]["elements"])[0]
 				grant["block_id"] = p.Blocks[1]["block_id"]
 				grant["action_ts"] = fmt.Sprint(panelNow())
 				return Receipt{OK: true, TS: ts}, nil
@@ -169,7 +171,7 @@ func TestReaderApproval(t *testing.T) {
 			click := func(user string, button Event) Event {
 				return nativeClick(ctx, db, Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": user}, "channel": Event{"id": place}, "message": Event{"ts": ts, "user": botUser}, "container": Event{"type": "message", "channel_id": place, "message_ts": ts}, "actions": []Event{button}})
 			}
-			whole := panelDecode(panelJSON(grant))
+			whole := base.Parse(base.JSON(grant))
 			whole["action_id"] = "approval_run"
 			if click(stranger, grant) != nil || click(reader, whole) != nil {
 				t.Fatal("accepted a click outside the delegation")

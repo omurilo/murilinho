@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"regexp"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // Each engine reports the models this account can use. Nothing here lists
@@ -111,16 +112,16 @@ func codexModels(ctx context.Context, args []string) ([]engineModel, error) {
 			if err != nil {
 				return err
 			}
-			for _, m := range slackItems(page["data"]) {
-				id := m.str("model")
+			for _, m := range base.Items(page["data"]) {
+				id := m.Str("model")
 				if id == "" {
-					id = m.str("id")
+					id = m.Str("id")
 				}
 				if m["hidden"] != true {
-					out = addModel(out, id, m.str("displayName"), m.str("description"))
+					out = addModel(out, id, m.Str("displayName"), m.Str("description"))
 				}
 			}
-			if page.str("nextCursor") == "" {
+			if page.Str("nextCursor") == "" {
 				return nil
 			}
 			cursor = page["nextCursor"]
@@ -167,15 +168,15 @@ func claudeModels(ctx context.Context, args []string) ([]engineModel, error) {
 		return nil, err
 	}
 	for ev := range events {
-		reply := providerObject(ev["response"])
-		if ev.str("type") != "control_response" || reply.str("request_id") != "models" {
+		reply := base.Map(ev["response"])
+		if ev.Str("type") != "control_response" || reply.Str("request_id") != "models" {
 			continue
 		}
 		var out []engineModel
-		for _, m := range slackItems(providerObject(reply["response"])["models"]) {
+		for _, m := range base.Items(base.Map(reply["response"])["models"]) {
 			// "default" repeats another entry. Leaving the choice empty means it.
-			if m.str("value") != "default" {
-				out = addModel(out, m.str("value"), m.str("displayName"), m.str("description"))
+			if m.Str("value") != "default" {
+				out = addModel(out, m.Str("value"), m.Str("displayName"), m.Str("description"))
 			}
 		}
 		return out, nil
@@ -184,7 +185,7 @@ func claudeModels(ctx context.Context, args []string) ([]engineModel, error) {
 }
 
 func saveModels(tx *sql.Tx, motor string, list []engineModel) error {
-	_, err := tx.Exec("INSERT OR REPLACE INTO engine_models VALUES(?,?,?)", motor, jsonText(list), unixNow())
+	_, err := tx.Exec("INSERT OR REPLACE INTO engine_models VALUES(?,?,?)", motor, base.JSON(list), unixNow())
 	return err
 }
 
@@ -297,7 +298,7 @@ func modelStatus(q rowQuery, conversation, motor string) string {
 
 // chooseModel records a choice. An empty id goes back to the default.
 func chooseModel(tx *sql.Tx, job int64, e Event, motor, id string, always bool) (string, error) {
-	key := e.conversation()
+	key := eventConversation(e)
 	if always {
 		var err error
 		if id == "" {
@@ -361,14 +362,14 @@ func modelScope(e Event, scope string) bool {
 	if scope != "" {
 		return scope == "sempre"
 	}
-	return e.str("thread_ts") == "" || e.str("thread_ts") == e.str("ts") || e.has("_menu_root")
+	return e.Str("thread_ts") == "" || e.Str("thread_ts") == e.Str("ts") || e.Has("_menu_root")
 }
 
 func modelRequest(tx *sql.Tx, id int64, e Event, key string, m []string) (string, error) {
 	motor, m := modelTarget(key, getConf(tx, "motor", "codex"), m)
 	switch m[2] {
 	case "status":
-		return modelStatus(tx, e.conversation(), motor), nil
+		return modelStatus(tx, eventConversation(e), motor), nil
 	case "padrão", "padrao":
 		return chooseModel(tx, id, e, motor, "", modelScope(e, m[3]))
 	}
@@ -437,7 +438,7 @@ func (r Runtime) completeModels(ctx context.Context, read modelLister) error {
 			}
 		}
 		if items != nil {
-			if _, err := tx.Exec("UPDATE jobs SET event=json_set(event,'$._models',json(?)) WHERE id=?", jsonText(items), id); err != nil {
+			if _, err := tx.Exec("UPDATE jobs SET event=json_set(event,'$._models',json(?)) WHERE id=?", base.JSON(items), id); err != nil {
 				return err
 			}
 		}
@@ -447,7 +448,7 @@ func (r Runtime) completeModels(ctx context.Context, read modelLister) error {
 }
 
 func commandText(e Event) string {
-	return strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(mention.ReplaceAllString(e.str("text"), "")), "")))
+	return strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(mention.ReplaceAllString(e.Str("text"), "")), "")))
 }
 
 func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engineModel) (string, []Event, error) {
@@ -462,12 +463,12 @@ func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engineModel
 	always := modelScope(e, m[3])
 	if !slackOwnerRequest(e) {
 		// A delegated person changes only their own conversation.
-		if key != "model" || !holds(tx, e.str("user"), "modelo") {
+		if key != "model" || !holds(tx, e.Str("user"), "modelo") {
 			return "Só o proprietário escolhe o modelo.", nil, nil
 		}
 		always = false
 	}
-	current := topicModel(tx, e.conversation(), slot)
+	current := topicModel(tx, eventConversation(e), slot)
 	if always {
 		current = getConf(tx, "model_"+slot, "")
 	}
@@ -497,23 +498,23 @@ func modelBlocks(job int64, body string, items []Event) []Event {
 	blocks := []Event{{"type": "section", "text": plain(slackClip(body, 2900))}}
 	scope, command := "", "modelo"
 	for _, v := range items {
-		if v.str("scope") != "" {
-			scope = v.str("scope")
+		if v.Str("scope") != "" {
+			scope = v.Str("scope")
 		}
-		if v.str("command") != "" {
-			command = v.str("command")
+		if v.Str("command") != "" {
+			command = v.Str("command")
 		}
 	}
 	n := 0
 	for _, v := range items {
-		if v.str("id") == "" {
+		if v.Str("id") == "" {
 			continue
 		}
 		if n%5 == 0 {
 			blocks = append(blocks, Event{"type": "actions", "block_id": fmt.Sprintf("models:%d:%d", job, n/5), "elements": []Event{}})
 		}
 		row := blocks[len(blocks)-1]
-		row["elements"] = append(row["elements"].([]Event), Event{"type": "button", "text": plain(slackClip(v.str("name"), 70)), "action_id": fmt.Sprintf("model_%d", n), "value": command + " " + strings.ToLower(v.str("id")) + " " + scope})
+		row["elements"] = append(row["elements"].([]Event), Event{"type": "button", "text": plain(slackClip(v.Str("name"), 70)), "action_id": fmt.Sprintf("model_%d", n), "value": command + " " + strings.ToLower(v.Str("id")) + " " + scope})
 		n++
 	}
 	return blocks
@@ -521,13 +522,13 @@ func modelBlocks(job int64, body string, items []Event) []Event {
 
 // modelClick accepts only a button of the list that was delivered.
 func modelClick(job int64, a, original Event) string {
-	for _, row := range modelBlocks(job, "x", slackItems(original["_models"]))[1:] {
+	for _, row := range modelBlocks(job, "x", base.Items(original["_models"]))[1:] {
 		if row["block_id"] != a["block_id"] {
 			continue
 		}
-		for _, b := range slackItems(row["elements"]) {
+		for _, b := range base.Items(row["elements"]) {
 			if b["action_id"] == a["action_id"] && b["value"] == a["value"] {
-				return b.str("value")
+				return b.Str("value")
 			}
 		}
 	}

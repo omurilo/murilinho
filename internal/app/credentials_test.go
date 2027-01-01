@@ -48,7 +48,7 @@ func TestCredentialsFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	found, err := keepCredentials(root)
-	if err != nil || len(found) != 2 || found[0].str("arquivo") != "grafana/cookies.txt" || found[1].str("arquivo") != "vault/token" || found[0].str("atualizado") == "" {
+	if err != nil || len(found) != 2 || found[0].Str("arquivo") != "grafana/cookies.txt" || found[1].Str("arquivo") != "vault/token" || found[0].Str("atualizado") == "" {
 		t.Fatal(found, err)
 	}
 	for path, want := range map[string]os.FileMode{dir: 0700, filepath.Dir(cookie): 0700, cookie: 0600, outside: 0644} {

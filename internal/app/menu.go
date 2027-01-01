@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 type commandSpec struct {
@@ -134,10 +136,10 @@ var menuStamp = regexp.MustCompile(`^[0-9]{10}\.[0-9]{6}$`)
 
 func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 	a := ownerButton(p)
-	if a == nil || db == nil || !menuStamp.MatchString(a.str("action_ts")) {
+	if a == nil || db == nil || !menuStamp.MatchString(a.Str("action_ts")) {
 		return nil
 	}
-	parts := strings.Split(a.str("block_id"), ":")
+	parts := strings.Split(a.Str("block_id"), ":")
 	if !(len(parts) == 4 && parts[0] == "menu" || len(parts) == 3 && parts[0] == "models") {
 		return nil
 	}
@@ -154,9 +156,9 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 			if row["block_id"] != a["block_id"] {
 				continue
 			}
-			for _, b := range slackItems(row["elements"]) {
+			for _, b := range base.Items(row["elements"]) {
 				if b["action_id"] == a["action_id"] && b["value"] == a["value"] {
-					cmd = b.str("value")
+					cmd = b.Str("value")
 				}
 			}
 		}
@@ -170,9 +172,9 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 	if db.QueryRowContext(ctx, "SELECT event FROM jobs WHERE id=? AND status='done' AND kind='request'", id).Scan(&raw) != nil {
 		return nil
 	}
-	original := panelDecode(raw)
-	ts := slackMap(p["container"]).str("message_ts")
-	if !slackOwnerRequest(original) || original.str("channel") != slackMap(p["channel"]).str("id") || original.str("delivery_ts") != ts || original.thread() == "" {
+	original := base.Parse(raw)
+	ts := base.Map(p["container"]).Str("message_ts")
+	if !slackOwnerRequest(original) || original.Str("channel") != base.Map(p["channel"]).Str("id") || original.Str("delivery_ts") != ts || eventThread(original) == "" {
 		return nil
 	}
 	if parts[0] == "models" {
@@ -180,8 +182,8 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 			return nil
 		}
 	}
-	out := Event{"kind": "request", "channel": original.str("channel"), "user": owner, "thread_ts": original.thread(), "ts": a.str("action_ts"), "text": cmd, "_menu_click": id}
-	if original.str("thread_ts") == "" || original.str("thread_ts") == original.str("ts") {
+	out := Event{"kind": "request", "channel": original.Str("channel"), "user": owner, "thread_ts": eventThread(original), "ts": a.Str("action_ts"), "text": cmd, "_menu_click": id}
+	if original.Str("thread_ts") == "" || original.Str("thread_ts") == original.Str("ts") {
 		out["_menu_root"] = true
 	}
 	return out
