@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -125,14 +126,23 @@ func orphans(root string, owner int) bool {
 }
 
 // abandonedEngine guards against a reused PID: an engine of ours leads its own
-// process group, and once its controller is dead it belongs to PID 1.
+// process group, and once its controller is dead it belongs to PID 1. On Linux
+// the user's systemd adopts it instead, when there is one.
 func abandonedEngine(pid int) bool {
 	if group, err := syscall.Getpgid(pid); err != nil || group != pid {
 		return false
 	}
 	out, err := exec.Command("ps", "-o", "ppid=,command=", "-p", strconv.Itoa(pid)).Output()
 	f := strings.Fields(string(out))
-	return err == nil && len(f) > 1 && f[0] == "1" && panelIn(filepath.Base(f[1]), "claude", "codex")
+	return err == nil && len(f) > 1 && panelIn(filepath.Base(f[1]), "claude", "codex") && adopted(f[0])
+}
+
+func adopted(parent string) bool {
+	if parent == "1" || runtime.GOOS != "linux" {
+		return parent == "1"
+	}
+	out, err := exec.Command("ps", "-o", "comm=", "-p", parent).Output()
+	return err == nil && strings.TrimSpace(string(out)) == "systemd"
 }
 
 // reapRetired sends to review what a retired controller could not finish.

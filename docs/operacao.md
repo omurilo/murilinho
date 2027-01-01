@@ -97,7 +97,7 @@ Exige o arquivo `remote.enabled`. `remote start`, ou `túnel abrir` na DM, sobe 
 
 ## Comandos agendados e manter acordado
 
-`automation.json` é opcional e lido no início do controlador. Formato e campos estão no [README](../README.md#comandos-agendados-e-manter-o-computador-acordado).
+`automation.json` é opcional e lido no início do controlador. Formato e campos estão no [guia de uso](uso.md#comandos-agendados-e-manter-o-computador-acordado).
 
 - Cada agendamento roda em sua própria rotina, sem sobreposição consigo mesmo. A primeira execução acontece depois de `every`, ou no início com `run_at_start`.
 - Com `check`, o comando só roda se a verificação falhar. Serve para renovar um acesso apenas quando ele caiu.
@@ -105,13 +105,14 @@ Exige o arquivo `remote.enabled`. `remote start`, ou `túnel abrir` na DM, sobe 
 - O resultado vai para `go-engine.log`, só com o nome e o desfecho.
 - `keep_awake` sobe um processo auxiliar preso ao PID do controlador: `caffeinate` no macOS, `systemd-inhibit` no Linux e uma chamada de `SetThreadExecutionState` pelo PowerShell no Windows. Se o auxiliar cair, o controlador tenta de novo a cada minuto.
 
-O binário distribuído hoje é só para macOS em Apple Silicon. O código compila em Linux; em Windows ainda não, porque outras partes usam chamadas próprias de Unix.
+Há pacotes para macOS e Linux, em ARM e x64. Em Windows o código ainda não compila, porque outras partes usam chamadas próprias de Unix.
 
 ## Atualizações
 
-Só valem para a instalação local padrão: macOS em Apple Silicon, executável em `./murilinho` dentro do perfil com permissão 700, e versão de release. Instalações pelo Homebrew recebem a orientação de usar o `brew upgrade`.
+Só valem para a instalação local padrão: macOS ou Linux, em ARM ou x64, executável em `./murilinho` dentro do perfil com permissão 700, e versão de release. Instalações pelo Homebrew recebem a orientação de usar o `brew upgrade`.
 
 - Modos: `manual` (padrão) e `auto`. Canais: `estável` e `beta`, que inclui as prévias `-rc`. A consulta ao GitHub acontece a cada 6 horas.
+- Cada sistema tem o seu pacote, `murilinho-SISTEMA-ARQUITETURA.zip`. O nome faz parte do texto assinado, então um não passa pelo outro.
 - O pacote é verificado por assinatura Ed25519 sobre a tag, o nome do arquivo e o SHA-256. A chave pública está em `release_key.go`.
 - Com pedidos em execução, a versão nova assume a fila na hora e a antiga termina só o que já estava fazendo. `status` mostra as duas, e `stop` para ambas. Se uma das versões não suportar essa passagem, a troca espera os trabalhos ativos. O túnel cai na troca.
 - Se a subida falhar, o anterior volta e o modo passa para `manual`.

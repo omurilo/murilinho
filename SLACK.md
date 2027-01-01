@@ -27,7 +27,7 @@ No terminal, troque o caminho do binário pelo caminho local. O `setup` cria o p
 /caminho/murilinho setup
 ```
 
-Para outra pasta, ou para mais de um perfil no mesmo Mac, defina `MURILINHO_HOME` com o caminho completo de uma pasta fora de repositórios e pastas sincronizadas, em todos os comandos:
+Para outra pasta, ou para mais de um perfil no mesmo computador, defina `MURILINHO_HOME` com o caminho completo de uma pasta fora de repositórios e pastas sincronizadas, em todos os comandos:
 
 ```sh
 export MURILINHO_HOME="$HOME/.murilinho-equipe"

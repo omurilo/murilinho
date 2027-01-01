@@ -1,0 +1,21 @@
+name: Documentação
+on:
+  pull_request:
+    # Editar o texto da PR também precisa refazer esta conferência.
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Conferir se a documentação acompanha a mudança
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: ./check-docs.sh "$BASE"

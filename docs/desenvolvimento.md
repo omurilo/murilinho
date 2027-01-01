@@ -18,7 +18,20 @@ Os testes criam perfis em diretórios temporários e não falam com o Slack nem 
 1. Crie um branch a partir da `main` e abra uma PR. Não há push direto na `main`.
 2. Confira antes as PRs abertas: a `main` pode estar atrás do que alguém já está rodando.
 3. Arquivo Go novo precisa entrar na lista `code` do `package.sh`. Sem isso, ele fica fora do pacote de código e o empacotamento falha na verificação.
-4. Mudou comportamento documentado, atualize `docs/` e o README na mesma PR.
+4. **Toda PR que muda o programa muda a documentação junto.** O CI confere com `check-docs.sh`. Se nada visível mudou, escreva no texto da PR `Documentação: não muda.` e o motivo, na mesma linha.
+5. Mudou uma tela, refaça as imagens.
+
+## Imagens da documentação
+
+Elas saem de um perfil inventado (`demo_test.go`) e de um desenho das mensagens do Slack (`docs/img/slack.html`). Nunca use um perfil de verdade: a imagem não passa pela busca de dados pessoais.
+
+```sh
+MURILINHO_DEMO=8790 go test -run TestDemoPanel -timeout 1h .   # deixe rodando
+npm install --no-save playwright-core                          # em outra pasta
+PLAYWRIGHT=/caminho/node_modules/playwright-core node docs/img/prints.js "$PWD/docs/img"
+```
+
+O script usa o Google Chrome instalado. Reduza as cores antes de commitar: cada imagem pode ter até 400 KB.
 
 ## Verificações
 
@@ -27,7 +40,7 @@ O `pre-commit` em `.githooks/` roda `check-release.sh`. Ative com `git config --
 `check-release.sh` confere o índice do Git inteiro e nunca imprime o achado:
 
 - só arquivos comuns, sem links nem submódulos;
-- só arquivos da lista permitida: os arquivos fixos da raiz, `docs/*.md` e arquivos `.go` com nome em minúsculas;
+- só arquivos da lista permitida: os arquivos fixos da raiz, `docs/*.md`, as imagens de `docs/img/` e arquivos `.go` com nome em minúsculas;
 - nenhum caminho de pasta pessoal, e-mail ou texto com formato de ID do Slack;
 - Gitleaks sobre o conteúdo preparado.
 
@@ -39,21 +52,23 @@ Por causa da terceira regra, exemplos e testes usam identificadores fictícios, 
 
 | Arquivo | Conteúdo |
 | --- | --- |
-| `Murilinho-macOS-arm64.zip` | Instalador: executável, `Instalar.command`, guias e licenças |
-| `murilinho-darwin-arm64.zip` | Executável avulso, usado pelo atualizador |
+| `Murilinho-macOS-arm64.zip`, `Murilinho-macOS-Intel.zip` | Instalador para abrir com dois cliques no Mac |
+| `Murilinho-Instalador-SISTEMA-ARQUITETURA.tar.gz` | O mesmo conteúdo, para o `instalar.sh` baixar. `darwin` e `linux`, em `arm64` e `amd64` |
+| `murilinho-SISTEMA-ARQUITETURA.zip` | Executável avulso, usado pelo atualizador |
+| `instalar.sh` | Instalador dos dois sistemas. Sozinho, baixa o pacote certo |
 | `Murilinho-Go.zip` | Código correspondente àquela versão |
-| `SHA256SUMS` | Somas dos três |
+| `SHA256SUMS` | Soma de cada arquivo |
 
-O script recusa rodar se houver arquivos de perfil na pasta do código. Ele roda `go vet` e `go test`, compila para `darwin/arm64` sem CGO, e confere o formato e os metadados do executável.
+O script recusa rodar se houver arquivos de perfil na pasta do código. Ele roda `go vet` e `go test`, compila para os quatro alvos sem CGO, e confere o formato e os metadados de cada executável. O Escuta só entra no do Mac com Apple Silicon.
 
-A pasta `docs/` não é copiada para nenhum pacote.
+Da pasta `docs/`, só o guia do Escuta vai no pacote de código.
 
 ## CI e release
 
-`.github/workflows/release.yml` roda em PRs, na `main` e em tags `v*`.
+`.github/workflows/docs.yml` confere se a PR traz a documentação. `.github/workflows/release.yml` roda em PRs, na `main` e em tags `v*`.
 
 - **verify:** Gitleaks, `check-release.sh`, `go mod verify`, `package.sh`, Gitleaks sobre `dist/` e `go test -race`.
-- **publish:** só em tags. Confere as somas, assina o pacote avulso com a chave de release, valida a assinatura contra a chave pública do próprio pacote e cria a release. Tags `-rc` saem como prévia.
+- **publish:** só em tags. Confere as somas, assina cada pacote avulso com a chave de release, valida as assinaturas contra a chave pública do próprio pacote e cria a release. Tags `-rc` saem como prévia.
 
 O processo completo está no [RELEASE.md](../RELEASE.md).
 

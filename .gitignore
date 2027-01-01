@@ -10,19 +10,27 @@
 !SLACK.md
 !slack-manifest.json
 !Instalar.command
+!/instalar.sh
 !package.sh
 !.gitignore
 migration_test.go
 !/.github/
 !/.github/workflows/
 !/.github/workflows/release.yml
+!/.github/workflows/docs.yml
 !/.githooks/
 !/.githooks/pre-commit
 !/check-release.sh
+!/check-docs.sh
 !/RELEASE.md
 !/docs/
 /docs/*
 !/docs/*.md
+!/docs/img/
+/docs/img/*
+!/docs/img/*.png
+!/docs/img/slack.html
+!/docs/img/prints.js
 
 !/LICENSE
 !/NOTICE

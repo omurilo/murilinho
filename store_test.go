@@ -129,7 +129,7 @@ func exerciseWorkers(t *testing.T, root string, limit, rounds int) {
 	defer cancel()
 	gate := make(chan struct{})
 	var mu sync.Mutex
-	peak, started := 0, 0
+	peak, started, working := 0, 0, 0
 	busy := map[string]bool{}
 	seen := map[int64]bool{}
 	last := map[string]int64{}
@@ -145,7 +145,8 @@ func exerciseWorkers(t *testing.T, root string, limit, rounds int) {
 		busy[j.Conversation] = true
 		seen[j.ID] = true
 		started++
-		peak = max(peak, len(busy))
+		working++
+		peak = max(peak, working)
 		if started == limit {
 			close(gate)
 		}
@@ -153,6 +154,9 @@ func exerciseWorkers(t *testing.T, root string, limit, rounds int) {
 		defer func() { mu.Lock(); delete(busy, j.Conversation); mu.Unlock() }()
 		rt := Runtime{Root: root, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil },
 			Execute: func(ctx context.Context, _ ProviderRequest) (string, string, map[string]int, error) {
+				// The next job may start as soon as this one is saved, so it stops
+				// counting before that.
+				defer func() { mu.Lock(); working--; mu.Unlock() }()
 				select {
 				case <-gate:
 				case <-ctx.Done():
