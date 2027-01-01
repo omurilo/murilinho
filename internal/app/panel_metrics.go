@@ -7,6 +7,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // Everything here comes from what the controller already records. Money stays
@@ -40,7 +42,7 @@ func (c *metricsCache) get(ctx context.Context, db *sql.DB, days int, now time.T
 }
 
 func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Event, error) {
-	if !panelIn(fmt.Sprint(days), "7", "14", "30", "90") {
+	if !base.In(fmt.Sprint(days), "7", "14", "30", "90") {
 		return nil, panelError("Período inválido.")
 	}
 	first := time.Date(now.Year(), now.Month(), now.Day()-days+1, 0, 0, 0, 0, now.Location())
@@ -132,7 +134,7 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 	for _, a := range approvals {
 		add(panelTime(a["created"]), "asked", 1)
 		switch {
-		case panelIn(a.Str("status"), "consumed", "granted"):
+		case base.In(a.Str("status"), "consumed", "granted"):
 			state["approved"]++
 		case a.Str("status") == "denied":
 			state["denied"]++

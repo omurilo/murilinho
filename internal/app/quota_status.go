@@ -3,36 +3,17 @@ package app
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 type limitReader func(context.Context, string, []string) Event
 
-func percent(v any) (float64, bool) {
-	var n float64
-	switch x := v.(type) {
-	case float64:
-		n = x
-	case int:
-		n = float64(x)
-	case json.Number:
-		var err error
-		n, err = x.Float64()
-		if err != nil {
-			return 0, false
-		}
-	default:
-		return 0, false
-	}
-	return n, n >= 0 && !math.IsNaN(n) && !math.IsInf(n, 0)
-}
 func quotaLabel(minutes int) string {
 	switch {
 	case minutes <= 0:
@@ -50,18 +31,18 @@ func quotaLabel(minutes int) string {
 func quotaText(motor string, result Event, pauses []string, now time.Time) string {
 	lines := []string{"Cota do " + motor}
 	if motor == "codex" {
-		selected := codexWindows(result)
+		selected := engine.CodexWindows(result)
 		for _, key := range []string{"primary", "secondary"} {
 			w := base.Map(selected[key])
-			used, ok := percent(w["usedPercent"])
+			used, ok := base.Amount(w["usedPercent"])
 			if !ok {
 				continue
 			}
-			reset := providerNumber(w["resetsAt"])
+			reset := base.Number(w["resetsAt"])
 			if reset > 0 && int64(reset) <= now.Unix() {
 				continue
 			}
-			label := quotaLabel(providerNumber(w["windowDurationMins"]))
+			label := quotaLabel(base.Number(w["windowDurationMins"]))
 			balance := strconv.FormatFloat(max(0, 100-used), 'f', 2, 64)
 			balance = strings.ReplaceAll(strings.TrimRight(strings.TrimRight(balance, "0"), "."), ".", ",")
 			line := fmt.Sprintf("%s · %s%% restantes", label, balance)

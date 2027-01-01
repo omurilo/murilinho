@@ -1,4 +1,4 @@
-package app
+package engine
 
 import (
 	"crypto/rand"
@@ -9,8 +9,8 @@ import (
 	"murilinho/internal/base"
 )
 
-func providerComputerDenied(raw any) bool {
-	value := providerJSON(raw)
+func computerDenied(raw any) bool {
+	value := lowerJSON(raw)
 	return strings.Contains(value, "computer use was not approved") || strings.Contains(value, "computer use is not approved")
 }
 
@@ -24,7 +24,7 @@ func claudeMessage(id, text string) Event {
 	return Event{"type": "user", "uuid": id, "message": Event{"role": "user", "content": text}, "parent_tool_use_id": nil, "priority": "next"}
 }
 
-func (s *providerStream) claudeContent(ev Event) error {
+func (s *stream) claudeContent(ev Event) error {
 	kind := ev.Str("type")
 	msg := base.Map(ev["message"])
 	blocks, ok := msg["content"].([]any)
@@ -36,7 +36,7 @@ func (s *providerStream) claudeContent(ev Event) error {
 	for _, block := range blocks {
 		item := base.Map(block)
 		if s.request.Investigation && strings.Contains(item.Str("type"), "tool") {
-			return providerFailure("isolation_unconfirmed")
+			return Failure("isolation_unconfirmed")
 		}
 		switch item.Str("type") {
 		case "text":
@@ -54,7 +54,7 @@ func (s *providerStream) claudeContent(ev Event) error {
 		case "tool_result":
 			if kind == "user" {
 				filtered = append(filtered, Event{"type": "tool_result", "tool_use_id": item.Str("tool_use_id"), "is_error": item["is_error"], "content": item["content"]})
-				denied = denied || computerTool(s.tools[item.Str("tool_use_id")], item.Has("is_error")) && providerComputerDenied(item["content"])
+				denied = denied || computerTool(s.tools[item.Str("tool_use_id")], item.Has("is_error")) && computerDenied(item["content"])
 			}
 		}
 	}
@@ -64,7 +64,7 @@ func (s *providerStream) claudeContent(ev Event) error {
 		}
 	}
 	if denied {
-		return providerFailure("computer_use")
+		return Failure("computer_use")
 	}
 	return nil
 }
@@ -93,10 +93,10 @@ func claudeAgents(ev Event) (n int) {
 // received the news.
 var agentNotice = 5 * time.Second
 
-func (s *providerStream) claude() error {
+func (s *stream) claude() error {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return providerFailure("transport_error")
+		return Failure("transport_error")
 	}
 	b[6] = b[6]&15 | 64
 	b[8] = b[8]&63 | 128
@@ -121,7 +121,7 @@ func (s *providerStream) claude() error {
 		}
 		if sid := ev.Str("session_id"); sid != "" {
 			if s.session != "" && s.session != sid {
-				return providerFailure("invalid_resume")
+				return Failure("invalid_resume")
 			}
 			s.session = sid
 		}
@@ -148,7 +148,7 @@ func (s *providerStream) claude() error {
 					// não têm como ser desligados); o isolamento é medido pelo que o
 					// modelo consegue acionar: ferramentas, MCP, skills e comandos.
 					if !ok || len(tools) > 0 || ev.Has("mcp_servers") || ev.Has("skills") || ev.Has("slash_commands") {
-						return providerFailure("isolation_unconfirmed")
+						return Failure("isolation_unconfirmed")
 					}
 					isolated = true
 					continue
@@ -168,7 +168,7 @@ func (s *providerStream) claude() error {
 			}
 		case "result":
 			if s.request.Investigation && !isolated {
-				return providerFailure("isolation_unconfirmed")
+				return Failure("isolation_unconfirmed")
 			}
 			own := ownTurn(ev)
 			if own && len(pending) > 0 {
@@ -178,15 +178,15 @@ func (s *providerStream) claude() error {
 				return s.fail(ev, "")
 			}
 			if denials, _ := ev["permission_denials"].([]any); len(denials) > s.refused {
-				return providerFailure("permission_denied")
+				return Failure("permission_denied")
 			}
 			if s.usage == nil {
 				s.usage = map[string]int{}
 			}
-			if cost, ok := percent(ev["total_cost_usd"]); ok && cost < 1e8 {
+			if cost, ok := base.Amount(ev["total_cost_usd"]); ok && cost < 1e8 {
 				s.usage["cost_micro_usd"] = int(cost*1e6 + 0.5)
 			}
-			for k, v := range providerUsage(ev["usage"]) {
+			for k, v := range usageOf(ev["usage"]) {
 				s.usage[k] += v
 			}
 			ids, _ := ev["user_message_uuids"].([]any)
@@ -195,7 +195,7 @@ func (s *providerStream) claude() error {
 			}
 			if len(ids) == 0 && !own {
 				if steered {
-					return providerFailure("uncorrelated_result")
+					return Failure("uncorrelated_result")
 				}
 				delete(pending, first)
 			}

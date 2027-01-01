@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 func handoverStore(t *testing.T) (string, *sql.DB) {
@@ -67,7 +68,7 @@ func TestHandoverKeepsRunningRequest(t *testing.T) {
 	defer cancel()
 	history := func(context.Context, Event, string) ([]Event, error) { return nil, nil }
 	started, release := make(chan bool, 1), make(chan bool)
-	old := Runtime{Root: root, DB: db, History: history, Execute: func(ctx context.Context, _ ProviderRequest) (string, string, map[string]int, error) {
+	old := Runtime{Root: root, DB: db, History: history, Execute: func(ctx context.Context, _ engine.Request) (string, string, map[string]int, error) {
 		started <- true
 		select {
 		case <-release:
@@ -86,7 +87,7 @@ func TestHandoverKeepsRunningRequest(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		next := Runtime{Root: root, DB: db2, History: history, Execute: func(context.Context, ProviderRequest) (string, string, map[string]int, error) {
+		next := Runtime{Root: root, DB: db2, History: history, Execute: func(context.Context, engine.Request) (string, string, map[string]int, error) {
 			return "s2", "feito pela nova", nil, nil
 		}}
 		go func() { defer db2.Close(); newDone <- next.serve(ctx, false) }()
@@ -139,7 +140,7 @@ func TestSwapWaitsWithoutHandover(t *testing.T) {
 	root, db := handoverStore(t)
 	release := make(chan bool)
 	started := make(chan bool, 1)
-	r := Runtime{Root: root, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }, Execute: func(context.Context, ProviderRequest) (string, string, map[string]int, error) {
+	r := Runtime{Root: root, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }, Execute: func(context.Context, engine.Request) (string, string, map[string]int, error) {
 		started <- true
 		<-release
 		return "s", "feito", nil, nil
@@ -214,7 +215,7 @@ func TestReapOnlyDeadOwner(t *testing.T) {
 
 func TestConsumerAcceptsRetiringEngine(t *testing.T) {
 	root, db := handoverStore(t)
-	if err := os.WriteFile(childMarker(root, os.Getpid()), []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+	if err := os.WriteFile(engine.Marker(root, os.Getpid()), []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if lock, err := acquireConsumer(root); err == nil {
@@ -302,7 +303,7 @@ func TestHandoverHelper(t *testing.T) {
 	defer stop()
 	updates := make(chan *replacement)
 	r := Runtime{Root: root, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
-	r.Execute = func(ctx context.Context, _ ProviderRequest) (string, string, map[string]int, error) {
+	r.Execute = func(ctx context.Context, _ engine.Request) (string, string, map[string]int, error) {
 		if role == "new" {
 			return "s", "feito pela nova", nil, nil
 		}

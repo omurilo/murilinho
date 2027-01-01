@@ -201,7 +201,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 		r["notes"] = panelText(r.Str("notes"), 2000)
 	}
 	for _, a := range out["authorizations"].([]Event) {
-		if panelIn(a.Str("status"), "pending", "granted") && panelTime(a["expires_at"]) <= panelNow() {
+		if base.In(a.Str("status"), "pending", "granted") && panelTime(a["expires_at"]) <= panelNow() {
 			a["status"] = "expired"
 		}
 		a["slack_command"] = fmt.Sprintf("autorizar #%d #%d", id, panelNum(a["id"]))
@@ -309,7 +309,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
 		reject := func(code int, msg string) { base.Reply(w, code, Event{"error": msg}) }
 		origin := r.Header.Get("Origin")
-		if !panelIn(r.Host, "localhost"+suffix, "127.0.0.1"+suffix) || origin != "" && origin != "http://"+r.Host || len(r.Header.Values("Origin")) > 1 {
+		if !base.In(r.Host, "localhost"+suffix, "127.0.0.1"+suffix) || origin != "" && origin != "http://"+r.Host || len(r.Header.Values("Origin")) > 1 {
 			reject(403, "Origem inválida.")
 			return
 		}

@@ -12,14 +12,15 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // Permission modes apply only to requests authenticated as the owner. Guest,
 // background and read-only runs never reach them.
 const (
-	modeAsk   = "perguntar"
-	modeRisk  = "perigoso"
-	modeAdmin = "admin"
+	modeAsk   = engine.ModeAsk
+	modeRisk  = engine.ModeRisk
+	modeAdmin = engine.ModeAdmin
 )
 
 var permissionCmd = regexp.MustCompile(`^permiss[aã]o(?: (status|perguntar|perigoso|admin|god|god mode))?$`)
@@ -56,10 +57,6 @@ func setPermission(tx *sql.Tx, v string) (string, error) {
 	return "Permissão: " + permissionLabel(canonicalMode(getConf(tx, "permission_mode", modeRisk))), nil
 }
 
-// Ask rules take precedence over allow rules inherited from the user's own
-// Claude settings, so every decision reaches the controller in every mode.
-var claudeAskSettings = base.JSON(Event{"permissions": Event{"ask": []string{"Bash", "Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "WebFetch", "WebSearch", "Skill", "Agent", "mcp__*"}}})
-
 func autoApproved(mode, root, method string, p Event) bool {
 	switch mode {
 	case modeAdmin:
@@ -68,9 +65,9 @@ func autoApproved(mode, root, method string, p Event) bool {
 		return false
 	}
 	switch method {
-	case claudeTool:
+	case engine.ClaudeTool:
 		return readOnlyTool(root, p.Str("tool_name"), base.Map(p["input"]))
-	case codexCommand:
+	case engine.CodexCommand:
 		return !p.Has("additionalPermissions") && !p.Has("networkApprovalContext") && readOnlyShell(root, p.Str("cwd"), shellBody(p.Str("command")))
 	}
 	return false
@@ -270,7 +267,7 @@ func readOnlyShell(root, dir, raw string) bool {
 			continue
 		}
 		if self, err := os.Executable(); err == nil && name == self || name == "./murilinho" && !moved && filepath.Clean(dir) == filepath.Clean(root) {
-			if !panelIn(strings.Join(args, " "), "status", "audit", "version", "remoto status", "permissao status", "motor status", "--help", "help", "remoto --help", "remote status", "permission status", "engine status", "remote --help", "monitor", "automation", "approval-ttl status") {
+			if !base.In(strings.Join(args, " "), "status", "audit", "version", "remoto status", "permissao status", "motor status", "--help", "help", "remoto --help", "remote status", "permission status", "engine status", "remote --help", "monitor", "automation", "approval-ttl status") {
 				return false
 			}
 			continue
@@ -311,7 +308,7 @@ func searchTargets(args []string) (out []string, pattern, known bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
-		case panelIn(a, "-m", "-A", "-B", "-C", "-g", "-t", "-T", "-d"):
+		case base.In(a, "-m", "-A", "-B", "-C", "-g", "-t", "-T", "-d"):
 			i++
 		case a == "-e":
 			pattern = true
@@ -319,7 +316,7 @@ func searchTargets(args []string) (out []string, pattern, known bool) {
 		case strings.HasPrefix(a, "--regexp="):
 			pattern = true
 		case strings.HasPrefix(a, "--") && !strings.Contains(a, "="):
-			known = known && panelIn(a, "--recursive", "--files-with-matches", "--line-number", "--ignore-case", "--count", "--no-heading", "--hidden", "--color")
+			known = known && base.In(a, "--recursive", "--files-with-matches", "--line-number", "--ignore-case", "--count", "--no-heading", "--hidden", "--color")
 		case strings.HasPrefix(a, "-"):
 			if strings.HasSuffix(a, "e") && !strings.HasPrefix(a, "--") {
 				pattern = true
@@ -392,7 +389,7 @@ func readOnlyProgram(root, dir, name string, args []string) bool {
 	case "date":
 		return len(args) == 0 || len(args) == 1 && (strings.HasPrefix(args[0], "+") || args[0] == "-u")
 	case "ps":
-		return len(args) == 0 || len(args) == 1 && panelIn(args[0], "aux", "-ef", "-A")
+		return len(args) == 0 || len(args) == 1 && base.In(args[0], "aux", "-ef", "-A")
 	case "sort":
 		return !shortFlag(args, "oT") && !anyPrefix(args, "--")
 	case "uniq":
@@ -447,13 +444,13 @@ func readOnlyProgram(root, dir, name string, args []string) bool {
 	case "git":
 		return readOnlyGit(args)
 	case "go":
-		return panelIn(first, "version")
+		return base.In(first, "version")
 	case "node", "npm", "terraform", "tofu", "python3", "claude", "codex":
-		return len(args) == 1 && panelIn(args[0], "--version", "version")
+		return len(args) == 1 && base.In(args[0], "--version", "version")
 	case "kubectl":
 		return readOnlyKubectl(args)
 	case "docker":
-		return panelIn(first, "ps", "images")
+		return base.In(first, "ps", "images")
 	case "gh":
 		if !jqReads(args) {
 			return false
@@ -461,17 +458,17 @@ func readOnlyProgram(root, dir, name string, args []string) bool {
 		if len(args) > 1 && args[0] == "api" {
 			return readOnlyAPI(name, args[1:])
 		}
-		return !anyPrefix(args, "-w", "--web") && (first == "run" && second == "watch" || panelIn(first, "pr", "issue", "run", "release", "repo", "workflow") && panelIn(second, "view", "list", "diff", "checks", "status") || first == "search")
+		return !anyPrefix(args, "-w", "--web") && (first == "run" && second == "watch" || base.In(first, "pr", "issue", "run", "release", "repo", "workflow") && base.In(second, "view", "list", "diff", "checks", "status") || first == "search")
 	case "glab":
 		if len(args) > 1 && args[0] == "api" {
 			return readOnlyAPI(name, args[1:])
 		}
-		return !anyPrefix(args, "-w", "--web") && panelIn(first, "mr", "issue", "ci") && panelIn(second, "view", "list", "diff", "status")
+		return !anyPrefix(args, "-w", "--web") && base.In(first, "mr", "issue", "ci") && base.In(second, "view", "list", "diff", "status")
 	case "aws":
 		if anyPrefix(args, "--endpoint", "--cli-", "--no-verify") {
 			return false
 		}
-		return len(args) > 1 && !strings.HasPrefix(args[0], "-") && (args[0] == "s3" && args[1] == "ls" || args[0]+" "+args[1] == "sts get-caller-identity" || !panelIn(args[0], "ssm", "secretsmanager", "lambda") && (strings.HasPrefix(args[1], "describe-") || strings.HasPrefix(args[1], "list-")))
+		return len(args) > 1 && !strings.HasPrefix(args[0], "-") && (args[0] == "s3" && args[1] == "ls" || args[0]+" "+args[1] == "sts get-caller-identity" || !base.In(args[0], "ssm", "secretsmanager", "lambda") && (strings.HasPrefix(args[1], "describe-") || strings.HasPrefix(args[1], "list-")))
 	}
 	return false
 }
@@ -490,15 +487,15 @@ func readOnlyGit(args []string) bool {
 	case "grep":
 		return gitGrep(rest)
 	case "cat-file":
-		return len(rest) == 2 && panelIn(rest[0], "-p", "-t", "-s", "-e")
+		return len(rest) == 2 && base.In(rest[0], "-p", "-t", "-s", "-e")
 	case "show-ref", "for-each-ref", "cherry", "check-ignore":
 		return true
 	case "ls-remote":
 		pos := positional(rest)
-		return len(pos) > 0 && panelIn(pos[0], "origin", "upstream") && onlyFlags(rest, "-h", "-t", "-q", "--heads", "--tags", "--refs", "--symref")
+		return len(pos) > 0 && base.In(pos[0], "origin", "upstream") && onlyFlags(rest, "-h", "-t", "-q", "--heads", "--tags", "--refs", "--symref")
 	case "branch":
 		for _, a := range rest {
-			if !panelIn(a, "-a", "-r", "-v", "-vv", "--list", "--show-current", "--all", "--remotes") {
+			if !base.In(a, "-a", "-r", "-v", "-vv", "--list", "--show-current", "--all", "--remotes") {
 				return false
 			}
 		}
@@ -506,7 +503,7 @@ func readOnlyGit(args []string) bool {
 	case "remote":
 		return len(rest) == 0 || len(rest) == 1 && rest[0] == "-v"
 	case "tag":
-		return len(rest) == 0 || panelIn(rest[0], "-l", "--list")
+		return len(rest) == 0 || base.In(rest[0], "-l", "--list")
 	case "fetch":
 		// Only updates remote-tracking references of a known remote.
 		return plainFetch(rest)
@@ -522,11 +519,11 @@ func plainFetch(args []string) bool {
 	remote := false
 	for _, a := range args {
 		switch {
-		case panelIn(a, "-q", "--quiet", "--no-tags"):
+		case base.In(a, "-q", "--quiet", "--no-tags"):
 		case strings.HasPrefix(a, "-"):
 			return false
 		case !remote:
-			if remote = panelIn(a, "origin", "upstream"); !remote {
+			if remote = base.In(a, "origin", "upstream"); !remote {
 				return false
 			}
 		case !fetchRef.MatchString(a):
@@ -539,7 +536,7 @@ func plainFetch(args []string) bool {
 func readOnlyKubectl(args []string) bool {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if panelIn(a, "-n", "--namespace", "--context") {
+		if base.In(a, "-n", "--namespace", "--context") {
 			i++
 			continue
 		}
@@ -556,18 +553,18 @@ func readOnlyKubectl(args []string) bool {
 			}
 		}
 		if a == "config" {
-			return len(rest) == 1 && panelIn(rest[0], "get-contexts", "current-context", "get-clusters")
+			return len(rest) == 1 && base.In(rest[0], "get-contexts", "current-context", "get-clusters")
 		}
 		if len(rest) > 0 && a == "rollout" {
-			return panelIn(rest[0], "status", "history")
+			return base.In(rest[0], "status", "history")
 		}
 		if len(rest) > 1 && a == "argo" && rest[0] == "rollouts" {
-			return panelIn(rest[1], "get", "list", "status", "version")
+			return base.In(rest[1], "get", "list", "status", "version")
 		}
 		if len(rest) > 1 && a == "auth" {
 			return rest[0] == "can-i"
 		}
-		return panelIn(a, "get", "describe", "logs", "top", "version", "explain", "api-resources", "wait")
+		return base.In(a, "get", "describe", "logs", "top", "version", "explain", "api-resources", "wait")
 	}
 	return false
 }

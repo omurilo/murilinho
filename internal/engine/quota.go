@@ -1,4 +1,4 @@
-package app
+package engine
 
 import (
 	"context"
@@ -11,14 +11,14 @@ import (
 
 // Negative means unavailable, zero means free, a positive value is a Unix reset.
 // No conversation is opened, and no model is invoked for this query.
-func codexReset(ctx context.Context, root string) float64 {
+func CodexReset(ctx context.Context, root string) float64 {
 	return readCodexReset(ctx, root, []string{"codex", "app-server", "--stdio"})
 }
 
 func readCodexReset(ctx context.Context, root string, args []string) float64 {
-	return quotaWindows(readLimits(ctx, root, args), unixNow())
+	return quotaWindows(ReadLimits(ctx, root, args), float64(time.Now().Unix()))
 }
-func readLimits(ctx context.Context, root string, args []string) Event {
+func ReadLimits(ctx context.Context, root string, args []string) Event {
 	if len(args) == 3 && args[0] == "claude" && args[1] == "-p" && args[2] == "/usage" {
 		return directUsage(ctx, root)
 	}
@@ -36,7 +36,7 @@ func readLimits(ctx context.Context, root string, args []string) Event {
 func codexSession(ctx context.Context, root string, args []string, ask func(*codexTransport) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	if err := findEngine(args[0]); err != nil {
+	if err := Find(args[0]); err != nil {
 		return err
 	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
@@ -56,9 +56,9 @@ func codexSession(ctx context.Context, root string, args []string, ask func(*cod
 	}
 	defer func() { input.Close(); cancel(); _ = cmd.Wait() }()
 	events := make(chan Event, 16)
-	go readProviderFrames(ctx, output, events)
-	s := providerStream{ctx: ctx, request: ProviderRequest{ReadOnly: true}, events: events, deadline: time.Now().Add(8 * time.Second), beat: time.Now(), write: func(e Event) error { return json.NewEncoder(input).Encode(e) }}
-	client := codexTransport{providerStream: &s}
+	go readFrames(ctx, output, events)
+	s := stream{ctx: ctx, request: Request{ReadOnly: true}, events: events, deadline: time.Now().Add(8 * time.Second), beat: time.Now(), write: func(e Event) error { return json.NewEncoder(input).Encode(e) }}
+	client := codexTransport{stream: &s}
 	if _, err = client.rpc("initialize", Event{"clientInfo": Event{"name": "murilinho-quota", "version": "1.0"}}); err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func codexSession(ctx context.Context, root string, args []string, ask func(*cod
 	return ask(&client)
 }
 
-func codexWindows(result Event) Event {
+func CodexWindows(result Event) Event {
 	selected := base.Map(base.Map(result["rateLimitsByLimitId"])["codex"])
 	if len(selected) == 0 {
 		selected = base.Map(result["rateLimits"])
@@ -76,7 +76,7 @@ func codexWindows(result Event) Event {
 	return selected
 }
 func quotaWindows(result Event, now float64) float64 {
-	selected := codexWindows(result)
+	selected := CodexWindows(result)
 	if len(selected) == 0 {
 		return -1
 	}
@@ -95,8 +95,8 @@ func quotaWindows(result Event, now float64) float64 {
 			switch used.(type) {
 			case float64, int, json.Number:
 				observed = true
-				if providerNumber(used) >= 100 {
-					when := float64(providerNumber(obj["resetsAt"]))
+				if base.Number(used) >= 100 {
+					when := float64(base.Number(obj["resetsAt"]))
 					if when > now {
 						latest = max(latest, when)
 					}

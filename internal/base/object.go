@@ -1,6 +1,10 @@
 package base
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"math"
+	"strconv"
+)
 
 // Object is a JSON object, as it comes from Slack, an engine or a page.
 type Object map[string]any
@@ -63,4 +67,40 @@ func Parse(text string) Object {
 		return nil
 	}
 	return o
+}
+
+// Number reads a whole number, or zero.
+func Number(x any) int {
+	switch v := x.(type) {
+	case int:
+		return v
+	case float64:
+		if v == float64(int(v)) {
+			return int(v)
+		}
+	case json.Number:
+		n, _ := strconv.Atoi(string(v))
+		return n
+	}
+	return 0
+}
+
+// Amount reads a number that cannot be negative.
+func Amount(v any) (float64, bool) {
+	var n float64
+	switch x := v.(type) {
+	case float64:
+		n = x
+	case int:
+		n = float64(x)
+	case json.Number:
+		var err error
+		n, err = x.Float64()
+		if err != nil {
+			return 0, false
+		}
+	default:
+		return 0, false
+	}
+	return n, n >= 0 && !math.IsNaN(n) && !math.IsInf(n, 0)
 }

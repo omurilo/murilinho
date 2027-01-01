@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // stopCause names why the attempt stops. Empty means a valid answer.
@@ -16,7 +17,7 @@ func (a *attempt) stopCause(err error, public string) string {
 	if err == nil && public == "" {
 		cause = "transport:empty_response"
 	}
-	var pe *ProviderError
+	var pe *engine.Error
 	if errors.As(err, &pe) {
 		switch pe.Reason {
 		case "quota":
@@ -25,7 +26,7 @@ func (a *attempt) stopCause(err error, public string) string {
 			cause = "approval:manual_required"
 		case "computer_use":
 			cause = "tool_permission:computer_use"
-		case reasonTime:
+		case engine.ReasonTime:
 			cause = causeTime
 		default:
 			cause = "transport:" + pe.Reason
@@ -65,7 +66,7 @@ func (a *attempt) finish(ctx context.Context, out engineResult, err error) (stri
 		public = fmt.Sprintf("Consulta #%d · %s", j.ID, public)
 	}
 	var resetAt float64
-	var pe *ProviderError
+	var pe *engine.Error
 	if errors.As(err, &pe) {
 		resetAt = pe.ResetAt
 	}

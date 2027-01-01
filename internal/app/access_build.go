@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // Another person's request runs with the owner's machine and accounts, so the
@@ -24,7 +25,7 @@ var guestNote = regexp.MustCompile(`^[A-Z_]+\.md$`)
 // guestClosed reports a file of the profile that is not part of this request.
 func guestClosed(root string, job int64, file string) bool {
 	file, realRoot := realPath(file), realPath(root)
-	for _, dir := range []string{filepath.Join(realRoot, "files"), filepath.Join(realPath(engineDir(root)), "files")} {
+	for _, dir := range []string{filepath.Join(realRoot, "files"), filepath.Join(realPath(engine.Dir(root)), "files")} {
 		if rel, err := filepath.Rel(dir, file); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, "../") {
 			return strings.Split(rel, "/")[0] != fmt.Sprint(job)
 		}
@@ -43,9 +44,9 @@ func guestPrivate(root string, job int64, method string, p Event) bool {
 		if holdsProfile(realPath(root), realPath(dir)) {
 			return true
 		}
-		return closed(filepath.Join(dir, "x")) || realPath(dir) == realPath(filepath.Join(engineDir(root), "files"))
+		return closed(filepath.Join(dir, "x")) || realPath(dir) == realPath(filepath.Join(engine.Dir(root), "files"))
 	}
-	if method == claudeTool && p.Str("tool_name") != "Bash" {
+	if method == engine.ClaudeTool && p.Str("tool_name") != "Bash" {
 		in := base.Map(p["input"])
 		switch p.Str("tool_name") {
 		case "Read", "Edit", "Write", "NotebookEdit":
@@ -96,17 +97,17 @@ func buildHeld(root string, job int64, method string, p Event) []string {
 		return held
 	}
 	var files []string
-	if method == codexFile {
+	if method == engine.CodexFile {
 		for _, c := range base.Items(p["changes"]) {
 			files = append(files, c.Str("path"))
 		}
-	} else if method == claudeTool {
+	} else if method == engine.ClaudeTool {
 		name, in := p.Str("tool_name"), base.Map(p["input"])
 		if strings.HasPrefix(name, "mcp__") {
 			// Connectors use the owner's accounts.
 			return []string{heldTool}
 		}
-		if panelIn(name, "Edit", "Write", "NotebookEdit") {
+		if base.In(name, "Edit", "Write", "NotebookEdit") {
 			files = append(files, in.Str("file_path")+in.Str("notebook_path"))
 		}
 	}

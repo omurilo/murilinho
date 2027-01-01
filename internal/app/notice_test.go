@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // Reads that used to interrupt the owner, one approval each.
@@ -49,7 +50,7 @@ func TestEverydayReads(t *testing.T) {
 
 func TestApprovalNotice(t *testing.T) {
 	secret := strings.Repeat("aB3", 8)
-	label, raw := nativeDetails(claudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": "deploy --token " + secret, "description": "Publicar\n a versão"}})
+	label, raw := nativeDetails(engine.ClaudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": "deploy --token " + secret, "description": "Publicar\n a versão"}})
 	msg := approvalNotice(label, raw, "<@UBOT> sobe a versão nova", 7, 9, 90)
 	for _, want := range []string{"Pedido #7", "Aprovação #9", "Pedido: sobe a versão nova", "Motivo, segundo o motor: Publicar a versão", "deploy", "ocultos", "autorizar #7 #9", "Expira em 1h30min."} {
 		if !strings.Contains(msg, want) {
@@ -59,11 +60,11 @@ func TestApprovalNotice(t *testing.T) {
 	if strings.Contains(msg, secret) {
 		t.Fatal("leaked secret")
 	}
-	label, raw = nativeDetails(claudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": strings.Repeat("echo um; ", 400)}})
+	label, raw = nativeDetails(engine.ClaudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": strings.Repeat("echo um; ", 400)}})
 	if msg = approvalNotice(label, raw, "", 1, 2, 15); len([]rune(msg)) > 2900 || !strings.Contains(msg, "caracteres, veja no painel") {
 		t.Fatal("long action must be cut visibly")
 	}
-	label, raw = nativeDetails(claudeTool, Event{"tool_name": "mcp__x__send", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"text": "oi"}})
+	label, raw = nativeDetails(engine.ClaudeTool, Event{"tool_name": "mcp__x__send", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"text": "oi"}})
 	if msg = approvalNotice(label, raw, "x", 1, 2, 120); !strings.Contains(msg, `{"text":"oi"}`) || !strings.Contains(msg, "Expira em 2h.") {
 		t.Fatal(msg)
 	}
@@ -141,7 +142,7 @@ func TestThreadCommands(t *testing.T) {
 
 func TestApprovalCard(t *testing.T) {
 	card := func(name string, in Event) (Event, string) {
-		label, raw := nativeDetails(claudeTool, Event{"tool_name": name, "tool_use_id": "t", "cwd": "/tmp", "input": in})
+		label, raw := nativeDetails(engine.ClaudeTool, Event{"tool_name": name, "tool_use_id": "t", "cwd": "/tmp", "input": in})
 		v := approvalView(label, raw, "<@UBOT> sobe a versão", 7, 9, 90)
 		block := viewBlock(v)
 		code := ""

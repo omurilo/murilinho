@@ -273,7 +273,7 @@ func panelActivity(db *sql.DB, q url.Values) (Event, error) {
 	job, _ := strconv.ParseInt(q.Get("job"), 10, 64)
 	find, _ := cutText(strings.ToLower(strings.TrimSpace(q.Get("q"))), 100)
 	kind := q.Get("kind")
-	if !panelIn(kind, "tool", "message", "failed", "approval") {
+	if !base.In(kind, "tool", "message", "failed", "approval") {
 		kind = ""
 	}
 	tx, err := db.Begin()

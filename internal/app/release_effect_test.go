@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"murilinho/internal/engine"
 )
 
 // Effects that must never run unasked, in the forms a list of names misses.
@@ -47,17 +49,17 @@ func TestTalkEffects(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range seriousCommands {
-		if talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, c)) {
+		if talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, c)) {
 			t.Errorf("must ask: %q", c)
 		}
 	}
 	for _, c := range ordinaryCommands {
-		if p := talkBash(root, "cd "+repo+" && "+c); !talkApproved(db, root, "C1:1.1", claudeTool, p) {
-			t.Errorf("should run: %q %v", c, talkHeld(root, claudeTool, p))
+		if p := talkBash(root, "cd "+repo+" && "+c); !talkApproved(db, root, "C1:1.1", engine.ClaudeTool, p) {
+			t.Errorf("should run: %q %v", c, talkHeld(root, engine.ClaudeTool, p))
 		}
 	}
 	forwarding = func() bool { return true }
-	if talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, "curl -X POST http://127.0.0.1:8080/pay")) {
+	if talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, "curl -X POST http://127.0.0.1:8080/pay")) {
 		t.Error("a tunnel opened before reaches the cluster")
 	}
 }
@@ -92,8 +94,8 @@ func TestScriptIsRead(t *testing.T) {
 			}
 		}
 		for _, command := range runs {
-			if got := talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, command)); got != c.free {
-				t.Errorf("%q: %v %v", command, got, talkHeld(root, claudeTool, talkBash(root, command)))
+			if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, command)); got != c.free {
+				t.Errorf("%q: %v %v", command, got, talkHeld(root, engine.ClaudeTool, talkBash(root, command)))
 			}
 		}
 	}
@@ -104,7 +106,7 @@ func TestDecideTalk(t *testing.T) {
 	for verdict, want := range map[string][2]bool{gateSafe: {true, true}, gateUnsafe: {true, true}, gateCluster: {false, true}, gateSerious: {false, false}, gateDanger: {false, false}, "": {false, false}} {
 		for i, cluster := range []bool{false, true} {
 			g, _ := gateFixture(t, verdict, map[bool]error{true: context.Canceled}[verdict == ""])
-			if got := g.decideTalk(ctx, claudeTool, p, cluster); got != want[i] || g.passed(claudeTool, p, cluster) != want[i] {
+			if got := g.decideTalk(ctx, engine.ClaudeTool, p, cluster); got != want[i] || g.passed(engine.ClaudeTool, p, cluster) != want[i] {
 				t.Error(verdict, cluster, got)
 			}
 		}
@@ -116,19 +118,19 @@ func TestDecideTalk(t *testing.T) {
 		if err := os.WriteFile(file, []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if g.decideTalk(ctx, claudeTool, gateAction("python3 "+file), false); *calls != i+1 {
+		if g.decideTalk(ctx, engine.ClaudeTool, gateAction("python3 "+file), false); *calls != i+1 {
 			t.Fatal("a changed script kept the old verdict")
 		}
 	}
 	g, _ = gateFixture(t, gateSerious, nil)
-	g.decideTalk(ctx, claudeTool, p, false)
-	if held := g.held(claudeTool, p, nil); len(held) != 1 || held[0] != heldEffect {
+	g.decideTalk(ctx, engine.ClaudeTool, p, false)
+	if held := g.held(engine.ClaudeTool, p, nil); len(held) != 1 || held[0] != heldEffect {
 		t.Fatal(held)
 	}
 	if _, err := g.db.Exec("INSERT OR REPLACE INTO config VALUES('command_gate','off')"); err != nil {
 		t.Fatal(err)
 	}
-	if g.decideTalk(ctx, claudeTool, gateAction("pkill node"), false) || !g.decideTalk(ctx, claudeTool, gateAction("touch a"), false) {
+	if g.decideTalk(ctx, engine.ClaudeTool, gateAction("pkill node"), false) || !g.decideTalk(ctx, engine.ClaudeTool, gateAction("touch a"), false) {
 		t.Fatal("without the evaluator, what only it can tell asks")
 	}
 }

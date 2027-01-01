@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 func (r Runtime) observe(job, run int64, v Event) error {
@@ -134,8 +135,8 @@ func queueReview(tx *sql.Tx, j Job, cause string) error {
 	}
 	msg := "Confira as etapas e os efeitos no painel antes de continuar."
 	switch {
-	case !blocked && transportText(cause) != "":
-		msg = transportText(cause)
+	case !blocked && engine.Explain(cause) != "":
+		msg = engine.Explain(cause)
 	case blocked:
 		msg = "A mesma causa reapareceu. Registre a mudança e o estado conferido."
 	case cause == causeDelivery:

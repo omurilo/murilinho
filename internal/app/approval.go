@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 const appScope = "murilinho_config"
@@ -121,21 +122,13 @@ func panelTime(v any) float64 {
 	}
 	return float64(panelNum(v))
 }
-func panelIn(s string, a ...string) bool {
-	for _, k := range a {
-		if s == k {
-			return true
-		}
-	}
-	return false
-}
 func panelOwner(e Event) bool {
 	return owner != "" && e.Str("kind") == "request" && e.Str("user") == owner && !e.Has("bot_id") && !e.Has("bot")
 }
 func canPropose(s string) bool {
-	return panelIn(s, "needs_review", "failed", "uncertain", "done", "pending", "retry_wait", "held_upgrade")
+	return base.In(s, "needs_review", "failed", "uncertain", "done", "pending", "retry_wait", "held_upgrade")
 }
-func validReview(s string) bool { return panelIn(s, "needs_review", "failed", "uncertain") }
+func validReview(s string) bool { return base.In(s, "needs_review", "failed", "uncertain") }
 
 var approvalText = regexp.MustCompile("(?i)^\\s*(autorizar|negar|revogar) #([1-9][0-9]*) #([1-9][0-9]*)\\s*$")
 var panelSensitive = regexp.MustCompile(`(?i)(xox[baprs]-|xapp-|sk-[a-z0-9_-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+|(?:bearer|basic)\s+\S|(?:authorization|cookie|x-[a-z0-9-]+-auth|token|secret|credential[s]?|password|passwd|pwd|senha|api[_-]?key|private[_-]?key)["']?\s*[:=]|--[\w-]*(?:auth|token|pass|secret|key)\s|-----BEGIN .*PRIVATE KEY|https?://[^\s"'<>]*[?@#]|\.(?:fill|setValue|paste|typeText|typeCharacters|pressSequentially)\s*\(|\[DADO SENSÍVEL OCULTO\])`)
@@ -199,7 +192,7 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 	scope, source := appScope, "panel"
 	var rid, callback any
 	if run != 0 {
-		if !panelIn(method, codexCommand, codexFile, claudeTool, messageMethod) || !activeGrant(tx, id, run) {
+		if !base.In(method, engine.CodexCommand, engine.CodexFile, engine.ClaudeTool, messageMethod) || !activeGrant(tx, id, run) {
 			return 0, panelError("Execução inválida.")
 		}
 		scope, source, rid, callback = nativeScope, "provider", run, method

@@ -47,7 +47,7 @@ func TestManifestCoversCode(t *testing.T) {
 	}
 	// The owner's credential only reads, apart from messages sent through message.go.
 	for _, v := range stringList(scopes["user"]) {
-		if strings.Contains(v, "write") && !panelIn(v, "chat:write", "im:write") {
+		if strings.Contains(v, "write") && !base.In(v, "chat:write", "im:write") {
 			t.Error("write scope for the owner's credential", v)
 		}
 	}

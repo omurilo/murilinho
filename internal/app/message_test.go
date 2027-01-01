@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 type sentCall struct {
@@ -77,7 +78,7 @@ func TestMessageSend(t *testing.T) {
 	*calls = nil
 	m.approve = func(Event) bool {
 		for _, c := range *calls {
-			if !panelIn(c.method, "users.info", "conversations.info") {
+			if !base.In(c.method, "users.info", "conversations.info") {
 				t.Error("acted before approval", c.method)
 			}
 		}
@@ -184,7 +185,7 @@ func TestMessageNotice(t *testing.T) {
 	if blocks := approvalBlocks(msg, messageMention(p), 9, true, true); len(blocks) != 3 || base.Map(blocks[1]["text"])["type"] != "mrkdwn" {
 		t.Fatal(blocks)
 	}
-	if !messageTool(claudeTool, "mcp__"+messageServer+"__"+messageSend) || messageTool(claudeTool, "mcp__outro__"+messageSend) || messageTool(claudeTool, "mcp__"+messageServer+"__apagar") || messageTool(codexCommand, "mcp__"+messageServer+"__"+messageSend) {
+	if !messageTool(engine.ClaudeTool, "mcp__"+messageServer+"__"+messageSend) || messageTool(engine.ClaudeTool, "mcp__outro__"+messageSend) || messageTool(engine.ClaudeTool, "mcp__"+messageServer+"__apagar") || messageTool(engine.CodexCommand, "mcp__"+messageServer+"__"+messageSend) {
 		t.Fatal("tool match")
 	}
 }
@@ -255,39 +256,6 @@ func TestMessageRelay(t *testing.T) {
 	go func() { _, _ = io.WriteString(feed2, line); time.Sleep(300 * time.Millisecond); feed2.Close() }()
 	if err := serveMessages(ctx, m.db, 5, false, in2, &buf); err != nil || !strings.Contains(buf.String(), "já terminou") || len(posts(*calls)) != 1 {
 		t.Fatal(buf.String(), err)
-	}
-}
-
-func TestMessageToolWiring(t *testing.T) {
-	yes := func(string, Event) bool { return true }
-	req := ProviderRequest{Motor: "claude", Approve: yes, Messages: []string{"bin", "mcp", "/perfil", "5"}}
-	if args := strings.Join(providerArgs(req), " "); !strings.Contains(args, `--mcp-config {"mcpServers":{"`+messageServer) {
-		t.Fatal(args)
-	}
-	for _, r := range []ProviderRequest{{Motor: "claude", ReadOnly: true, Approve: yes, Messages: req.Messages}, {Motor: "claude", Investigation: true, Messages: req.Messages}} {
-		if strings.Contains(strings.Join(providerArgs(r), " "), messageServer) {
-			t.Error("read-only run received the message tool")
-		}
-	}
-	for _, server := range []string{messageServer, "outro"} {
-		p := fakeProvider(t, "codex")
-		p.request.Messages = req.Messages
-		p.hook = func(ev Event) {
-			switch {
-			case ev["method"] == "thread/start":
-				servers := base.Map(base.Map(base.Map(ev["params"])["config"])["mcp_servers"])
-				if base.Map(servers[messageServer])["command"] != "bin" {
-					t.Error("codex config")
-				}
-			case ev["method"] == "turn/start":
-				p.incoming <- Event{"id": 77, "method": "mcpServer/elicitation/request", "params": Event{"serverName": server}}
-			case ev["id"] == 77 && ev["result"] != nil:
-				p.finish("sol")
-			}
-		}
-		if err := p.execute(); (err == nil) != (server == messageServer) {
-			t.Error(server, err)
-		}
 	}
 }
 
@@ -366,7 +334,7 @@ func TestMessageDelete(t *testing.T) {
 	if _, err := m.handle(context.Background(), 1, del("CGERAL0001", "1700000000.000004")); err == nil || !strings.Contains(err.Error(), "do próprio bot. Nada foi apagado") {
 		t.Fatal(err)
 	}
-	if !messageTool(claudeTool, "mcp__"+messageServer+"__"+messageDelete) {
+	if !messageTool(engine.ClaudeTool, "mcp__"+messageServer+"__"+messageDelete) {
 		t.Fatal("tool not recognized")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 func TestNarrator(t *testing.T) {
@@ -129,7 +130,7 @@ func TestReleaseAnswersPendingApproval(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		r := Runtime{Root: dir, DB: db}
 		done := make(chan bool, 1)
-		go func() { done <- nativeApproval(ctx, db, 1, 2, claudeTool, talkBash(dir, "touch a")) }()
+		go func() { done <- nativeApproval(ctx, db, 1, 2, engine.ClaudeTool, talkBash(dir, "touch a")) }()
 		go r.follow(ctx, Job{ID: 1, Conversation: "C1:1.1"}, 2, func() bool { return covered })
 		time.Sleep(1300 * time.Millisecond)
 		select {

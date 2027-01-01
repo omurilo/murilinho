@@ -67,7 +67,7 @@ func people(s, style string) []Event {
 func mentioned(s string) string {
 	var out []string
 	for _, m := range personMention.FindAllStringSubmatch(s, -1) {
-		if who := "<@" + m[1] + ">"; !panelIn(who, out...) {
+		if who := "<@" + m[1] + ">"; !base.In(who, out...) {
 			out = append(out, who)
 		}
 	}

@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"murilinho/internal/engine"
 )
 
 func reachRepo(t *testing.T, dir, branch string) {
@@ -38,7 +40,7 @@ func TestTalkWords(t *testing.T) {
 		`grep "$(cat token)" a`:                   false,
 		"grep x *":                                false,
 	} {
-		if got := talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, command)); got != want {
+		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, command)); got != want {
 			t.Errorf("%q: %v", command, got)
 		}
 	}
@@ -120,7 +122,7 @@ func TestTalkReach(t *testing.T) {
 		"pkill node":         true,
 		"pkill -f murilinho": false,
 	} {
-		if got := talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, command)); got != want {
+		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, command)); got != want {
 			t.Errorf("%q: %v", command, got)
 		}
 	}
@@ -132,7 +134,7 @@ func TestTalkConnectors(t *testing.T) {
 		"mcp__cards__bind_item": true, "mcp__cards__update_task": true, "mcp__cards__comment_task": true, "mcp__cards__list_tasks": true,
 		"mcp__cards__delete_task": false, "mcp__slack__add_reaction": false, "mcp__mail__create_draft": false, "mcp__chrome__form_input": false, "mcp__db__create_token": false, "mcp__cards__outra": false, "Outra": false,
 	} {
-		if got := talkApproved(db, root, "C1:1.1", claudeTool, Event{"cwd": root, "tool_name": name, "tool_use_id": "a", "input": Event{}}); got != want {
+		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, Event{"cwd": root, "tool_name": name, "tool_use_id": "a", "input": Event{}}); got != want {
 			t.Error(name, got)
 		}
 	}
@@ -152,7 +154,7 @@ func TestTalkTrackedTemplate(t *testing.T) {
 		t.Fatal(string(out))
 	}
 	for f, want := range map[string]bool{"google-credentials.yaml": true, "local-credentials.yaml": false, "credentials.json": false} {
-		if got := talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, "cat "+repo+"/"+f)); got != want {
+		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, "cat "+repo+"/"+f)); got != want {
 			t.Error(f, got)
 		}
 	}

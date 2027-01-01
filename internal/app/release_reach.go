@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 // workReach rewrites the parts of a command that act outside the machine or
@@ -103,7 +105,7 @@ func workPush(cwd, dir, at, args, whole string) bool {
 	for _, a := range strings.Fields(quietPart.ReplaceAllString(args, " ")) {
 		a = strings.Trim(a, `"'`)
 		switch {
-		case panelIn(a, "-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--progress", "--porcelain"):
+		case base.In(a, "-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose", "--progress", "--porcelain"):
 		case strings.HasPrefix(a, "-"):
 			return false
 		default:

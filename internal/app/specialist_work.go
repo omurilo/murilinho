@@ -194,7 +194,7 @@ type workDesk struct {
 	readPR func(context.Context, string) Event
 }
 
-func workTool(name string) bool { return panelIn(name, workOpen, workPlan, workPhase) }
+func workTool(name string) bool { return base.In(name, workOpen, workPlan, workPhase) }
 
 func workTools(tool func(string, string, []string, Event) Event, field func(string) Event) []Event {
 	list := func(text string) Event {

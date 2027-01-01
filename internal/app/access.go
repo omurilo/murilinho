@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // Everything belongs to the owner. A grant delegates one capability to one
@@ -35,7 +36,7 @@ func holds(q querier, user, capability string) bool {
 
 // A third party reaches the bot only by its DM or by an explicit mention.
 func guestEvent(e Event) bool {
-	return panelIn(e.Str("kind"), "bot_dm", "bot_mention") && slackID.MatchString(e.Str("user")) && e.Str("user") != owner && e.Str("user") != botUser && !e.Has("bot_id") && !e.Has("bot")
+	return base.In(e.Str("kind"), "bot_dm", "bot_mention") && slackID.MatchString(e.Str("user")) && e.Str("user") != owner && e.Str("user") != botUser && !e.Has("bot_id") && !e.Has("bot")
 }
 func delegated(q querier, e Event) bool {
 	return guestEvent(e) && (holds(q, e.Str("user"), capRead) || holds(q, e.Str("user"), capBuild))
@@ -162,12 +163,12 @@ var changingShell = regexp.MustCompile(`(?i)(^|[\s;&|(=/])(rm|rmdir|mv|cp|dd|chm
 func readerMayApprove(method string, p Event) bool {
 	cmd := ""
 	switch method {
-	case codexCommand:
+	case engine.CodexCommand:
 		cmd = p.Str("command")
 		if p.Has("additionalPermissions") {
 			return false
 		}
-	case claudeTool:
+	case engine.ClaudeTool:
 		in := base.Map(p["input"])
 		if p.Str("tool_name") != "Bash" || in.Has("dangerouslyDisableSandbox") || in.Has("run_in_background") {
 			return false

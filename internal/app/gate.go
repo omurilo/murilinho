@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // The gate asks a small model, in an isolated call without tools, session or
@@ -258,7 +259,7 @@ func (g *commandGate) decide(ctx context.Context, mode, method string, p Event, 
 	}
 	if released {
 		// The owner already accepted ordinary writes. Only a missing verdict asks.
-		return panelIn(g.last(method, p), gateUnsafe, gateCluster, gateSerious)
+		return base.In(g.last(method, p), gateUnsafe, gateCluster, gateSerious)
 	}
 	return false
 }
@@ -362,7 +363,7 @@ func askClaude(ctx context.Context, model, system, input string) ([]byte, error)
 	}
 	defer os.RemoveAll(dir)
 	args := gateArgs(model, system)
-	if err := findEngine(args[0]); err != nil {
+	if err := engine.Find(args[0]); err != nil {
 		return nil, err
 	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
@@ -429,7 +430,7 @@ func shellBody(command string) string {
 	if started {
 		words = append(words, string(w))
 	}
-	if len(words) != 3 || !panelIn(words[0], "/bin/zsh", "/bin/bash", "/bin/sh", "zsh", "bash", "sh") || !panelIn(words[1], "-lc", "-c") {
+	if len(words) != 3 || !base.In(words[0], "/bin/zsh", "/bin/bash", "/bin/sh", "zsh", "bash", "sh") || !base.In(words[1], "-lc", "-c") {
 		return command
 	}
 	return words[2]
@@ -438,11 +439,11 @@ func shellBody(command string) string {
 // gateCommand extracts the shell script of an action, for both engines.
 func gateCommand(method string, p Event) string {
 	switch method {
-	case claudeTool:
+	case engine.ClaudeTool:
 		if p.Str("tool_name") == "Bash" {
 			return base.Map(p["input"]).Str("command")
 		}
-	case codexCommand:
+	case engine.CodexCommand:
 		return shellBody(p.Str("command"))
 	}
 	return ""
@@ -486,7 +487,7 @@ func askCodex(ctx context.Context, system, input string) ([]byte, error) {
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	_, answer, _, err := runProvider(ctx, ProviderRequest{Root: dir, Motor: "codex", Model: model, Investigation: true, Effort: "low", Instructions: system, Prompt: input})
+	_, answer, _, err := engine.Run(ctx, engine.Request{Root: dir, Motor: "codex", Model: model, Investigation: true, Effort: "low", Instructions: system, Prompt: input})
 	if err != nil {
 		return nil, err
 	}
@@ -502,7 +503,7 @@ type smallModel struct {
 	at     time.Time
 }
 
-var gateLuna = &smallModel{family: gateCodex, list: listModels}
+var gateLuna = &smallModel{family: gateCodex, list: engine.ListModels}
 
 func (s *smallModel) id(ctx context.Context) string {
 	s.mu.Lock()

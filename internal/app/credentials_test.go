@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"murilinho/internal/engine"
 )
 
 // open sets the mode whatever the umask: the release is built with a closed one.
@@ -112,7 +114,7 @@ func TestCredentialsAsk(t *testing.T) {
 		"python3 consulta.py --jar /perfil/credentials/grafana/sessao", `VAULT_TOKEN="$(cat '/perfil/credentials/vault/token')" vault kv get x`,
 	} {
 		p := Event{"tool_name": "Bash", "input": Event{"command": cmd}, "cwd": root}
-		if readOnlyShell(root, root, cmd) || !gateAlwaysAsks(cmd) || len(talkHeld(root, claudeTool, p)) == 0 {
+		if readOnlyShell(root, root, cmd) || !gateAlwaysAsks(cmd) || len(talkHeld(root, engine.ClaudeTool, p)) == 0 {
 			t.Error("does not ask", cmd)
 		}
 	}

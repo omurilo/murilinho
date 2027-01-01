@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 func TestAgentQuota(t *testing.T) {
@@ -168,7 +169,7 @@ func TestAgentPeerIsolation(t *testing.T) {
 		t.Fatal(j)
 	}
 	ran := false
-	r := Runtime{DB: db, Root: root, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }, Execute: func(ctx context.Context, req ProviderRequest) (string, string, map[string]int, error) {
+	r := Runtime{DB: db, Root: root, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }, Execute: func(ctx context.Context, req engine.Request) (string, string, map[string]int, error) {
 		ran = true
 		if !req.Investigation || !req.ReadOnly || req.Session != "" || req.Auto != nil || req.Approve != nil || !strings.Contains(req.Prompt, "primeira resposta") {
 			t.Fatal("review did not run in isolation")
@@ -421,9 +422,9 @@ func TestAgentOptInReview(t *testing.T) {
 		t.Fatal(j)
 	}
 	called := false
-	r := Runtime{DB: db, Root: root, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }, Execute: func(ctx context.Context, req ProviderRequest) (string, string, map[string]int, error) {
+	r := Runtime{DB: db, Root: root, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }, Execute: func(ctx context.Context, req engine.Request) (string, string, map[string]int, error) {
 		called = true
-		if !req.Reader || req.Auto != nil || req.Permission != modeAsk || req.Approve == nil || req.Approve(codexFile, Event{}) || req.Approve(claudeTool, Event{"tool_name": "Write"}) || len(req.Messages) > 0 || req.Session != "" {
+		if !req.Reader || req.Auto != nil || req.Permission != modeAsk || req.Approve == nil || req.Approve(engine.CodexFile, Event{}) || req.Approve(engine.ClaudeTool, Event{"tool_name": "Write"}) || len(req.Messages) > 0 || req.Session != "" {
 			t.Fatal("review controls missing")
 		}
 		return "review", "ok", nil, nil

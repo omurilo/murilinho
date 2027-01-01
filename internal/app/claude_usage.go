@@ -1,11 +1,14 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 var usageLabels = []struct{ key, label string }{
@@ -16,8 +19,8 @@ var usageLabels = []struct{ key, label string }{
 func recordUsage(tx *sql.Tx, windows Event, now int64) error {
 	for _, k := range usageLabels {
 		w := obj(windows[k.key])
-		used, ok := percent(w["used_percentage"])
-		reset := providerNumber(w["resets_at"])
+		used, ok := base.Amount(w["used_percentage"])
+		reset := base.Number(w["resets_at"])
 		if !ok || used > 100 || int64(reset) <= now || int64(reset) > now+366*86400 {
 			continue
 		}
@@ -31,7 +34,7 @@ func recordUsage(tx *sql.Tx, windows Event, now int64) error {
 }
 
 func recordRateEvent(tx *sql.Tx, info Event, now int64) error {
-	fraction, ok := percent(info["utilization"])
+	fraction, ok := base.Amount(info["utilization"])
 	if !ok || fraction > 1 {
 		return nil
 	}
@@ -70,8 +73,8 @@ func usageLines(result Event, now time.Time) []string {
 	var lines []string
 	for _, k := range usageLabels {
 		w := obj(result[k.key])
-		used, ok := percent(w["used"])
-		reset, sampled := int64(providerNumber(w["reset"])), int64(providerNumber(w["sampled"]))
+		used, ok := base.Amount(w["used"])
+		reset, sampled := int64(base.Number(w["reset"])), int64(base.Number(w["sampled"]))
 		if !ok || used > 100 || reset <= now.Unix() || sampled <= 0 {
 			continue
 		}
@@ -104,4 +107,23 @@ func claudeActivity(db *sql.DB, now time.Time) string {
 		text += fmt.Sprintf("\nCusto da última sessão reportado pela CLI (%s) · US$ %.4f", time.Unix(int64(finished), 0).In(now.Location()).Format("02/01 15h04"), float64(cost.Int64)/1e6)
 	}
 	return text
+}
+
+// Claim the refresh before spawning the CLI. No database lock during I/O.
+// Concurrent Home refreshes and commands can still use the last good sample.
+func refreshClaude(ctx context.Context, db *sql.DB, root string, read limitReader) {
+	now := time.Now().Unix()
+	result, err := db.ExecContext(ctx, `INSERT INTO config(key,value) VALUES('claude_usage_checked',?)
+ ON CONFLICT(key) DO UPDATE SET value=excluded.value
+ WHERE CAST(value AS INTEGER) NOT BETWEEN ? AND ?`, now, now-59, now)
+	if err != nil {
+		return
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return
+	}
+	windows := read(ctx, root, []string{"claude", "-p", "/usage"})
+	if len(windows) > 0 {
+		_ = transaction(db, func(tx *sql.Tx) error { return recordUsage(tx, windows, now) })
+	}
 }

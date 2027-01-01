@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 const reader, stranger = "UREADER", "USTRANGER"
@@ -104,11 +105,11 @@ func TestReaderMayApprove(t *testing.T) {
 		"git push":                                    false,
 		"":                                            false,
 	} {
-		if readerMayApprove(claudeTool, bash(cmd)) != want || readerMayApprove(codexCommand, Event{"command": cmd}) != want {
+		if readerMayApprove(engine.ClaudeTool, bash(cmd)) != want || readerMayApprove(engine.CodexCommand, Event{"command": cmd}) != want {
 			t.Fatal(cmd)
 		}
 	}
-	if readerMayApprove(claudeTool, Event{"tool_name": "Write", "input": Event{"file_path": "x"}}) || readerMayApprove(claudeTool, Event{"tool_name": "mcp__slack__read_channel", "input": Event{}}) || readerMayApprove(codexFile, Event{}) || readerMayApprove(codexCommand, Event{"command": "ls", "additionalPermissions": Event{}}) || readerMayApprove(claudeTool, Event{"tool_name": "Bash", "input": Event{"command": "ls", "dangerouslyDisableSandbox": true}}) {
+	if readerMayApprove(engine.ClaudeTool, Event{"tool_name": "Write", "input": Event{"file_path": "x"}}) || readerMayApprove(engine.ClaudeTool, Event{"tool_name": "mcp__slack__read_channel", "input": Event{}}) || readerMayApprove(engine.CodexFile, Event{}) || readerMayApprove(engine.CodexCommand, Event{"command": "ls", "additionalPermissions": Event{}}) || readerMayApprove(engine.ClaudeTool, Event{"tool_name": "Bash", "input": Event{"command": "ls", "dangerouslyDisableSandbox": true}}) {
 		t.Fatal("only plain shell consults are the reader's to approve")
 	}
 }
@@ -136,7 +137,7 @@ func TestReaderApproval(t *testing.T) {
 			defer cancel()
 			done := make(chan bool, 1)
 			go func() {
-				done <- nativeApproval(ctx, db, 1, 2, claudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "action", "input": Event{"command": cmd}})
+				done <- nativeApproval(ctx, db, 1, 2, engine.ClaudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "action", "input": Event{"command": cmd}})
 			}()
 			if name == "no-access" {
 				if <-done {

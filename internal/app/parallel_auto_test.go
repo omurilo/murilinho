@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"murilinho/internal/engine"
 )
 
 // No test may reach a real model. Each one sets its own reading.
@@ -133,12 +135,12 @@ func TestConsultNeverChangesAlone(t *testing.T) {
 			c := &renewCase{db: db}
 			c.r = Runtime{Root: dir, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
 			ran := false
-			c.r.Execute = func(_ context.Context, req ProviderRequest) (string, string, map[string]int, error) {
+			c.r.Execute = func(_ context.Context, req engine.Request) (string, string, map[string]int, error) {
 				ran = true
-				if got, want := req.Auto(claudeTool, gateAction("touch /tmp/x$(date)")), state != stateConsult; got != want {
+				if got, want := req.Auto(engine.ClaudeTool, gateAction("touch /tmp/x$(date)")), state != stateConsult; got != want {
 					t.Errorf("%s %s: alteração liberada=%v", mode, state, got)
 				}
-				if !req.Auto(claudeTool, gateAction("for f in a b; do head $f; done")) {
+				if !req.Auto(engine.ClaudeTool, gateAction("for f in a b; do head $f; done")) {
 					t.Errorf("%s %s: leitura deveria rodar", mode, state)
 				}
 				return "s", "pronto", nil, nil

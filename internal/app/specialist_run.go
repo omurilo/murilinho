@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // desk decides whether a request uses works. Consultations, second opinions
@@ -87,7 +88,7 @@ const settlePrompt = `AVISO DO CONTROLADOR, não é mensagem de quem pediu. O tr
 - Se ele terminou ou não faz mais sentido, feche a fase ou encerre.
 Se a resposta que você já escreveu continua certa e completa, responda só MANTER. Senão, escreva a resposta final inteira, com o bloco de contexto, porque só ela será publicada.`
 
-func (a *attempt) settle(ctx context.Context, req ProviderRequest, out engineResult) (engineResult, error) {
+func (a *attempt) settle(ctx context.Context, req engine.Request, out engineResult) (engineResult, error) {
 	if a.works == nil || out.session == "" || ctx.Err() != nil || a.gate.danger {
 		return out, nil
 	}
@@ -106,8 +107,8 @@ func (a *attempt) settle(ctx context.Context, req ProviderRequest, out engineRes
 	if err != nil {
 		// Something the owner must see stops the request as always. Otherwise
 		// the answer already given is still good.
-		var pe *ProviderError
-		if a.gate.danger || ctx.Err() != nil || approvalLapsed(a.r.DB, a.run) || errors.As(err, &pe) && panelIn(pe.Reason, "approval_required", "computer_use", "permission_denied") {
+		var pe *engine.Error
+		if a.gate.danger || ctx.Err() != nil || approvalLapsed(a.r.DB, a.run) || errors.As(err, &pe) && base.In(pe.Reason, "approval_required", "computer_use", "permission_denied") {
 			return out, err
 		}
 		return out, nil

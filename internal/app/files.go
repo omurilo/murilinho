@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 const (
@@ -37,16 +38,8 @@ var slackFileURL = func(raw string) bool {
 }
 var slackTransfer = &http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-// engineDir is where the engines run. Files stay below it so that their
-// sandboxes can reach them.
-func engineDir(root string) string {
-	if base.Exists(filepath.Join(root, "work")) && !base.Exists(filepath.Join(root, "engine.enabled")) {
-		return filepath.Join(root, "work")
-	}
-	return root
-}
 func jobFiles(root string, job int64) (in, out string) {
-	jobDir := filepath.Join(engineDir(root), "files", fmt.Sprint(job))
+	jobDir := filepath.Join(engine.Dir(root), "files", fmt.Sprint(job))
 	return filepath.Join(jobDir, "entrada"), filepath.Join(jobDir, "saida")
 }
 
@@ -201,7 +194,7 @@ func filesPrompt(root string, job int64, files []Event) string {
 // outboxWrite allows only the engine's file tool, only in this request's
 // outbox. Every file there is checked again before it is published.
 func outboxWrite(root string, job int64, method string, p Event) bool {
-	if method != claudeTool || !panelIn(p.Str("tool_name"), "Write", "Edit") {
+	if method != engine.ClaudeTool || !base.In(p.Str("tool_name"), "Write", "Edit") {
 		return false
 	}
 	_, out := jobFiles(root, job)
@@ -210,7 +203,7 @@ func outboxWrite(root string, job int64, method string, p Event) bool {
 		return false
 	}
 	dir, err := filepath.EvalSymlinks(out)
-	filesRoot, rootErr := filepath.EvalSymlinks(engineDir(root))
+	filesRoot, rootErr := filepath.EvalSymlinks(engine.Dir(root))
 	if err != nil || rootErr != nil || dir != filepath.Join(filesRoot, "files", fmt.Sprint(job), "saida") {
 		return false
 	}
@@ -382,7 +375,7 @@ func (r Runtime) sendFiles(ctx context.Context, api slackRequest) error {
 
 // cleanFiles removes only numbered request folders that nothing still needs.
 func (r Runtime) cleanFiles(now time.Time) error {
-	filesRoot := filepath.Join(engineDir(r.Root), "files")
+	filesRoot := filepath.Join(engine.Dir(r.Root), "files")
 	entries, err := os.ReadDir(filesRoot)
 	if err != nil {
 		return nil

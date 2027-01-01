@@ -42,9 +42,9 @@ func slackUnanswered(err error) bool {
 	}
 	var p *slackProblem
 	if errors.As(err, &p) {
-		return panelIn(p.Code, "ratelimited", "internal_error", "fatal_error", "request_timeout", "service_unavailable")
+		return base.In(p.Code, "ratelimited", "internal_error", "fatal_error", "request_timeout", "service_unavailable")
 	}
-	return errors.Is(err, errSlackOffline) || panelIn(err.Error(), "slack:network", "slack:http_error", "slack:invalid_response")
+	return errors.Is(err, errSlackOffline) || base.In(err.Error(), "slack:network", "slack:http_error", "slack:invalid_response")
 }
 
 // slackRetry is the wait, in seconds, before repeating an unanswered request.
@@ -251,11 +251,11 @@ func slackSend(ctx context.Context, api slackRequest, p SlackPost) (Receipt, err
 	r, err := api(ctx, "bot_token", "chat.postMessage", params)
 	var problem *slackProblem
 	// A layout refusal means nothing was posted, so an approval is never lost to it.
-	if len(p.Plain) != 0 && errors.As(err, &problem) && panelIn(problem.Code, "invalid_blocks", "invalid_blocks_format") {
+	if len(p.Plain) != 0 && errors.As(err, &problem) && base.In(problem.Code, "invalid_blocks", "invalid_blocks_format") {
 		params["blocks"] = p.Plain
 		r, err = api(ctx, "bot_token", "chat.postMessage", params)
 	}
-	if len(p.Plain) != 0 && errors.As(err, &problem) && panelIn(problem.Code, "invalid_blocks", "invalid_blocks_format") {
+	if len(p.Plain) != 0 && errors.As(err, &problem) && base.In(problem.Code, "invalid_blocks", "invalid_blocks_format") {
 		// Last resort: no buttons, but the text says how to answer. Escaped,
 		// because outside a block a command could mention people.
 		delete(params, "blocks")

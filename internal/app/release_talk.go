@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // A conversation release means what it says: from then on the conversation runs
@@ -104,7 +105,7 @@ func talkHeld(root, method string, p Event) []string {
 		return []string{why}
 	}
 	switch method {
-	case codexFile:
+	case engine.CodexFile:
 		changes := base.Items(p["changes"])
 		for _, c := range changes {
 			if c.Str("path") == "" || !freePath(root, resolve(root, c.Str("path"))) {
@@ -112,12 +113,12 @@ func talkHeld(root, method string, p Event) []string {
 			}
 		}
 		return free(len(changes) > 0 && !p.Has("grantRoot"), heldTool)
-	case codexCommand:
+	case engine.CodexCommand:
 		if p.Has("additionalPermissions") || p.Has("networkApprovalContext") {
 			return []string{heldTool}
 		}
 		return commandHeld(root, method, p)
-	case claudeTool:
+	case engine.ClaudeTool:
 		in := base.Map(p["input"])
 		switch p.Str("tool_name") {
 		case "Edit", "Write", "NotebookEdit":
@@ -154,7 +155,7 @@ func commandHeld(root, method string, p Event) (held []string) {
 	command = dropTokenWord(command)
 	text := memoryNote.ReplaceAllString(dropFileText(command), "note$1")
 	add := func(why string) {
-		if !panelIn(why, held...) {
+		if !base.In(why, held...) {
 			held = append(held, why)
 		}
 	}
@@ -497,7 +498,7 @@ func editCode(body string) string {
 	})
 	for _, m := range pythonImport.FindAllStringSubmatch(code, -1) {
 		for _, name := range strings.Split(m[1], ",") {
-			if !panelIn(strings.TrimSpace(name), "re", "json", "sys", "io", "pathlib", "textwrap", "collections", "itertools") {
+			if !base.In(strings.TrimSpace(name), "re", "json", "sys", "io", "pathlib", "textwrap", "collections", "itertools") {
 				return body
 			}
 		}

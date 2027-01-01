@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // During a version swap two controllers coexist. The new one owns Slack, the
@@ -80,10 +82,6 @@ func retiring(root string) []int {
 	return out
 }
 
-func childMarker(root string, pid int) string {
-	return filepath.Join(root, fmt.Sprintf("engine.child.go-%d.of-%d.pid", pid, os.Getpid()))
-}
-
 // markerOwner is 0 for a marker written by a version without handover.
 func markerOwner(path string) int {
 	_, rest, ok := strings.Cut(strings.TrimSuffix(filepath.Base(path), ".pid"), ".of-")
@@ -134,7 +132,7 @@ func abandonedEngine(pid int) bool {
 	}
 	out, err := exec.Command("ps", "-o", "ppid=,command=", "-p", strconv.Itoa(pid)).Output()
 	f := strings.Fields(string(out))
-	return err == nil && len(f) > 1 && panelIn(filepath.Base(f[1]), "claude", "codex") && adopted(f[0])
+	return err == nil && len(f) > 1 && base.In(filepath.Base(f[1]), "claude", "codex") && adopted(f[0])
 }
 
 func adopted(parent string) bool {

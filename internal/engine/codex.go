@@ -1,4 +1,4 @@
-package app
+package engine
 
 import (
 	"os"
@@ -10,7 +10,7 @@ import (
 
 type codexTransport struct {
 	files map[string]any
-	*providerStream
+	*stream
 	id            int
 	pending       []Event
 	turn, model   string
@@ -21,7 +21,7 @@ type codexTransport struct {
 	notes         []Event
 }
 
-func safeProviderApproval(fn func(string, Event) bool, method string, p Event) (ok bool) {
+func safely(fn func(string, Event) bool, method string, p Event) (ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
@@ -44,14 +44,14 @@ func (c *codexTransport) server(ev Event) (bool, error) {
 		params := base.Map(ev["params"])
 		start := time.Now()
 		if !c.request.ReadOnly && !c.request.Investigation && params != nil && c.ctx.Err() == nil && c.matchesApproval(method, params) {
-			if method == codexFile {
+			if method == CodexFile {
 				if why := c.outOfReach(params); why != "" {
 					refused = true
 					c.refused++
 					c.notes = append(c.notes, Event{"threadId": params["threadId"], "turnId": params["turnId"], "why": why})
 				}
 			}
-			approved = !refused && (safeProviderApproval(c.request.Auto, method, params) || safeProviderApproval(c.request.Approve, method, params)) && c.ctx.Err() == nil
+			approved = !refused && (safely(c.request.Auto, method, params) || safely(c.request.Approve, method, params)) && c.ctx.Err() == nil
 		}
 		c.deadline = c.deadline.Add(time.Since(start))
 		c.alive()
@@ -60,7 +60,7 @@ func (c *codexTransport) server(ev Event) (bool, error) {
 			decision = "accept"
 		}
 		reply["result"] = Event{"decision": decision}
-	} else if method == "mcpServer/elicitation/request" && len(c.request.Messages) > 0 && base.Map(ev["params"]).Str("serverName") == messageServer {
+	} else if method == "mcpServer/elicitation/request" && len(c.request.Messages) > 0 && base.Map(ev["params"]).Str("serverName") == MessageServer {
 		// Starting the tool sends nothing: the controller asks the owner itself.
 		approved = true
 		reply["result"] = Event{"action": "accept", "content": Event{}}
@@ -76,7 +76,7 @@ func (c *codexTransport) server(ev Event) (bool, error) {
 	if err := c.observe(Event{"type": "permission.error", "message": "Aprovação humana necessária."}); err != nil {
 		return true, err
 	}
-	return true, providerFailure("approval_required")
+	return true, Failure("approval_required")
 }
 
 func (c *codexTransport) rpc(method string, params Event) (Event, error) {
@@ -107,13 +107,13 @@ func (c *codexTransport) rpc(method string, params Event) (Event, error) {
 			continue
 		}
 		c.learn(ev)
-		if providerNumber(ev["id"]) == c.id {
+		if base.Number(ev["id"]) == c.id {
 			if ev["error"] != nil {
 				if method == "turn/steer" {
-					v := providerJSON(ev["error"])
+					v := lowerJSON(ev["error"])
 					for _, marker := range []string{"no active turn", "active turn id", "expectedturnid", "turn mismatch"} {
 						if strings.Contains(v, marker) {
-							return nil, providerFailure("rejected")
+							return nil, Failure("rejected")
 						}
 					}
 				}
@@ -121,16 +121,16 @@ func (c *codexTransport) rpc(method string, params Event) (Event, error) {
 			}
 			result := base.Map(ev["result"])
 			if result == nil {
-				return nil, providerFailure("protocol")
+				return nil, Failure("protocol")
 			}
 			return result, nil
 		}
 		if len(c.pending) >= 4096 {
-			return nil, providerFailure("transport_error")
+			return nil, Failure("transport_error")
 		}
 		c.pending = append(c.pending, ev)
 	}
-	return nil, providerFailure("transport_error")
+	return nil, Failure("transport_error")
 }
 
 const isolatedInstructions = "Você responde a uma consulta isolada, sem ferramentas e sem acesso a arquivos. Siga as instruções da mensagem."
@@ -148,7 +148,7 @@ func (c *codexTransport) start(text string) error {
 	first := c.turn == ""
 	c.turn = base.Map(result["turn"]).Str("id")
 	if c.turn == "" {
-		return providerFailure("protocol")
+		return Failure("protocol")
 	}
 	c.answer = ""
 	c.explicit = false
@@ -181,7 +181,7 @@ func (c *codexTransport) steer(ctrl Event) error {
 	}
 	_, err := c.rpc("turn/steer", Event{"threadId": c.session, "expectedTurnId": c.turn, "input": codexInput(text), "clientUserMessageId": id})
 	if err != nil {
-		if e, ok := err.(*ProviderError); ok && e.Reason == "rejected" {
+		if e, ok := err.(*Error); ok && e.Reason == "rejected" {
 			return c.mark(id, "rejected")
 		}
 		return err
@@ -222,7 +222,7 @@ func (c *codexTransport) item(method string, raw Event) error {
 		switch raw.Str("type") {
 		case "userMessage", "agentMessage", "reasoning", "contextCompaction":
 		default:
-			return providerFailure("isolation_unconfirmed")
+			return Failure("isolation_unconfirmed")
 		}
 	}
 	typ := map[string]string{"agentMessage": "agent_message", "commandExecution": "command_execution", "mcpToolCall": "mcp_tool_call", "fileChange": "file_change", "webSearch": "web_search"}[raw.Str("type")]
@@ -246,8 +246,8 @@ func (c *codexTransport) item(method string, raw Event) error {
 		return err
 	}
 	if method == "item/completed" {
-		if typ == "mcp_tool_call" && providerComputerDenied([]any{item["error"], item["result"]}) {
-			return providerFailure("computer_use")
+		if typ == "mcp_tool_call" && computerDenied([]any{item["error"], item["result"]}) {
+			return Failure("computer_use")
 		}
 		if typ == "agent_message" {
 			phase := item.Str("phase")
@@ -262,10 +262,10 @@ func (c *codexTransport) item(method string, raw Event) error {
 	return nil
 }
 
-func (s *providerStream) codex() error {
-	c := codexTransport{providerStream: s, model: s.request.Model}
+func (s *stream) codex() error {
+	c := codexTransport{stream: s, model: s.request.Model}
 	if c.model == "" {
-		c.model = codexFallback
+		c.model = CodexFallback
 	}
 	initParams := Event{"clientInfo": Event{"name": "murilinho", "version": "1.0"}}
 	if s.request.Investigation {
@@ -279,25 +279,25 @@ func (s *providerStream) codex() error {
 	}
 	params := Event{"cwd": s.request.Root, "approvalPolicy": "on-request", "approvalsReviewer": "auto_review", "sandbox": "workspace-write"}
 	switch s.request.Permission {
-	case modeAsk, modeRisk:
+	case ModeAsk, ModeRisk:
 		// The controller decides every action, with the same rules of Claude.
 		params["approvalPolicy"], params["approvalsReviewer"] = "untrusted", "user"
-	case modeAdmin:
+	case ModeAdmin:
 		params["approvalsReviewer"] = "user"
 	}
 	config := Event{}
 	if !s.request.ReadOnly && (s.request.Agents != "" || s.request.Subagents != "") {
 		dir, err := os.MkdirTemp("", "murilinho-agentes-")
 		if err != nil {
-			return providerFailure("transport_error")
+			return Failure("transport_error")
 		}
 		defer os.RemoveAll(dir)
 		if config["agents"], err = codexAgents(dir, s.request.Agents, s.request.Subagents); err != nil {
-			return providerFailure("transport_error")
+			return Failure("transport_error")
 		}
 	}
 	if len(s.request.Messages) > 0 {
-		config["mcp_servers"] = Event{messageServer: Event{"command": s.request.Messages[0], "args": s.request.Messages[1:], "tool_timeout_sec": int(messageWait.Seconds())}}
+		config["mcp_servers"] = Event{MessageServer: Event{"command": s.request.Messages[0], "args": s.request.Messages[1:], "tool_timeout_sec": int(s.request.MessageWait.Seconds())}}
 	}
 	if len(config) > 0 {
 		params["config"] = config
@@ -340,11 +340,11 @@ func (s *providerStream) codex() error {
 	if s.request.Investigation {
 		sandbox := base.Map(result["sandbox"])
 		if result["isolatedDynamicTools"] != true || base.Map(result["thread"])["ephemeral"] != true || result["approvalPolicy"] != "never" || sandbox.Str("type") != "readOnly" || sandbox["networkAccess"] != false {
-			return providerFailure("isolation_unconfirmed")
+			return Failure("isolation_unconfirmed")
 		}
 	}
 	if id == "" || s.session != "" && id != s.session {
-		return providerFailure("invalid_resume")
+		return Failure("invalid_resume")
 	}
 	s.session = id
 	if !s.request.Investigation {
@@ -385,7 +385,7 @@ func (s *providerStream) codex() error {
 		method := ev.Str("method")
 		p := base.Map(ev["params"])
 		c.follow(method, p)
-		if item := base.Map(p["item"]); panelIn(item.Str("type"), "subAgentActivity", "collabAgentToolCall") {
+		if item := base.Map(p["item"]); base.In(item.Str("type"), "subAgentActivity", "collabAgentToolCall") {
 			ids, _ := item["receiverThreadIds"].([]any)
 			for _, id := range append(ids, item["agentThreadId"]) {
 				id, _ := id.(string)

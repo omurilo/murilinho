@@ -5,6 +5,9 @@ import (
 	"os"
 	"strings"
 	"sync"
+
+	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // role is who a request acts for and what the engine may receive. It is set
@@ -37,7 +40,7 @@ func (r Runtime) roleOf(j Job, e Event, mode string) role {
 
 // permit hands the engine what the role allows. It returns the function that
 // ends the message tool.
-func (a *attempt) permit(ctx context.Context, stopTurn context.CancelFunc, req *ProviderRequest) func() {
+func (a *attempt) permit(ctx context.Context, stopTurn context.CancelFunc, req *engine.Request) func() {
 	req.ReadOnly, req.Investigation, req.Reader, req.Builder = a.role.readOnly, a.role.isolated, a.role.reader, a.role.build
 	switch {
 	case a.role.tests:
@@ -58,14 +61,14 @@ func (a *attempt) approve(ctx context.Context, method string, p Event) bool {
 	return a.r.waiting(ctx, a.e, a.j.ID, a.voice, func() bool { return nativeApproval(ctx, a.r.DB, a.j.ID, a.run, method, p) })
 }
 
-func (a *attempt) permitTests(ctx context.Context, req *ProviderRequest) {
+func (a *attempt) permitTests(ctx context.Context, req *engine.Request) {
 	req.Reader, req.ReadOnly, req.Investigation, req.Permission = true, false, false, modeAsk
 	req.Prompt += "\nREVISÃO COM TESTES. Inspecione o diff do pedido indicado e rode testes relevantes após aprovação. Não altere o código nem faça operações externas. Não repita o pedido original. Se não localizar o código, peça o caminho."
 	var asking sync.Mutex
 	req.Approve = func(method string, p Event) bool {
 		asking.Lock()
 		defer asking.Unlock()
-		if method != codexCommand && (method != claudeTool || !panelIn(p.Str("tool_name"), "Bash", "Read", "Grep", "Glob")) {
+		if method != engine.CodexCommand && (method != engine.ClaudeTool || !base.In(p.Str("tool_name"), "Bash", "Read", "Grep", "Glob")) {
 			return false
 		}
 		if p.Has("additionalPermissions") || obj(p["input"]).Has("dangerouslyDisableSandbox") || obj(p["input"]).Has("run_in_background") {
@@ -80,14 +83,14 @@ func (a *attempt) permitTests(ctx context.Context, req *ProviderRequest) {
 
 // permitReader serves another person. The owner's mode never applies. Access is
 // read again on every action, so taking it away stops a request that is running.
-func (a *attempt) permitReader(ctx context.Context, req *ProviderRequest) {
+func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 	r, e, job := a.r, a.e, a.j.ID
 	req.Permission = modeAsk
 	req.Auto = func(method string, p Event) bool {
 		if !delegated(r.DB, e) {
 			return false
 		}
-		if name, ok := strings.CutPrefix(p.Str("tool_name"), "mcp__"+messageServer+"__"); ok && method == claudeTool {
+		if name, ok := strings.CutPrefix(p.Str("tool_name"), "mcp__"+messageServer+"__"); ok && method == engine.ClaudeTool {
 			return workTool(name)
 		}
 		if guestPrivate(r.Root, job, method, p) {
@@ -156,7 +159,7 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 	return a.gate.decide(ctx, mode, method, p, released)
 }
 
-func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, req *ProviderRequest) func() {
+func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, req *engine.Request) func() {
 	r, j := a.r, a.j
 	req.Permission = permissionMode(r.DB)
 	if ownerPresent(a.e) && req.Permission == modeAdmin {
@@ -199,13 +202,13 @@ func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, 
 }
 
 // serveTools starts the controller's side of the local tool server.
-func (a *attempt) serveTools(ctx context.Context, req *ProviderRequest, m messenger, approve func(context.Context, Event) bool) func() {
+func (a *attempt) serveTools(ctx context.Context, req *engine.Request, m messenger, approve func(context.Context, Event) bool) func() {
 	r := a.r
 	bin, err := os.Executable()
 	if err != nil {
 		return func() {}
 	}
-	req.Messages = messageCommand(bin, r.Root, a.run, m.onlyWork)
+	req.Messages, req.MessageWait = messageCommand(bin, r.Root, a.run, m.onlyWork), messageWait
 	m.db, m.api, m.root, m.job, m.run, m.origin, m.works = r.DB, (Slack{Root: r.Root}).request, r.Root, a.j.ID, a.run, a.e, a.works
 	serving, stop := context.WithCancel(ctx)
 	m.approve = func(p Event) bool { return approve(serving, p) }

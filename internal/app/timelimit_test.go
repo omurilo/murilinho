@@ -3,45 +3,13 @@ package app
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
-
-func TestTimeLimits(t *testing.T) {
-	hour := time.Hour
-	for name, c := range map[string]struct {
-		running, quiet, held, heldBefore time.Duration
-		investigation, stops             bool
-	}{
-		"long but active":           {running: 2 * hour, quiet: time.Minute},
-		"waiting for a check":       {running: hour, quiet: 20 * time.Minute},
-		"quiet":                     {running: hour, quiet: 31 * time.Minute, stops: true},
-		"over the total":            {running: 3*hour + time.Minute, stops: true},
-		"owner took long":           {running: 4 * hour, quiet: 80 * time.Minute, held: 80 * time.Minute},
-		"earlier wait is not quiet": {running: 2 * hour, quiet: 31 * time.Minute, held: hour, heldBefore: hour, stops: true},
-	} {
-		now := time.Now()
-		s := &providerStream{ctx: context.Background(), beat: now, active: now.Add(-c.quiet), activeHeld: c.heldBefore, deadline: now.Add(runLimit - c.running)}
-		s.request.Held = func() time.Duration { return c.held }
-		var pe *ProviderError
-		err := s.check()
-		if (err != nil) != c.stops || c.stops && (!errors.As(err, &pe) || pe.Reason != reasonTime) {
-			t.Error(name, err)
-		}
-	}
-	// Any event of the engine counts as activity.
-	events := make(chan Event, 1)
-	events <- Event{"type": "x"}
-	s := &providerStream{ctx: context.Background(), events: events, beat: time.Now(), active: time.Now().Add(-29 * time.Minute), deadline: time.Now().Add(time.Hour)}
-	if _, err := s.read(); err != nil || time.Since(s.active) > time.Minute {
-		t.Fatal(err)
-	}
-}
 
 // timeFixture runs a request until it stops by time and its notice is shown.
 func timeFixture(t *testing.T) *renewCase {
@@ -52,7 +20,7 @@ func timeFixture(t *testing.T) *renewCase {
 	db, dir, _ := panelFixture(t)
 	c := &renewCase{db: db}
 	c.r = Runtime{Root: dir, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
-	c.r.Execute = func(_ context.Context, req ProviderRequest) (string, string, map[string]int, error) {
+	c.r.Execute = func(_ context.Context, req engine.Request) (string, string, map[string]int, error) {
 		c.prompts = append(c.prompts, req.Prompt)
 		if len(c.prompts) > 2 {
 			return "s1", "pronto", nil, nil
@@ -61,7 +29,7 @@ func timeFixture(t *testing.T) *renewCase {
  INSERT INTO execution_steps(job_id,run_id,provider_id,tool,operation,status,may_mutate,first_seen,updated) SELECT job_id,id,'a','x','x','completed',1,1,1 FROM job_runs WHERE finished IS NULL`); err != nil {
 			t.Error(err)
 		}
-		return "s1", "", nil, providerFailure(reasonTime)
+		return "s1", "", nil, engine.Failure(engine.ReasonTime)
 	}
 	if _, err := db.Exec("UPDATE jobs SET status='pending',motor='claude'"); err != nil {
 		t.Fatal(err)

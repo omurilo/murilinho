@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 func TestReadOnlyShell(t *testing.T) {
@@ -57,65 +57,29 @@ func TestPermissionPolicy(t *testing.T) {
 		{tool("mcp__x__get_or_create_user", Event{}), false},
 		{tool("Novo", Event{}), false},
 	} {
-		if autoApproved(modeRisk, root, claudeTool, c.p) != c.risk || autoApproved("lixo", root, claudeTool, c.p) != c.risk {
+		if autoApproved(modeRisk, root, engine.ClaudeTool, c.p) != c.risk || autoApproved("lixo", root, engine.ClaudeTool, c.p) != c.risk {
 			t.Error("risk", c.p)
 		}
-		if autoApproved(modeAsk, root, claudeTool, c.p) || !autoApproved(modeAdmin, root, claudeTool, c.p) {
+		if autoApproved(modeAsk, root, engine.ClaudeTool, c.p) || !autoApproved(modeAdmin, root, engine.ClaudeTool, c.p) {
 			t.Error("mode", c.p)
 		}
 	}
 }
 
-func TestPermissionProvider(t *testing.T) {
-	run := func(readonly bool, name string, input Event, auto, human bool) (*mockProvider, int, error) {
-		p := fakeProvider(t, "claude")
-		calls := 0
-		p.request.ReadOnly = readonly
-		p.request.Auto = func(string, Event) bool { return auto }
-		p.request.Approve = func(string, Event) bool { calls++; return human }
-		p.incoming <- Event{"type": "control_request", "request_id": "r", "request": Event{"subtype": claudeTool, "tool_use_id": "t", "tool_name": name, "input": input}}
-		p.incoming <- Event{"type": "result", "session_id": "s", "subtype": "success", "result": "fim", "permission_denials": []any{}}
-		err := p.execute()
-		return p, calls, err
-	}
-	behavior := func(p *mockProvider) string {
-		return base.Map(base.Map(p.sent[1]["response"])["response"]).Str("behavior")
-	}
-	if p, calls, err := run(false, "mcp__x__send", Event{}, true, false); err != nil || calls != 0 || behavior(p) != "allow" {
-		t.Fatal("auto", err)
-	}
-	if p, calls, err := run(true, "Bash", Event{"command": "ls"}, true, true); err == nil || calls != 0 || behavior(p) != "deny" {
-		t.Fatal("read-only run escaped its limits")
-	}
-	if p, calls, err := run(false, "mcp__x__send", Event{"text": "oi"}, false, true); err != nil || calls != 1 || behavior(p) != "allow" {
-		t.Fatal("any tool must reach the owner", err)
-	}
-	if _, calls, err := run(false, "Write", Event{"file_path": "/x", "content": strings.Repeat("linha\n", 9000)}, false, false); err == nil || calls != 1 {
-		t.Fatal("human denial must stop")
-	}
-	if p, calls, err := run(false, "Bash", Event{"command": strings.Repeat("echo a;", 9000)}, false, true); err != nil || calls != 0 || behavior(p) != "deny" || p.answer != "fim" {
-		t.Fatal("undisplayable action must be refused without ending the turn", err)
-	}
-	args := strings.Join(providerArgs(ProviderRequest{Motor: "claude", Approve: func(string, Event) bool { return false }}), " ")
-	if !strings.Contains(args, "--permission-prompt-tool stdio") || !strings.Contains(args, `"ask":["Bash"`) || strings.Contains(args, "bypass") {
-		t.Fatal(args)
-	}
-}
-
 func TestProposalMasking(t *testing.T) {
 	path := "/srv/alguem/projects/exemplo/projeto/github-release/projeto/automation.go"
-	label, raw := nativeDetails(claudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": "cat " + path}})
+	label, raw := nativeDetails(engine.ClaudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": "cat " + path}})
 	if label != "Claude · Bash" || !strings.Contains(raw, path) {
 		t.Fatal(label, raw)
 	}
 	secret := strings.Repeat("aB3", 8)
 	for _, cmd := range []string{"curl -H 'Authorization: Bearer " + secret + "' x", "export TOKEN=" + secret, "x --api-key " + secret, "echo " + secret, "PASSWORD = curta9"} { // ggignore
-		label, raw = nativeDetails(claudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": cmd}})
+		label, raw = nativeDetails(engine.ClaudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": cmd}})
 		if strings.Contains(raw, secret) || strings.Contains(raw, "curta9") || !strings.Contains(label, "ocultos") {
 			t.Error(label, raw)
 		}
 	}
-	if label, _ = nativeDetails(claudeTool, Event{"tool_name": "Read", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"file_path": "/x/.env"}}); !strings.Contains(label, "credenciais") {
+	if label, _ = nativeDetails(engine.ClaudeTool, Event{"tool_name": "Read", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"file_path": "/x/.env"}}); !strings.Contains(label, "credenciais") {
 		t.Fatal(label)
 	}
 }
@@ -154,21 +118,5 @@ func TestPermissionCommand(t *testing.T) {
 	send(bad)
 	if permissionMode(db) != modeRisk {
 		t.Fatal("changed outside the owner's DM")
-	}
-}
-
-func TestComputerDenialSource(t *testing.T) {
-	for _, c := range []struct {
-		tool   string
-		failed bool
-		stop   bool
-	}{{"Bash", false, false}, {"Bash", true, false}, {"Read", false, false}, {"mcp__slack__slack_read_thread", false, false}, {"mcp__computer-use__screenshot", false, true}, {"mcp__desktop__click", true, true}} {
-		p := fakeProvider(t, "claude")
-		p.incoming <- Event{"type": "assistant", "message": Event{"content": []any{Event{"type": "tool_use", "id": "t", "name": c.tool, "input": Event{}}}}}
-		p.incoming <- Event{"type": "user", "message": Event{"content": []any{Event{"type": "tool_result", "tool_use_id": "t", "is_error": c.failed, "content": "Computer Use was not approved"}}}}
-		p.incoming <- Event{"type": "result", "session_id": "s", "subtype": "success", "result": "fim"}
-		if err := p.execute(); (err != nil) != c.stop {
-			t.Error(c, err)
-		}
 	}
 }

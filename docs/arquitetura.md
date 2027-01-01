@@ -189,7 +189,7 @@ O motor abre o trabalho quando o pedido tem mais de uma etapa, e conduz pelas fe
 
 ### O que leva a revisão
 
-O programa do motor é procurado no `PATH` e nas pastas conhecidas, inclusive dentro do app do ChatGPT (`engine_path.go`). O aviso de falha separa motor não encontrado, que não iniciou, que fechou no meio e execução interrompida.
+O programa do motor é procurado no `PATH` e nas pastas conhecidas, inclusive dentro do app do ChatGPT (`internal/engine/path.go`). O aviso de falha separa motor não encontrado, que não iniciou, que fechou no meio e execução interrompida.
 
 O pedido vai para `needs_review`, com aviso e link do painel, quando há: falha de transporte ou resposta vazia do motor, contexto do Slack que não pôde ser lido, autorização inválida, negativa de Computer Use, aprovação que exige ação manual ou venceu sem resposta, cota esgotada depois de ferramentas já terem rodado, ou reinício no meio da execução. Na DM do bot e no canal de trabalho o aviso é uma mensagem comum. Em qualquer outra conversa ele sai efêmero, só para o dono; se o Slack recusar (o dono não está na conversa), vai para a DM do bot.
 
