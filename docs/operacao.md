@@ -23,6 +23,7 @@ A pasta é privada, separada do código, e nunca deve ser compartilhada.
 | `PERSONA.md` | Estilo de resposta, lido a cada execução |
 | `automation.json` | Opcional: comandos agendados e manter acordado |
 | `bot_token`, `token`, `app_token` | Credenciais do Slack |
+| `credentials/<serviço>/` | Acessos que o motor pode usar nos seus pedidos, como cookies do Grafana ou um token temporário do Vault. Veja [Credenciais para o motor](uso.md#credenciais-para-o-motor) |
 | `backups/banco/` | Cópias diárias do banco |
 | `events.log` | Eventos recebidos |
 | `go-engine.log` | Saída do controlador |

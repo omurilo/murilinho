@@ -201,6 +201,9 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		go func() { defer frontWG.Done(); r.keep(front, name, delay, fn) }()
 	}
 	s := Slack{Root: r.Root}
+	if _, err := keepCredentials(r.Root); err != nil {
+		fmt.Fprintf(os.Stderr, "%s pasta de credenciais: %s\n", time.Now().Format(time.RFC3339), base.SafeText(err.Error(), 200))
+	}
 	panel := l
 	routine("painel", time.Second, func() error {
 		if panel == nil {
