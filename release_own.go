@@ -19,7 +19,7 @@ const (
 	heldCloud   = "mudança em nuvem ou publicação de pacote"
 	heldRemote  = "merge, aprovação, pipeline ou mudança pela API"
 	heldSecret  = "possível acesso a credenciais"
-	heldBot     = "arquivos do próprio bot ou configuração do Mac"
+	heldBot     = "arquivos do próprio bot ou configuração do computador"
 	heldTool    = "ferramenta fora do trabalho local"
 )
 

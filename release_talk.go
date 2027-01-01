@@ -241,7 +241,7 @@ var talkNever = []heldRule{
 
 // Files that change what the agent may do, or that run by themselves. A field
 // such as .Values.profile in a template is not the shell's .profile.
-var protectedName = regexp.MustCompile(`(automation\.json|engine\.sqlite3|\.claude(/|\.json)|\.codex/|LaunchAgents|LaunchDaemons|(^|[^\w)\]}?])\.((zshrc|zshenv|zprofile|bashrc|bash_profile|gitconfig)\b|profile($|[^\w.]))|\.git/(hooks|config)|(^|[\s"'=>])/(etc|System|Library|usr)/)`)
+var protectedName = regexp.MustCompile(`(automation\.json|engine\.sqlite3|\.claude(/|\.json)|\.codex/|LaunchAgents|LaunchDaemons|\.config/(systemd|autostart|environment\.d)/|(^|[^\w)\]}?])\.((zshrc|zshenv|zprofile|bashrc|bash_profile|gitconfig)\b|profile($|[^\w.]))|\.git/(hooks|config)|(^|[\s"'=>])/(etc|System|Library|usr)/)`)
 
 // protectedPath covers the private profile itself. The folders of attachments
 // and drafts, and a repository checked out inside the profile are ordinary work.

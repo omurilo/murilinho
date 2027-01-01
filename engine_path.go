@@ -17,6 +17,8 @@ var engineFolders = func() []string {
 		filepath.Join(home, ".local/bin"),
 		"/opt/homebrew/bin",
 		"/usr/local/bin",
+		"/home/linuxbrew/.linuxbrew/bin",
+		filepath.Join(home, ".npm-global/bin"),
 		"/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin",
 		filepath.Join(home, "Applications/ChatGPT.app/Contents/Resources/codex-cli/bin"),
 	}
@@ -49,7 +51,7 @@ func findEngine(name string) error {
 // transportText explains a failure of the engine in the review notice.
 func transportText(cause string) string {
 	return map[string]string{
-		"transport:" + causeNoEngine: "O executável do motor não foi encontrado neste Mac. Instale-o ou inclua a pasta dele no PATH e retome.",
+		"transport:" + causeNoEngine: "O executável do motor não foi encontrado neste computador. Instale-o ou inclua a pasta dele no PATH e retome.",
 		"transport:engine_start":     "O motor foi encontrado, mas não abriu. Rode-o no terminal para ver o erro.",
 		"transport:engine_closed":    "O motor fechou antes de responder. Confira as etapas e os efeitos antes de continuar.",
 		"transport:interrupted":      "O serviço parou durante a execução. Confira as etapas e os efeitos antes de continuar.",

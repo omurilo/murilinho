@@ -28,7 +28,7 @@ func installKind(root string) string {
 	if strings.Contains(path, "/Cellar/murilinho/") {
 		return "Homebrew"
 	}
-	if path != filepath.Join(root, "murilinho") || runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || !releasePattern.MatchString(buildVersion) {
+	if path != filepath.Join(root, "murilinho") || !panelIn(runtime.GOOS+"/"+runtime.GOARCH, releasePlatforms...) || !releasePattern.MatchString(buildVersion) {
 		return "externo"
 	}
 	dir, err := os.Lstat(root)

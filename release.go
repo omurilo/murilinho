@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"time"
@@ -22,7 +23,13 @@ import (
 var buildVersion = "dev"
 
 const releasePage = "https://github.com/omurilo/murilinho/releases/"
-const releaseArchive = "murilinho-darwin-arm64.zip"
+
+// releaseArchive is the package of this system. Each one has its own signature,
+// and the signed text names the package, so one cannot pass for another.
+var releaseArchive = "murilinho-" + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
+
+// releasePlatforms are the systems each release has a package for.
+var releasePlatforms = []string{"darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64"}
 
 // Bump when a profile migration would prevent switching back.
 const profileFormat = "profile-1"

@@ -31,7 +31,7 @@ jobs:
           go mod download
           go mod verify
           git diff --exit-code --quiet -- go.mod go.sum
-      - name: Testar sem CGO e empacotar para macOS arm64
+      - name: Testar sem CGO e empacotar para macOS e Linux
         run: |
           ./package.sh
           gitleaks dir --no-banner --redact dist
@@ -42,11 +42,11 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: startsWith(github.ref, 'refs/tags/v')
         with:
-          name: mac-arm64
+          name: pacotes
           path: |
-            dist/Murilinho-macOS-arm64.zip
-            dist/murilinho-darwin-arm64.zip
-            dist/Murilinho-Go.zip
+            dist/*.zip
+            dist/*.tar.gz
+            dist/instalar.sh
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 3
@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
-          name: mac-arm64
+          name: pacotes
           path: dist
       - name: Assinar pacote e conferir a chave pública do cliente
         working-directory: dist
@@ -71,12 +71,14 @@ jobs:
           set -euo pipefail
           test -n "$RELEASE_KEY"
           sha256sum --check --strict SHA256SUMS
-          asset=murilinho-darwin-arm64.zip
-          printf '%s\n%s\n%s\n' "$TAG" "$asset" "$(sha256sum "$asset" | cut -d' ' -f1)" > message
-          openssl pkeyutl -sign -rawin -inkey <(printf '%s\n' "$RELEASE_KEY") -in message -out "$asset.sig"
-          unset RELEASE_KEY
           unzip -p Murilinho-Go.zip Murilinho-Go/release_key.go | awk -F'"' '/^const releasePublicKey =/ {print $2}' | base64 -d > public.der
-          openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey public.der -in message -sigfile "$asset.sig"
+          for name in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64; do
+            asset="murilinho-$name.zip"
+            printf '%s\n%s\n%s\n' "$TAG" "$asset" "$(sha256sum "$asset" | cut -d' ' -f1)" > message
+            openssl pkeyutl -sign -rawin -inkey <(printf '%s\n' "$RELEASE_KEY") -in message -out "$asset.sig"
+            openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey public.der -in message -sigfile "$asset.sig"
+          done
+          unset RELEASE_KEY
       - name: Publicar a versão verificada
         working-directory: dist
         env:
@@ -90,4 +92,4 @@ jobs:
           if [[ "$TAG" == *-rc.* ]]; then args+=(--prerelease); fi
           sha256sum --check --strict SHA256SUMS
           gh release create "$TAG" --verify-tag --generate-notes --title "Murilinho $TAG" "${args[@]}" \
-            Murilinho-macOS-arm64.zip murilinho-darwin-arm64.zip murilinho-darwin-arm64.zip.sig Murilinho-Go.zip SHA256SUMS
+            ./*.zip ./*.zip.sig ./*.tar.gz instalar.sh SHA256SUMS

@@ -17,10 +17,10 @@ stage="$(mktemp -d "$PWD/dist/build.XXXXXXXX")"
 kit=Murilinho-Instalador
 src=Murilinho-Go
 mkdir "$stage/$kit" "$stage/$src"
-files=(LICENSE NOTICE README.md SLACK.md slack-manifest.json Instalar.command)
-[[ -x Instalar.command ]] || exit 1
+files=(LICENSE NOTICE README.md SLACK.md slack-manifest.json Instalar.command instalar.sh)
+[[ -x Instalar.command && -x instalar.sh ]] || exit 1
 code=(escuta_install.go escuta_install_test.go escuta.go escuta_test.go panel_work.go panel_metrics.go panel_admin.go panel_admin_test.go specialist.go specialist_work.go specialist_run.go specialist_test.go click.go click_test.go owner_dm_test.go conversation_watch.go conversation_watch_test.go read_rules.go read_rules_test.go line.go line_test.go upkeep.go upkeep_test.go sites.go sites_test.go routine.go routine_test.go engine_path.go policy.go policy_test.go attempt.go outcome.go reminder.go reminder_test.go release_asked.go release_asked_test.go parallel_auto.go parallel_auto_test.go progress_labels.go agent_insights.go agent_actions.go agent_commands.go agent_home.go agent_progress.go agent_watch.go agent_test.go claude_usage.go claude_direct.go claude_direct_test.go activity.go activity_test.go timelimit.go timelimit_test.go release_effect.go release_effect_test.go release_own.go release_own_test.go release_reach.go release_reach_test.go narrate.go narrate_test.go missed_test.go handover.go handover_test.go release_talk.go release_talk_test.go models.go models_test.go home.go home_test.go gate.go gate_test.go renew.go renew_test.go access.go access_test.go access_build.go access_build_test.go automation.go automation_test.go release.go release_key.go upgrade.go updates.go updates_test.go adopt.go adopt_test.go approval.go native.go native_slack.go native_test.go permission.go permission_test.go notice.go notice_test.go message.go message_test.go work.go work_test.go slack_app.go slack_app_test.go files.go files_test.go cli.go cli_test.go commands.go parallel.go parallel_test.go consumer.go consumer_test.go daemon_test.go delivery.go delivery_test.go event.go integration_test.go menu.go menu_test.go main.go observe.go panel.go panel_review.go panel_test.go provider.go provider_claude.go provider_codex.go provider_isolation_test.go provider_quota.go quota_status.go provider_test.go queue.go queue_test.go remote.go report.go runtime.go scheduler.go scheduler_test.go service.go store_test.go slack.go slack_context.go slack_test.go thread_delivery_test.go tunnel.go tunnel_test.go watcher.go watcher_mirror.go watcher_poll.go watcher_socket.go watcher_test.go worker.go)
-for name in "${files[@]}" "${code[@]}" go.mod go.sum schema.sql monitor.html PERSONA.example.md especialistas.md .gitignore package.sh RELEASE.md check-release.sh; do
+for name in "${files[@]}" "${code[@]}" go.mod go.sum schema.sql monitor.html PERSONA.example.md especialistas.md .gitignore package.sh RELEASE.md check-release.sh check-docs.sh; do
   [[ -f "$name" && ! -L "$name" ]] || exit 1
   cp "$name" "$stage/$src/"
 done
@@ -30,7 +30,7 @@ for name in escuta/{Archive.swift,Audio.swift,Drive.swift,Seal.swift,Escuta.swif
   cp "$name" "$stage/$src/$name"
 done
 mkdir -p "$stage/$src/.github/workflows" "$stage/$src/.githooks"
-cp .github/workflows/release.yml "$stage/$src/.github/workflows/"
+cp .github/workflows/{release,docs}.yml "$stage/$src/.github/workflows/"
 cp .githooks/pre-commit "$stage/$src/.githooks/"
 cp "${files[@]}" "$stage/$kit/"
 cd "$stage/$src"
@@ -48,7 +48,8 @@ else
     https://github.com/omurilo/murilinho/releases/download/v1.2.0/Murilinho-Escuta-macOS-arm64.zip -o escuta-payload.zip
 fi
 echo "1ac0afb21695b13132bba9fcf793812326ad7d138842fdace7ea90d3b673e62c  escuta-payload.zip" | shasum -a 256 -c -
-cat > escuta_payload.go <<'GO'
+# O nome do arquivo limita o Escuta ao Mac com Apple Silicon.
+cat > escuta_payload_darwin_arm64.go <<'GO'
 package main
 
 import _ "embed"
@@ -60,42 +61,62 @@ func init() { escutaBundle = packagedEscuta }
 GO
 go vet ./...
 go test ./...
-if [[ "$host" != darwin/arm64 ]]; then
-  go build -trimpath -buildvcs=false -o "$stage/smoke" .
-  "$stage/smoke" --help >/dev/null
-fi
 version="${RELEASE_VERSION:-dev}"
 if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then version="$GITHUB_REF_NAME"; fi
 [[ "$version" == dev || "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || exit 1
-GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.buildVersion=$version" -o "$stage/$kit/murilinho" .
+platforms=(darwin/arm64 darwin/amd64 linux/amd64 linux/arm64)
+for platform in "${platforms[@]}"; do
+  os="${platform%/*}" arch="${platform#*/}"
+  out="$stage/bin/$os-$arch"
+  mkdir -p "$out"
+  GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags="-s -w -X main.buildVersion=$version" -o "$out/murilinho" .
+  go version -m "$out/murilinho" > "$out/info"
+  for setting in CGO_ENABLED=0 "GOOS=$os" "GOARCH=$arch"; do
+    grep -Eq "build[[:space:]]+$setting$" "$out/info"
+  done
+  case "$platform" in
+    darwin/arm64) kind='Mach-O.*arm64' ;;
+    darwin/amd64) kind='Mach-O.*x86_64' ;;
+    linux/amd64) kind='ELF.*x86-64' ;;
+    linux/arm64) kind='ELF.*aarch64' ;;
+  esac
+  file "$out/murilinho" | grep -E "$kind"
+done
 # Generated inputs are only for the binary. The source archive stays rebuildable.
 mkdir "$stage/.inputs"
-mv escuta_payload.go escuta-payload.zip "$stage/.inputs/"
+mv escuta_payload_darwin_arm64.go escuta-payload.zip "$stage/.inputs/"
 cd "$stage"
-go version -m "$kit/murilinho" > build-info
-for setting in CGO_ENABLED=0 GOOS=darwin GOARCH=arm64; do
-  grep -Eq "build[[:space:]]+$setting$" build-info
-done
-file "$kit/murilinho" | grep -E 'Mach-O.*arm64'
 bash -n "$kit/Instalar.command"
-zip -Xqr Murilinho-macOS-arm64.zip "$kit"
+bash -n "$kit/instalar.sh"
+# O tar do Mac grava atributos que o do Linux estranha.
+tar_flags=(--format=ustar)
+if tar --version | grep -q bsdtar; then tar_flags+=(--no-xattrs --no-mac-metadata); fi
+for platform in "${platforms[@]}"; do
+  name="${platform%/*}-${platform#*/}"
+  install -m 700 "bin/$name/murilinho" "$kit/murilinho"
+  zip -Xqj "murilinho-$name.zip" "$kit/murilinho" "$kit/LICENSE" "$kit/NOTICE"
+  tar "${tar_flags[@]}" -czf "Murilinho-Instalador-$name.tar.gz" "$kit"
+  # Older controllers accept up to 48 MiB compressed and 96 MiB extracted.
+  [[ $(wc -c < "murilinho-$name.zip") -le 50331648 && $(wc -c < "$kit/murilinho") -le 100663296 ]]
+  # O duplo clique no Mac pede um ZIP.
+  case "$platform" in
+    darwin/arm64) zip -Xqr Murilinho-macOS-arm64.zip "$kit" ;;
+    darwin/amd64) zip -Xqr Murilinho-macOS-Intel.zip "$kit" ;;
+  esac
+done
 zip -Xqr Murilinho-Go.zip "$src"
-zip -Xqj murilinho-darwin-arm64.zip "$kit/murilinho" "$kit/LICENSE" "$kit/NOTICE"
-# Older controllers accept up to 48 MiB compressed and 96 MiB extracted.
-[[ $(wc -c < murilinho-darwin-arm64.zip) -le 50331648 && $(wc -c < "$kit/murilinho") -le 100663296 ]]
-shasum -a 256 *.zip > SHA256SUMS
+cp "$src/instalar.sh" instalar.sh
+shasum -a 256 *.zip *.tar.gz instalar.sh > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
-mkdir verify
-unzip -q murilinho-darwin-arm64.zip -d verify
-unzip -q Murilinho-macOS-arm64.zip -d verify
-cmp verify/murilinho "verify/$kit/murilinho"
-test -x "verify/$kit/Instalar.command"
-if [[ "$host" == darwin/arm64 ]]; then
+host_name="${host%/*}-${host#*/}"
+if [[ -e "murilinho-$host_name.zip" ]]; then
+  mkdir verify
+  unzip -q "murilinho-$host_name.zip" -d verify
+  tar -xzf "Murilinho-Instalador-$host_name.tar.gz" -C verify
+  cmp verify/murilinho "verify/$kit/murilinho"
+  test -x "verify/$kit/instalar.sh"
   verify/murilinho --help >/dev/null
 fi
-for z in *.zip; do
-  unzip -tq "$z"
-  mv "$z" ../
-done
-mv SHA256SUMS ../
+for z in *.zip; do unzip -tq "$z"; done
+mv ./*.zip ./*.tar.gz instalar.sh SHA256SUMS ../
 echo "Pacotes prontos em dist."

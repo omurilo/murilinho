@@ -16,7 +16,7 @@ import (
 // rules of talkHeld and the evaluator, which also receives the scripts the
 // command runs. A script nobody could read asks.
 const (
-	heldEffect = "efeito fora do Mac ou difícil de desfazer, segundo o avaliador"
+	heldEffect = "efeito fora do computador ou difícil de desfazer, segundo o avaliador"
 	heldScript = "roda um script que não consegui ler antes"
 	heldCode   = "script que chama outro programa ou a rede para alterar algo"
 
