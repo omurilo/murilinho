@@ -46,6 +46,8 @@ O `pre-commit` em `.githooks/` roda `scripts/check-release.sh`. Ative com `git c
 
 Por causa da terceira regra, exemplos e testes usam identificadores fictícios, como `UMARIA001`.
 
+Senhas e tokens de teste também são inventados, com valores óbvios, como `senha-de-teste`. Se o campo precisa ter nome de credencial, como `approval_password`, termine a linha com `// ggignore`, a marca do GitGuardian para valor fictício. Nunca use a marca em código de produção nem para esconder um valor real.
+
 ## Pacotes
 
 `scripts/package.sh` roda em macOS ou Linux e gera em `dist/`:

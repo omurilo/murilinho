@@ -118,7 +118,7 @@ func TestEphemeralOwnerOnly(t *testing.T) {
 			if e["action"] == "verify" {
 				return Event{"verified": e["candidate"] == "fixture-only"}, nil
 			}
-			return Event{"ready": true, "url": "https://test.trycloudflare.com", "password": "fixture-only"}, nil
+			return Event{"ready": true, "url": "https://test.trycloudflare.com", "password": "fixture-only"}, nil // ggignore
 		})
 		if ok != (mode == "success") || (ok && posts != 2) || (mode == "rejected" && posts != 1) || posts > 2 || strings.HasPrefix(mode, "wrong") && reads > 0 {
 			t.Fatal(mode)

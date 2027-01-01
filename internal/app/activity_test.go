@@ -37,7 +37,7 @@ func TestRecordKeepsWorkAndHidesCredentials(t *testing.T) {
 		}
 	}
 	// The cut comes after the mask: a key broken by the limit has no shape left.
-	long := strings.Repeat("a ", 10) + "sk-abcdefghijklmnop"
+	long := strings.Repeat("a ", 10) + "sk-abcdefghijklmnop" // ggignore
 	if out, _, cut := recordPart(long, 26); strings.Contains(out, "sk-") || !cut {
 		t.Error("mask must run before the cut")
 	}
@@ -82,7 +82,7 @@ func TestActivityPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	use("a", "Bash", Event{"command": "kubectl get pods\n", "description": "Ver os pods"})
-	result("a", []any{Event{"type": "text", "text": "api-1 Running\nAPI_KEY=abc123"}, Event{"type": "image", "source": "AAAA"}}, false)
+	result("a", []any{Event{"type": "text", "text": "api-1 Running\nAPI_KEY=abc123"}, Event{"type": "image", "source": "AAAA"}}, false) // ggignore
 	use("b", "Bash", Event{"command": "cat token"})
 	result("b", "plainvalue", false)
 	use("c", "Edit", Event{"file_path": "/w/a.go", "new_string": "x\ny"})
@@ -152,7 +152,7 @@ func TestActivityPage(t *testing.T) {
 		t.Fatal("a step cut with its run must not look active", stuck)
 	}
 	if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(5,1,?,'provider_command','denied',?,?,'x','x')",
-		panelJSON(Event{"tool": "Bash", "cwd": "/w", "input": Event{"description": "Reiniciar o pod", "command": "kubectl delete pod x\nDB_PASSWORD=abc123"}}), panelNow(), panelNow()); err != nil {
+		panelJSON(Event{"tool": "Bash", "cwd": "/w", "input": Event{"description": "Reiniciar o pod", "command": "kubectl delete pod x\nDB_PASSWORD=abc123"}}), panelNow(), panelNow()); err != nil { // ggignore
 		t.Fatal(err)
 	}
 	if f := find("?kind=approval"); len(f) != 1 || f[0].str("label") != "Bash · Reiniciar o pod" || !strings.HasPrefix(f[0].str("detail"), "kubectl delete pod x\n") || f[0].str("status") != "denied" {
