@@ -4,8 +4,8 @@ Transcreve chamadas no próprio computador, deixa você revisar e prepara um ped
 
 | | Mac | Linux |
 | --- | --- | --- |
-| Requisitos | Apple Silicon e macOS 15 ou mais novo | x64 ou ARM, com PulseAudio ou PipeWire |
-| Como se usa | App com janela e barra de menus | Janela no navegador, ou comandos no terminal |
+| Requisitos | Apple Silicon e macOS 15 ou mais novo | x64 ou ARM, com PulseAudio ou PipeWire. O app pede o WebKitGTK 4.1, do Ubuntu 22.04 em diante |
+| Como se usa | App com janela e barra de menus | App com janela, ou comandos no terminal |
 | Instalação | Vem com o controlador | O instalador pergunta. Depois, `./murilinho escuta install` |
 | Captura | Só o aplicativo escolhido, com microfone opcional | Só o aplicativo escolhido, com microfone opcional |
 | Cópia direta no Google Drive | Sim, com rclone | Sim, com rclone |
@@ -28,21 +28,19 @@ cd ~/.murilinho
 
 Quando uma versão nova do controlador precisa de outro transcritor, ele o atualiza sozinho ao iniciar. Isso só vale para quem já instalou.
 
-### Na janela
+### No app
 
-Abra **Murilinho Escuta** no menu de aplicativos ou rode `./murilinho escuta open`. A janela é uma página no seu navegador.
+Abra **Murilinho Escuta** no menu de aplicativos ou rode `./murilinho escuta open`. Se faltar a biblioteca que desenha a janela, a instalação diz qual pacote instalar: `libwebkit2gtk-4.1-0` no Ubuntu e no Debian, `webkit2gtk4.1` no Fedora.
 
-![Janela do Escuta gravando uma chamada](img/escuta-gravando.png)
+![App do Escuta gravando uma chamada](img/escuta-gravando.png)
 
 1. **Entre na chamada antes.** A lista mostra só os aplicativos que estão com som. Em navegador, o som de outras abas entra junto, então prefira uma janela só para a chamada.
 2. **Confirme que todos sabem e concordam.** O microfone é opcional, vai em uma trilha separada e não segue o mudo da chamada. Informar nomes e siglas ajuda a transcrição.
-3. **Acompanhe, pause e encerre.** A gravação também termina quando o aplicativo fecha, depois de dois minutos sem nenhum som dele, ao chegar a duas horas ou com a janela fechada por cinco minutos.
+3. **Acompanhe, pause e encerre.** A gravação também termina quando o aplicativo fecha, depois de dois minutos sem nenhum som dele ou ao chegar a duas horas. Com a janela minimizada ela continua. Ao fechar, o app pergunta se é para encerrar, e o que já foi ouvido fica salvo.
 4. **Confira.** Cada frase tem um botão para ouvir. Em **Corrigir o texto** você salva uma revisão, e o original continua guardado.
-5. **Use no bot.** **Baixar o pedido** gera um arquivo assinado. Anexe na DM do bot. Nada é enviado sozinho.
+5. **Use no bot.** **Salvar o pedido** gera um arquivo assinado. Anexe na DM do bot. Nada é enviado sozinho.
 
 ![Conferência de uma sessão gravada](img/escuta-revisao.png)
-
-Sem gravação e sem nenhuma página aberta, o Escuta se encerra depois de dez minutos.
 
 ### No terminal
 
@@ -58,9 +56,9 @@ Enter pausa e continua. `fim` ou Ctrl+C encerra. `--mic` inclui o microfone, `--
 
 ### Cópias e Google Drive
 
-A cópia cifrada (`.mespack`) guarda a sessão inteira: áudio, texto e revisão. Na janela, use **Baixar cópia cifrada** e, para trazer de volta, **Cópias e Google Drive**. No terminal, `escuta export 1 --pack sessao.mespack` e `escuta restore sessao.mespack`.
+A cópia cifrada (`.mespack`) guarda a sessão inteira: áudio, texto e revisão. No app, use **Salvar cópia cifrada** e, para trazer de volta, **Cópias e Google Drive**. No terminal, `escuta export 1 --pack sessao.mespack` e `escuta restore sessao.mespack`.
 
-Para usar o Drive, instale o [rclone](https://rclone.org/drive/) e conecte sua conta pela janela ou com `escuta drive connect`. A autorização acontece no navegador. Depois, `escuta drive save 1` envia, `escuta drive list` mostra as cópias e `escuta drive restore 1` traz de volta a primeira da lista.
+Para usar o Drive, instale o [rclone](https://rclone.org/drive/) e conecte sua conta pelo app ou com `escuta drive connect`. A autorização acontece no navegador. Depois, `escuta drive save 1` envia, `escuta drive list` mostra as cópias e `escuta drive restore 1` traz de volta a primeira da lista.
 
 - O acesso pedido é o `drive.file`, que só enxerga arquivos criados pelo próprio rclone. A autorização fica em `drive.conf`, na pasta do Escuta, legível só por você. O seu rclone de uso geral não é usado nem alterado.
 - A restauração confere cada parte com a chave e nunca substitui uma sessão que já existe.
@@ -70,20 +68,20 @@ Para usar o Drive, instale o [rclone](https://rclone.org/drive/) e conecte sua c
 
 **Onde fica.** As sessões ficam em `~/.local/share/murilinho-escuta`, com áudio, texto e revisão cifrados (AES-GCM). As chaves vão para o chaveiro da sessão, se o programa `secret-tool` estiver instalado (pacote `libsecret-tools`) e houver um chaveiro ativo. Sem ele, ficam em arquivos com permissão só sua: protegem uma cópia da pasta de sessões, mas não de quem já usa a sua conta.
 
-**Quem pode gravar.** A janela só abre com um código criado pelo comando que você rodou. Ele vale uma vez e vence em um minuto. Ela é separada do painel, que mostra o estado mas não inicia nada, porque qualquer programa do computador alcança o painel. No terminal, o consentimento é digitado. Se o agente tentar gravar ou abrir a janela por comando, o bot sempre pede a sua aprovação. Isso não protege de um programa malicioso que já rode com a sua conta.
+**Quem pode gravar.** O app conversa com o controlador por um endereço local que só ele consegue abrir, com um código que vale uma vez e vence em um minuto. Ele é separado do painel, que mostra o estado mas não inicia nada, porque qualquer programa do computador alcança o painel. No terminal, o consentimento é digitado. Se o agente tentar gravar ou abrir o app por comando, o bot sempre pede a sua aprovação. Isso não protege de um programa malicioso que já rode com a sua conta.
 
 **Limites.** Um aplicativo que abre o som em blocos grandes, como um tocador de música, pode perder o primeiro instante. Ruído e vozes sobrepostas geram erros. Testado no Ubuntu 24.04 com PulseAudio e som virtual. Ainda não testamos com PipeWire, com cada aplicativo de chamada nem o envio para uma conta real do Drive a partir do Linux.
 
-### Compilar o transcritor
+### Compilar o transcritor e o app
 
-Com Rust, `musl-tools`, `zip` e `file` instalados, rode em um Linux:
+Com Rust, `musl-tools`, `zip`, `file`, `libgtk-3-dev` e `libwebkit2gtk-4.1-dev` instalados, rode em um Linux:
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
 ./escuta/linux/build.sh escuta.zip
 ```
 
-O script baixa o [TinyASR](https://github.com/dkaraush/tinyasr) em uma revisão fixa e gera um programa estático, sem rede e sem acesso a arquivos além dos modelos. O áudio entra pela entrada padrão e o texto sai pela saída padrão.
+O script baixa o [TinyASR](https://github.com/dkaraush/tinyasr) em uma revisão fixa e gera um programa estático, sem rede e sem acesso a arquivos além dos modelos. O áudio entra pela entrada padrão e o texto sai pela saída padrão. A janela (`janela.c`) é um programa pequeno em GTK que só mostra a página do Escuta.
 
 ## Mac
 

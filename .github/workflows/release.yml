@@ -54,19 +54,19 @@ jobs:
     strategy:
       matrix:
         include:
-          - { arch: amd64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
-          - { arch: arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { arch: amd64, runner: ubuntu-22.04, target: x86_64-unknown-linux-musl }
+          - { arch: arm64, runner: ubuntu-22.04-arm, target: aarch64-unknown-linux-musl }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Compilar o transcritor do Escuta
+      - name: Compilar o transcritor e a janela do Escuta
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq musl-tools zip file
+          sudo apt-get install -y -qq musl-tools zip file pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev xvfb
           rustup target add ${{ matrix.target }}
           mkdir -p dist
           ./escuta/linux/build.sh dist/murilinho-escuta-linux-${{ matrix.arch }}.zip ${{ matrix.arch }}
@@ -79,6 +79,8 @@ jobs:
           time ./escuta-asr en-es-it-pt.tzf silero_vad.onnx pt "" < silencio.raw | tee saida.jsonl
           grep -q '"ready":true' saida.jsonl
           grep -q '"final":true' saida.jsonl
+          # A janela abre, continua aberta e fecha quando a entrada termina.
+          (echo 'http://127.0.0.1:9/?codigo=x'; sleep 6) | timeout 30 xvfb-run -a ./escuta-janela
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: startsWith(github.ref, 'refs/tags/v')
         with:

@@ -26,8 +26,8 @@ import (
 	"unicode/utf8"
 )
 
-// The window of the Escuta on Linux is a page of its own, served by the
-// command that the owner runs. The panel cannot do this work: any program of
+// The Escuta on Linux is an app: a native window (escuta/linux/janela.c) around
+// a page served by the command that the owner runs. The panel cannot do this work: any program of
 // the computer reaches it. This page opens only with a code that the command
 // creates, that works once and expires in a minute.
 //
@@ -36,8 +36,6 @@ var escutaHTML string
 
 const (
 	windowCode  = time.Minute
-	windowIdle  = 10 * time.Minute // without a page open, the command ends
-	windowAlone = 5 * time.Minute  // recording without a page open
 	windowLines = 400
 )
 
@@ -52,7 +50,6 @@ type escutaWindow struct {
 	mu       sync.Mutex
 	cookie   string
 	codes    map[string]time.Time
-	seen     time.Time
 	phase    string
 	app      string
 	mic      bool
@@ -66,10 +63,11 @@ type escutaWindow struct {
 	sessions []Event
 	stale    bool
 	working  bool
+	front    io.Writer // the native window, while it is open
 }
 
 func newEscutaWindow(d escutaDesk, port int, quit context.CancelFunc) *escutaWindow {
-	w := &escutaWindow{desk: d, drive: newEscutaDrive(d.folder), port: port, quit: quit, cookie: panelRandom(), codes: map[string]time.Time{}, sessions: []Event{}, seen: time.Now(), phase: "idle", stale: true}
+	w := &escutaWindow{desk: d, drive: newEscutaDrive(d.folder), port: port, quit: quit, cookie: panelRandom(), codes: map[string]time.Time{}, sessions: []Event{}, phase: "idle", stale: true}
 	w.begin = d.begin
 	w.apps = soundApps
 	return w
@@ -183,32 +181,6 @@ func (w *escutaWindow) tell(cmd escutaCommand) error {
 	}
 }
 
-// watch ends what nobody is looking at.
-func (w *escutaWindow) watch(ctx context.Context) {
-	tick := time.NewTicker(5 * time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			w.mu.Lock()
-			away, busy, working := time.Since(w.seen), w.busy(), w.working
-			w.mu.Unlock()
-			switch {
-			case busy && away > windowAlone:
-				if w.tell(escutaFinish) == nil {
-					w.mu.Lock()
-					w.note = "A gravação terminou porque a janela ficou fechada por cinco minutos."
-					w.mu.Unlock()
-				}
-			case !busy && !working && away > windowIdle:
-				w.quit()
-			}
-		}
-	}
-}
-
 func (w *escutaWindow) key() ([]byte, error) { return w.desk.keys.get("archive-v1", false) }
 
 func (w *escutaWindow) list() []Event {
@@ -234,7 +206,6 @@ func (w *escutaWindow) state() Event {
 	_, rclone := exec.LookPath("rclone")
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.seen = time.Now()
 	// A session that ends while the list is read asks for another reading.
 	for w.stale && !w.busy() {
 		w.stale = false
@@ -249,7 +220,7 @@ func (w *escutaWindow) state() Event {
 	}
 	lines := append([]string{}, w.lines[max(0, len(w.lines)-windowLines):]...)
 	return Event{"phase": w.phase, "app": w.app, "mic": w.mic, "seconds": int(total.Seconds()), "lines": lines, "partial": w.partial, "note": w.note, "last": w.last, "sessions": w.sessions, "working": w.working,
-		"installed": exists(filepath.Join(w.desk.engine(), "escuta-asr")), "missing": missing, "rclone": rclone == nil, "drive": w.drive.connected()}
+		"missing": missing, "rclone": rclone == nil, "drive": w.drive.connected()}
 }
 
 func (w *escutaWindow) session(id string) (*escutaArchive, escutaRecording, error) {
@@ -280,7 +251,7 @@ func (w *escutaWindow) alone(fn func() (Event, error)) (Event, error) {
 	}
 	w.working = true
 	w.mu.Unlock()
-	defer func() { w.mu.Lock(); w.working, w.seen, w.stale = false, time.Now(), true; w.mu.Unlock() }()
+	defer func() { w.mu.Lock(); w.working, w.stale = false, true; w.mu.Unlock() }()
 	return fn()
 }
 
@@ -311,8 +282,6 @@ func (w *escutaWindow) act(ctx context.Context, path string, p Event) (Event, er
 		}
 		time.AfterFunc(300*time.Millisecond, w.quit)
 		return Event{}, nil
-	case "install":
-		return w.alone(func() (Event, error) { return Event{}, installListener(ctx) })
 	case "drive/connect":
 		return w.alone(func() (Event, error) { return Event{}, w.drive.connect(ctx) })
 	case "drive/restore":
@@ -419,7 +388,7 @@ func (w *escutaWindow) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		if !w.enter(r.URL.Query().Get("codigo")) {
 			h.Set("Content-Type", "text/plain; charset=utf-8")
 			out.WriteHeader(403)
-			_, _ = io.WriteString(out, "Este endereço já foi usado ou venceu. Abra de novo pelo menu de aplicativos ou com murilinho escuta open.")
+			_, _ = io.WriteString(out, "Este endereço já foi usado ou venceu. Abra de novo pelo menu de aplicativos.")
 			return
 		}
 		http.SetCookie(out, &http.Cookie{Name: "murilinho_escuta", Value: w.cookie, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
@@ -541,15 +510,13 @@ func (d escutaDesk) openWindow(ctx context.Context) error {
 	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		conn, err := net.DialTimeout("unix", socket, 2*time.Second)
 		if err != nil {
-			return errors.New("a janela está abrindo. Tente de novo em instantes")
+			return errors.New("o app está abrindo. Tente de novo em instantes")
 		}
 		defer conn.Close()
 		_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-		address, err := bufio.NewReader(conn).ReadString('\n')
-		if err != nil {
-			return errors.New("a janela aberta não respondeu")
+		if _, err = bufio.NewReader(conn).ReadString('\n'); err != nil {
+			return errors.New("o app aberto não respondeu")
 		}
-		openPage(strings.TrimSpace(address))
 		return nil
 	}
 	ctx, quit := context.WithCancel(ctx)
@@ -571,16 +538,14 @@ func (d escutaDesk) openWindow(ctx context.Context) error {
 			if err != nil {
 				return
 			}
-			_, _ = io.WriteString(conn, w.address()+"\n")
+			w.raise()
+			_, _ = io.WriteString(conn, "ok\n")
 			conn.Close()
 		}
 	}()
 	srv := &http.Server{Handler: w, ReadHeaderTimeout: 5 * time.Second}
 	go func() { _ = srv.Serve(l) }()
-	go w.watch(ctx)
-	go openPage(w.address()) // it may only return when the browser closes
-	fmt.Fprintln(d.out, "A janela está no navegador. Ctrl+C encerra.")
-	<-ctx.Done()
+	failed := w.native(ctx, d.app())
 	// What is being recorded is saved before leaving.
 	if w.tell(escutaFinish) == nil {
 		fmt.Fprintln(d.out, "Salvando a gravação.")
@@ -596,7 +561,72 @@ func (d escutaDesk) openWindow(ctx context.Context) error {
 	}
 	end, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	return srv.Shutdown(end)
+	_ = srv.Shutdown(end)
+	return failed
+}
+
+func (d escutaDesk) app() string { return filepath.Join(d.engine(), "escuta-janela") }
+
+const noLibrary = "falta a biblioteca que desenha o app. Instale libwebkit2gtk-4.1-0 (Ubuntu e Debian), webkit2gtk4.1 (Fedora) ou webkit2gtk-4.1 (Arch)"
+
+// opens tells why the app cannot open here. Without an address it only loads
+// its libraries and leaves.
+func (d escutaDesk) opens() error {
+	return appFailure(exec.Command(d.app()).Run())
+}
+
+func appFailure(err error) error {
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case !errors.As(err, &exit):
+		return errors.New("o app não está instalado. Rode murilinho escuta install")
+	case exit.ExitCode() == 127:
+		return errors.New(noLibrary)
+	case exit.ExitCode() == 3:
+		return errors.New("não há tela para abrir o app. No terminal, use murilinho escuta record")
+	case exit.ExitCode() == 2:
+		return nil // it opened and had nothing to show
+	}
+	return errors.New("o app fechou com erro")
+}
+
+// native runs the app until the owner closes it.
+func (w *escutaWindow) native(ctx context.Context, program string) error {
+	cmd := exec.Command(program)
+	// Closing the input asks the app to leave, even if this process dies.
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	if err = cmd.Start(); err != nil {
+		return appFailure(err)
+	}
+	// The address goes through the pipe, out of the list of processes.
+	if _, err = io.WriteString(in, w.address()+"\n"); err == nil {
+		w.mu.Lock()
+		w.front = in
+		w.mu.Unlock()
+	}
+	stop := context.AfterFunc(ctx, func() { in.Close() })
+	err = cmd.Wait()
+	stop()
+	w.mu.Lock()
+	w.front = nil
+	w.mu.Unlock()
+	return appFailure(err)
+}
+
+// raise brings the app to the front, if it is open.
+func (w *escutaWindow) raise() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.front == nil {
+		return false
+	}
+	_, err := io.WriteString(w.front, "mostrar\n")
+	return err == nil
 }
 
 const escutaIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#c01667"/><path d="M14 28v8M23 20v24M32 13v38M41 20v24M50 28v8" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>`

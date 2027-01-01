@@ -25,7 +25,7 @@ for name in "${files[@]}" "${code[@]}" go.mod go.sum schema.sql monitor.html esc
   cp "$name" "$stage/$src/"
 done
 mkdir -p "$stage/$src/escuta/linux/src" "$stage/$src/docs"
-for name in escuta/{Archive.swift,Audio.swift,Drive.swift,Seal.swift,Escuta.swift,Recognition.swift,Tests.swift,build.sh,Info.plist,linux/Cargo.toml,linux/Cargo.lock,linux/build.sh,linux/src/main.rs} docs/escuta.md; do
+for name in escuta/{Archive.swift,Audio.swift,Drive.swift,Seal.swift,Escuta.swift,Recognition.swift,Tests.swift,build.sh,Info.plist,linux/Cargo.toml,linux/Cargo.lock,linux/build.sh,linux/janela.c,linux/src/main.rs} docs/escuta.md; do
   [[ -f "$name" && ! -L "$name" ]] || exit 1
   cp "$name" "$stage/$src/$name"
 done
