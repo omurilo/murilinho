@@ -1,10 +1,62 @@
-# Murilinho Escuta · prévia para Mac
+# Murilinho Escuta
+
+Transcreve chamadas no próprio computador, deixa você revisar e prepara um pedido com esse contexto para o bot. Nenhum áudio sai da máquina para ser transcrito. **Só grave com o consentimento de todos.**
+
+| | Mac | Linux |
+| --- | --- | --- |
+| Requisitos | Apple Silicon e macOS 15 ou mais novo | x64 ou ARM, com PulseAudio ou PipeWire |
+| Como se usa | App com janela e barra de menus | Comandos no terminal |
+| Instalação | Vem com o controlador | `./murilinho escuta install` |
+| Captura | Só o aplicativo escolhido, com microfone opcional | Só o aplicativo escolhido, com microfone opcional |
+| Cópia direta no Google Drive | Sim, com rclone | Não. Exporte o arquivo cifrado e guarde onde quiser |
+| Texto assinado, conferido no painel | Sim | Sim |
+
+Em Mac Intel e em Windows ele não está disponível. Uma sessão só abre no computador em que foi gravada, porque a chave não sai dele.
+
+- [Linux](#linux) · [Mac](#mac) · [Selo e verificação](#selo-e-verificação)
+
+## Linux
+
+Precisa de `pactl`, `parec` e `paplay`, que vêm no pacote `pulseaudio-utils` das distribuições. Eles também falam com o PipeWire.
+
+```sh
+cd ~/.murilinho
+./murilinho escuta install   # baixa o transcritor e os modelos, perto de 35 MB
+./murilinho escuta record    # já dentro da chamada
+```
+
+1. **Entre na chamada antes.** O comando lista só os aplicativos que estão com som. Escolha o Slack, o Zoom, o Teams ou o navegador do Meet. Em navegador, o som de outras abas entra junto, então prefira uma janela só para a chamada.
+2. **Confirme o consentimento.** Com `--mic`, o seu microfone também é gravado, em uma trilha separada e independente do mudo da chamada. `--terms "Ana Prado, checkout"` ajuda com nomes e siglas. O idioma padrão é português; use `--lang en`, `es` ou `it` para os outros.
+3. **Acompanhe o texto.** Enter pausa e continua. `fim` ou Ctrl+C encerra. Ele também encerra quando o aplicativo fecha, depois de dois minutos sem nenhum som dele ou ao chegar a duas horas.
+4. **Revise:** `escuta show 1` mostra as frases numeradas, `escuta play 1 7` toca a sétima e `escuta review 1` abre o texto no seu editor. O original fica guardado.
+5. **Use no bot:** `escuta export 1 --request "crie os cards do que foi decidido"` grava o `pedido.txt`, assinado. Anexe na DM do bot. Nada é enviado sozinho.
+
+`escuta help` mostra todos os comandos, inclusive `delete` para apagar uma sessão.
+
+**Onde fica.** As sessões ficam em `~/.local/share/murilinho-escuta`, com áudio, texto e revisão cifrados (AES-GCM). As chaves vão para o chaveiro da sessão, se o programa `secret-tool` estiver instalado (pacote `libsecret-tools`) e houver um chaveiro ativo. Sem ele, ficam em arquivos com permissão só sua: protegem uma cópia da pasta de sessões, mas não de quem já usa a sua conta.
+
+**Quem pode gravar.** A gravação só começa em um terminal aberto por você, com o consentimento digitado. O painel mostra o estado, mas não inicia nada, porque qualquer programa do computador alcança o painel. Se o agente tentar gravar áudio por comando, o bot sempre pede a sua aprovação.
+
+**Limites.** Um aplicativo que abre o som em blocos grandes, como um tocador de música, pode perder o primeiro instante. Ruído e vozes sobrepostas geram erros. Testado no Ubuntu 24.04 com PulseAudio e som virtual. Ainda não testamos com PipeWire nem com cada aplicativo de chamada.
+
+### Compilar o transcritor
+
+Com Rust, `musl-tools`, `zip` e `file` instalados, rode em um Linux:
+
+```sh
+rustup target add x86_64-unknown-linux-musl
+./escuta/linux/build.sh escuta.zip
+```
+
+O script baixa o [TinyASR](https://github.com/dkaraush/tinyasr) em uma revisão fixa e gera um programa estático, sem rede e sem acesso a arquivos além dos modelos. O áudio entra pela entrada padrão e o texto sai pela saída padrão.
+
+## Mac
 
 App para Apple Silicon e macOS 15 ou posterior. Funciona com o controlador desligado. A transcrição roda no Mac com [TinyASR](https://github.com/dkaraush/tinyasr). A distribuição oficial do controlador inclui o app e os modelos. A primeira instalação e a inicialização após a atualização instalam o app em `~/Applications`. Se já existir em `/Applications` ou `~/Applications`, a cópia atual é mantida. Para tentar de novo, rode `./murilinho escuta install` na pasta do controlador. O comando funciona sem rede e não abre a captura.
 
 Abra o app uma vez para registrar os atalhos do painel. Ele tem assinatura ad hoc e não é notarizado. A captura de áudio e o microfone continuam dependendo das permissões do macOS. A integração direta com o Drive ainda requer rclone e autorização da conta.
 
-## Compilar separadamente para desenvolvimento
+### Compilar separadamente para desenvolvimento
 
 Com Xcode ou Command Line Tools recentes, Rust e Cargo instalados, rode na raiz dos fontes. Use uma pasta separada para as dependências. Revise a versão e as licenças do TinyASR e dos modelos antes de distribuir qualquer build.
 
@@ -18,7 +70,7 @@ open "escuta/.build/Murilinho Escuta.app"
 
 O teste usa a voz Luciana do macOS, sem microfone ou reunião. Omita `test` para só compilar. Por padrão a assinatura é ad hoc. Para uma identidade estável use `ESCUTA_SIGN_ID`. Ao recompilar, o macOS pode pedir acesso novamente. Abra o app uma vez para registrar o atalho do painel.
 
-## Durante a chamada
+### Durante a chamada
 
 1. Abra o huddle no Slack e confira o aplicativo selecionado. Para Teams ou Zoom, escolha o app correspondente. Para Meet, use um navegador dedicado. A captura por aplicativo pode incluir outras abas, notificações e chamadas do mesmo app. Silencie o que não deve entrar. Use fones.
 2. Combine a gravação com todos. Confira idioma, termos e microfone. O microfone é opcional e independente do mudo da chamada. Confirme o consentimento e inicie. Autorize a captura de áudio do sistema e, se escolhido, o microfone no macOS.
@@ -26,7 +78,7 @@ O teste usa a voz Luciana do macOS, sem microfone ou reunião. Omita `test` para
 4. Ouça os trechos, confira nomes, números e decisões e salve a revisão. O original é mantido. As trilhas distinguem microfone e reunião, sem identificar os demais participantes. Vozes sobrepostas e ruído podem gerar erros.
 5. Para usar como contexto, prepare um pedido no app ou exporte a revisão assinada. Anexe o TXT na DM do bot e escreva a instrução na mensagem. Só envie se o conteúdo puder ser processado pelo Slack e pelo motor escolhido.
 
-## Privacidade e espaço
+### Privacidade e espaço
 
 A biblioteca local fica em `~/Library/Application Support/Murilinho Escuta`. O áudio em blocos, texto e revisão usam AES-GCM com chave nas Chaves deste Mac. Sem a chave, inclusive em outro Mac, a cópia do Drive não basta para recuperar o conteúdo. Tamanhos e datas podem ser visíveis. O painel local lê apenas um indicador de estado temporário. Nenhuma gravação inicia pelo navegador.
 
@@ -34,7 +86,7 @@ Para guardar novas sessões no Drive, conecte sua conta no Google Drive para com
 
 Para compartilhar, exporte somente o texto revisado e escolha os destinatários no Drive ou na folha de compartilhamento. **TXT e pedidos exportados ficam legíveis**. Mantenha as cópias privadas até revisar. O app não altera permissões do Drive.
 
-## Google Drive direto
+### Google Drive direto
 
 Instale o [rclone](https://rclone.org/drive/) em `/opt/homebrew/bin` ou `/usr/local/bin`. Na área Escuta do painel local, use **Configurar Google Drive** ou abra **Google Drive direto** na biblioteca do app. Escolha **Conectar Google Drive** e autorize a conta desejada no navegador. A conta pode ser trocada pelo mesmo menu.
 

@@ -1,0 +1,17 @@
+[package]
+name = "escuta-asr"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+# O código do TinyASR fica ao lado, na revisão fixada em build.sh.
+[dependencies]
+tinyasr = { path = "tinyasr", features = ["c-api"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

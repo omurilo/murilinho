@@ -9,11 +9,11 @@ import (
 
 // Only the local panel can read this short-lived signal. Never return file contents.
 func escutaPhase(now time.Time) string {
-	home, err := os.UserHomeDir()
+	folder, err := escutaFolder()
 	if err != nil {
 		return "unknown"
 	}
-	path := filepath.Join(home, "Library", "Application Support", "Murilinho Escuta", "phase")
+	path := filepath.Join(folder, "phase")
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 16 {
 		return "unknown"

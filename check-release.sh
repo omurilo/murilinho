@@ -13,6 +13,7 @@ while IFS= read -r -d '' entry; do
   case "$path" in
     .github/workflows/release.yml|.githooks/pre-commit|.gitignore|LICENSE|NOTICE|README.md|RELEASE.md|SLACK.md|PERSONA.example.md|especialistas.md|slack-manifest.json|Instalar.command|instalar.sh|check-docs.sh|.github/workflows/docs.yml|package.sh|check-release.sh|schema.sql|go.mod|go.sum|monitor.html) ;;
     escuta/Drive.swift|escuta/Seal.swift|escuta/Audio.swift|escuta/Archive.swift|escuta/Escuta.swift|escuta/Recognition.swift|escuta/Tests.swift|escuta/build.sh|escuta/Info.plist) ;;
+    escuta/linux/Cargo.toml|escuta/linux/Cargo.lock|escuta/linux/build.sh|escuta/linux/src/main.rs) ;;
     *) [[ "$path" =~ ^[a-z][a-z0-9_]*\.go$ && "$path" != migration_test.go || "$path" =~ ^docs/[A-Za-z][A-Za-z0-9_-]*\.md$ || "$path" =~ ^docs/img/([a-z][a-z0-9-]*\.png|slack\.html|prints\.js)$ ]] || { echo "Arquivo fora da lista permitida no índice."; exit 1; } ;;
   esac
 done < "$tmp/index"

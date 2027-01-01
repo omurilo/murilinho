@@ -40,3 +40,11 @@ migration_test.go
 !/escuta/*.swift
 !/escuta/build.sh
 !/escuta/Info.plist
+!/escuta/linux/
+/escuta/linux/*
+!/escuta/linux/Cargo.toml
+!/escuta/linux/Cargo.lock
+!/escuta/linux/build.sh
+!/escuta/linux/src/
+/escuta/linux/src/*
+!/escuta/linux/src/main.rs

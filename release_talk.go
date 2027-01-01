@@ -237,6 +237,7 @@ var talkNever = []heldRule{
 	{gateRemote, heldRemote},
 	{gateAPI, heldRemote},
 	{gateMessage, heldSend},
+	{gateRecord, heldRecord},
 }
 
 // Files that change what the agent may do, or that run by themselves. A field
