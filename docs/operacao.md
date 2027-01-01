@@ -113,7 +113,12 @@ Só valem para a instalação local padrão: macOS ou Linux, em ARM ou x64, exec
 
 - Modos: `manual` (padrão) e `auto`. Canais: `estável` e `beta`, que inclui as prévias `-rc`. A consulta ao GitHub acontece a cada 6 horas.
 - Cada sistema tem o seu pacote, `murilinho-SISTEMA-ARQUITETURA.zip`. O nome faz parte do texto assinado, então um não passa pelo outro.
+- Se a versão nova não ficar de pé, a anterior volta e a atualização automática pausa. Depois de resolver, `murilinho update auto` religa.
 - O pacote é verificado por assinatura Ed25519 sobre a tag, o nome do arquivo e o SHA-256. A chave pública está em `release_key.go`.
 - Com pedidos em execução, a versão nova assume a fila na hora e a antiga termina só o que já estava fazendo. `status` mostra as duas, e `stop` para ambas. Se uma das versões não suportar essa passagem, a troca espera os trabalhos ativos. O túnel cai na troca.
 - Se a subida falhar, o anterior volta e o modo passa para `manual`.
 - `rollback` restaura `murilinho.previous` e também passa para `manual`. O banco não é restaurado; uma versão antiga demais para o esquema atual se recusa a iniciar.
+
+## Não inicia: "execução anterior não confirmada como encerrada"
+
+O serviço não começa enquanto uma execução do motor da vez anterior ainda roda, para não atender o mesmo pedido duas vezes. Cada execução deixa um marcador `engine.child*.pid`. Os que sobraram de execuções encerradas são limpos no início, mesmo que o número do processo já pertença a outro programa. Se a mensagem aparecer, ela diz qual processo ainda está vivo: espere ele terminar ou encerre-o.
