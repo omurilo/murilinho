@@ -205,7 +205,7 @@ func (a *attempt) instructions(ctx context.Context, history []Event) string {
 func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, err error) {
 	r, j := a.r, a.j
 	req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: a.instructions(ctx, history)}
-	if a.works != nil && j.Motor == "claude" {
+	if a.works != nil {
 		req.Agents = specialistAgents(req.Model, plannerModel(r.DB, j.Conversation, j.Motor))
 		req.Refuse = a.works.refuse
 	}

@@ -21,8 +21,8 @@ type ProviderRequest struct {
 	ReadOnly                            bool
 	Reader                              bool                       // delegated request: consult only, every action reaches the controller
 	Builder                             bool                       // delegated request that may also change code; always with Reader
-	Subagents                           string                     // model of Claude's subagents, empty keeps the model of the request
-	Agents                              string                     // definitions of Claude's own subagents, as JSON
+	Subagents                           string                     // model of the subagents, empty keeps the model of the request
+	Agents                              string                     // definitions of the agents of the specialists, as JSON
 	Refuse                              func(string, Event) string // why an action is out of the way of working, without ending the run
 	Investigation                       bool                       // context-only background task, no tools or durable session
 	Permission                          string

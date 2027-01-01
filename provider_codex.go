@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"time"
 )
@@ -13,7 +14,9 @@ type codexTransport struct {
 	turn, model string
 	explicit    bool
 	nextModels  []Event
-	base        map[string]int
+	base, spent map[string]map[string]int // by thread
+	children    map[string]*codexChild
+	notes       []Event
 }
 
 func safeProviderApproval(fn func(string, Event) bool, method string, p Event) (ok bool) {
@@ -34,12 +37,19 @@ func (c *codexTransport) server(ev Event) (bool, error) {
 		return false, nil
 	}
 	reply := Event{"id": id}
-	approved := false
+	approved, refused := false, false
 	if method == "item/commandExecution/requestApproval" || method == "item/fileChange/requestApproval" {
 		params := providerObject(ev["params"])
 		start := time.Now()
 		if !c.request.ReadOnly && !c.request.Investigation && params != nil && c.ctx.Err() == nil && c.matchesApproval(method, params) {
-			approved = (safeProviderApproval(c.request.Auto, method, params) || safeProviderApproval(c.request.Approve, method, params)) && c.ctx.Err() == nil
+			if method == codexFile {
+				if why := c.outOfReach(params); why != "" {
+					refused = true
+					c.refused++
+					c.notes = append(c.notes, Event{"threadId": params["threadId"], "turnId": params["turnId"], "why": why})
+				}
+			}
+			approved = !refused && (safeProviderApproval(c.request.Auto, method, params) || safeProviderApproval(c.request.Approve, method, params)) && c.ctx.Err() == nil
 		}
 		c.deadline = c.deadline.Add(time.Since(start))
 		c.alive()
@@ -58,7 +68,7 @@ func (c *codexTransport) server(ev Event) (bool, error) {
 	if err := c.write(reply); err != nil {
 		return true, err
 	}
-	if approved {
+	if approved || refused {
 		return true, nil
 	}
 	if err := c.observe(Event{"type": "permission.error", "message": "Aprovação humana necessária."}); err != nil {
@@ -81,6 +91,10 @@ func (c *codexTransport) rpc(method string, params Event) (Event, error) {
 		if ev == nil {
 			continue
 		}
+		if c.unmet(ev) {
+			c.pending = append(c.pending, ev)
+			continue
+		}
 		before := time.Now()
 		handled, err := c.server(ev)
 		if err != nil {
@@ -90,6 +104,7 @@ func (c *codexTransport) rpc(method string, params Event) (Event, error) {
 			until = until.Add(time.Since(before))
 			continue
 		}
+		c.learn(ev)
 		if providerNumber(ev["id"]) == c.id {
 			if ev["error"] != nil {
 				if method == "turn/steer" {
@@ -129,7 +144,6 @@ func (c *codexTransport) start(text string) error {
 		return err
 	}
 	first := c.turn == ""
-	c.files = make(map[string]any)
 	c.turn = providerObject(result["turn"]).str("id")
 	if c.turn == "" {
 		return providerFailure("protocol")
@@ -202,13 +216,6 @@ func (c *codexTransport) finish() (bool, error) {
 }
 
 func (c *codexTransport) item(method string, raw Event) error {
-	if raw.str("type") == "fileChange" && raw.str("id") != "" && c.files != nil {
-		if method == "item/started" {
-			c.files[raw.str("id")] = raw["changes"]
-		} else {
-			delete(c.files, raw.str("id"))
-		}
-	}
 	if c.request.Investigation {
 		switch raw.str("type") {
 		case "userMessage", "agentMessage", "reasoning", "contextCompaction":
@@ -276,8 +283,22 @@ func (s *providerStream) codex() error {
 	case modeAdmin:
 		params["approvalsReviewer"] = "user"
 	}
+	config := Event{}
+	if !s.request.ReadOnly && (s.request.Agents != "" || s.request.Subagents != "") {
+		dir, err := os.MkdirTemp("", "murilinho-agentes-")
+		if err != nil {
+			return providerFailure("transport_error")
+		}
+		defer os.RemoveAll(dir)
+		if config["agents"], err = codexAgents(dir, s.request.Agents, s.request.Subagents); err != nil {
+			return providerFailure("transport_error")
+		}
+	}
 	if len(s.request.Messages) > 0 {
-		params["config"] = Event{"mcp_servers": Event{messageServer: Event{"command": s.request.Messages[0], "args": s.request.Messages[1:], "tool_timeout_sec": int(messageWait.Seconds())}}}
+		config["mcp_servers"] = Event{messageServer: Event{"command": s.request.Messages[0], "args": s.request.Messages[1:], "tool_timeout_sec": int(messageWait.Seconds())}}
+	}
+	if len(config) > 0 {
+		params["config"] = config
 	}
 	if s.request.ReadOnly {
 		params["sandbox"] = "read-only"
@@ -332,6 +353,7 @@ func (s *providerStream) codex() error {
 	if err = c.start(s.request.Prompt); err != nil {
 		return err
 	}
+	waiting := false
 	for {
 		var ev Event
 		if len(c.pending) > 0 {
@@ -346,6 +368,12 @@ func (s *providerStream) codex() error {
 			if err != nil {
 				return err
 			}
+			c.learn(ev)
+		}
+		if c.unmet(ev) {
+			if err = c.meet(providerObject(ev["params"]).str("threadId")); err != nil {
+				return err
+			}
 		}
 		if handled, err := c.server(ev); err != nil {
 			return err
@@ -354,6 +382,29 @@ func (s *providerStream) codex() error {
 		}
 		method := ev.str("method")
 		p := providerObject(ev["params"])
+		c.follow(method, p)
+		if item := providerObject(p["item"]); panelIn(item.str("type"), "subAgentActivity", "collabAgentToolCall") {
+			ids, _ := item["receiverThreadIds"].([]any)
+			for _, id := range append(ids, item["agentThreadId"]) {
+				id, _ := id.(string)
+				if err = c.meet(id); err != nil {
+					return err
+				}
+			}
+		}
+		if c.children[p.str("threadId")] != nil {
+			if err = c.childEvent(p.str("threadId"), ev, p); err != nil {
+				return err
+			}
+		}
+		c.explain()
+		if waiting && !c.working() {
+			waiting = false
+			if err = c.start(gatherPrompt); err != nil {
+				return err
+			}
+			continue
+		}
 		if (p.str("threadId") == "" || p.str("threadId") == s.session) && (p.str("turnId") == "" || p.str("turnId") == c.turn) {
 			switch method {
 			case "item/started", "item/completed":
@@ -362,18 +413,7 @@ func (s *providerStream) codex() error {
 				}
 			case "thread/tokenUsage/updated":
 				if p.str("turnId") == c.turn {
-					u := providerObject(p["tokenUsage"])
-					total, last := providerUsage(u["total"]), providerUsage(u["last"])
-					if c.base == nil {
-						c.base = map[string]int{}
-						for k, v := range total {
-							c.base[k] = max(0, v-last[k])
-						}
-					}
-					for k, v := range total {
-						total[k] = max(0, v-c.base[k])
-					}
-					s.usage = total
+					c.spend(s.session, providerObject(p["tokenUsage"]))
 				}
 			case "error":
 				if p["willRetry"] != true {
@@ -385,9 +425,15 @@ func (s *providerStream) codex() error {
 					if turn.str("status") != "completed" {
 						return c.fail(turn["error"], "turn/completed")
 					}
-					if done, err := c.finish(); err != nil || done {
+					done, err := c.finish()
+					if err != nil {
 						return err
 					}
+					if done && !c.working() {
+						return nil
+					}
+					// Closing now would kill the subagents half way.
+					waiting = done
 				}
 			}
 		}

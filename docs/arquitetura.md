@@ -162,7 +162,7 @@ Quem não é o dono não tem sessão no motor. Por isso o histórico dessas pess
 
 Cada conversa tem uma sessão por motor (tabela `sessions`), então trocar de motor não mistura os históricos. O que acompanha a troca é o contexto compartilhado: ao fim de cada resposta, o motor devolve o bloco `murilinho_context_v1` com objetivo, resumo, decisões, concluídos, pendências e referências, que o controlador guarda em `shared_handoffs` e entrega ao próximo atendimento.
 
-Quando o Claude responde com subagentes ainda rodando, o pedido continua aberto: fechar o processo mataria os subagentes no meio. O Claude avisa quais tarefas estão vivas (`background_tasks_changed`) e abre um turno novo quando cada uma termina. O controlador publica só a última resposta. Comandos de shell em segundo plano não seguram o pedido, porque um servidor local nunca terminaria.
+Quando o Claude responde com subagentes ainda rodando, o pedido continua aberto: fechar o processo mataria os subagentes no meio. O Claude avisa quais tarefas estão vivas (`background_tasks_changed`) e abre um turno novo quando cada uma termina. O controlador publica só a última resposta. No Codex, cada subagente é uma thread do mesmo processo (`subAgentActivity`). O controlador acompanha só as que o pedido abriu e, quando a última termina, abre o turno que reúne os resultados (`provider_codex_agents.go`). Comandos de shell em segundo plano não seguram o pedido, porque um servidor local nunca terminaria.
 
 A execução para depois de 30 minutos sem nenhum evento do motor, ou de 3 horas no total. O tempo esperando aprovação do dono não conta. Consultas em paralelo têm limite total de 30 minutos. A causa é `run:time_limit`, que pode se repetir sem travar a retomada, e o aviso traz o botão **Continuar** (`timelimit.go`), que recoloca o pedido na fila sem conceder permissão.
 
@@ -176,7 +176,7 @@ O motor abre o trabalho quando o pedido tem mais de uma etapa, e conduz pelas fe
 | --- | --- |
 | `texto` | Palavra do motor. O painel mostra como declarado |
 | `plano` | Plano registrado e, quando é o caso, aprovado |
-| `revisao` | O agente `revisor` rodou nesta fase. No Codex, que não tem esse agente, vale como declarado |
+| `revisao` | O agente `revisor` rodou nesta fase, no Claude ou no Codex |
 | `pr` | PR aberta com CI verde, lida com `gh` |
 | `merge` | PR mergeada, lida com `gh` |
 | `dono` | Quem pediu respondeu depois que a fase começou |
@@ -185,7 +185,7 @@ O motor abre o trabalho quando o pedido tem mais de uma etapa, e conduz pelas fe
 
 **Fim da resposta.** Se o motor responde com o trabalho pela metade e sem dizer o que espera, ele ganha mais um turno para continuar ou registrar a espera (`settle`, em `specialist_run.go`). É só um por pedido.
 
-**Permissões.** Trabalho, fase e plano aprovado não liberam nenhuma ação. Um especialista que só lê tem a edição de arquivos do projeto recusada no Claude. Cada pessoa tem os seus trabalhos na thread, e quem tem acesso delegado só usa os especialistas que o campo `delegado` permite. O operador é só do dono.
+**Permissões.** Trabalho, fase e plano aprovado não liberam nenhuma ação. Um especialista que só lê tem a edição de arquivos do projeto recusada. Os agentes `revisor` e `planejador` também não editam. No Claude, a ferramenta nem é oferecida. No Codex, o controlador recusa a edição quando ela pede aprovação, o que não acontece na sua área de trabalho no modo admin, e um comando de shell segue o gate nos dois motores. As aprovações de um subagente passam pelas mesmas regras do pedido. Cada pessoa tem os seus trabalhos na thread, e quem tem acesso delegado só usa os especialistas que o campo `delegado` permite. O operador é só do dono.
 
 ### O que leva a revisão
 

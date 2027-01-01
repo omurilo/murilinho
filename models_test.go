@@ -214,16 +214,15 @@ func TestSubagentModel(t *testing.T) {
 			t.Error(text, key)
 			continue
 		}
-		if slot, m := modelTarget(key, "codex", m); slot != subagents || m[2]+"|"+m[3] != want {
+		if slot, m := modelTarget(key, "codex", m); slot != "codex"+subagents || m[2]+"|"+m[3] != want {
 			t.Error(text, slot, m)
 		}
 	}
 	if key, _ := matchCommand("modelo subagentes do projeto novo"); key != "" {
 		t.Error("plain text taken as a command", key)
 	}
-	// Codex is the current engine: the choice still belongs to Claude.
 	db := fixture(t)
-	if _, err := db.Exec("DELETE FROM jobs; INSERT OR REPLACE INTO config VALUES('motor','codex')"); err != nil {
+	if _, err := db.Exec("DELETE FROM jobs; INSERT OR REPLACE INTO config VALUES('motor','claude')"); err != nil {
 		t.Fatal(err)
 	}
 	r, id := Runtime{DB: db}, int64(20)
@@ -236,7 +235,7 @@ func TestSubagentModel(t *testing.T) {
 		for k, v := range who {
 			e[k] = v
 		}
-		if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending','codex',1,1)", id, e.key(), panelJSON(e), e.conversation()); err != nil {
+		if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending','claude',1,1)", id, e.key(), panelJSON(e), e.conversation()); err != nil {
 			t.Fatal(err)
 		}
 		panelDo(t, db, func(tx *sql.Tx) error { return classify(tx, id, e, 1) })
@@ -328,5 +327,22 @@ func TestModelLists(t *testing.T) {
 	}
 	if _, err := claudeModels(context.Background(), bin("mudo", "exit 1")); err == nil {
 		t.Fatal("no answer must be an error")
+	}
+}
+
+// Each engine keeps its own choice, and nobody having chosen means the model of
+// the request.
+func TestHelperModelsByEngine(t *testing.T) {
+	db := fixture(t)
+	if _, err := db.Exec("INSERT OR REPLACE INTO config VALUES('model_claude:sub','haiku'),('model_codex:plan','gpt-9-astra')"); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ motor, sub, plan string }{{"claude", "haiku", ""}, {"codex", "", "gpt-9-astra"}} {
+		if sub, plan := subagentModel(db, "x", c.motor), plannerModel(db, "x", c.motor); sub != c.sub || plan != c.plan {
+			t.Fatal(c.motor, sub, plan)
+		}
+		if out := modelStatus(db, "x", c.motor); !strings.Contains(out, "Subagentes nesta conversa") || !strings.Contains(out, "o mesmo do pedido") {
+			t.Fatal(out)
+		}
 	}
 }

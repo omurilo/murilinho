@@ -498,8 +498,10 @@ func TestSpecialistModels(t *testing.T) {
 		t.Fatal(args)
 	}
 	for slot, want := range map[string]string{subagents: "dos subagentes", planners: "do planejamento"} {
-		if who, _ := helperWords(slot); who != want || modelEngine(slot) != "claude" {
-			t.Fatal(slot)
+		for _, motor := range []string{"claude", "codex"} {
+			if who, _ := helperWords(motor + slot); who != want || modelEngine(motor+slot) != motor {
+				t.Fatal(motor, slot)
+			}
 		}
 	}
 }

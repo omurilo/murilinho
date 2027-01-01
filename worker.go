@@ -45,7 +45,7 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 		p += narratePrompt
 		p += "\nEm esperas longas, informe no status temporário a última observação, o que falta e a próxima verificação. Atualize quando mudar ou em cerca de 60 s sem novidade. Para isso, limite cada janela de observação, sem interromper a operação em curso. Não envie mensagens extras."
 	}
-	if j.Motor == "claude" && !j.Background {
+	if !j.Background {
 		p += agentsPrompt
 	}
 	if j.Background {
