@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -215,7 +216,7 @@ func TestMessageRelay(t *testing.T) {
 	in, feed := io.Pipe()
 	answers, out := io.Pipe()
 	done := make(chan error, 1)
-	go func() { done <- serveMessages(ctx, m.db, 5, in, out) }()
+	go func() { done <- serveMessages(ctx, m.db, 5, false, in, out) }()
 	reader := json.NewDecoder(answers)
 	ask := func(method string, params Event) Event {
 		t.Helper()
@@ -250,7 +251,7 @@ func TestMessageRelay(t *testing.T) {
 	line := jsonText(Event{"id": 1, "method": "tools/call", "params": Event{"name": messageSend, "arguments": Event{"destino": "CGERAL0001", "texto": "oi"}}}) + "\n"
 	in2, feed2 := io.Pipe()
 	go func() { _, _ = io.WriteString(feed2, line); time.Sleep(300 * time.Millisecond); feed2.Close() }()
-	if err := serveMessages(ctx, m.db, 5, in2, &buf); err != nil || !strings.Contains(buf.String(), "já terminou") || len(posts(*calls)) != 1 {
+	if err := serveMessages(ctx, m.db, 5, false, in2, &buf); err != nil || !strings.Contains(buf.String(), "já terminou") || len(posts(*calls)) != 1 {
 		t.Fatal(buf.String(), err)
 	}
 }
@@ -453,5 +454,34 @@ func TestMessageFile(t *testing.T) {
 	}
 	if _, err := m.handle(context.Background(), 10, sendRequest(Event{"destino": "CGERAL0001", "texto": "oi", "arquivo": "plano.html"})); err == nil || !strings.Contains(err.Error(), "Mensagem enviada") || !strings.Contains(err.Error(), "não foi") || strings.Contains(err.Error(), "Nada foi enviado") {
 		t.Fatal(err)
+	}
+}
+
+// The tool server runs as its own process, without the identity of the
+// profile. This runs the real one: in the test process the owner is loaded.
+func TestToolServerProcess(t *testing.T) {
+	db, root, _ := panelFixture(t)
+	if _, err := db.Exec("INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(5,1,0,1,1,'x')"); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "murilinho")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatal(err, string(out))
+	}
+	for only, want := range map[bool]int{false: 10, true: 3} {
+		args := messageCommand(bin, root, 5, only)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
+		cmd.Stdin = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n")
+		out, err := cmd.Output()
+		cancel()
+		if err != nil {
+			t.Fatal(only, err)
+		}
+		tools := slackItems(obj(panelDecode(string(out))["result"])["tools"])
+		names := jsonText(tools)
+		if len(tools) != want || strings.Contains(names, `"`+messageSend+`"`) == only || strings.Contains(names, `"`+reminderSet+`"`) == only {
+			t.Fatal(only, len(tools), names)
+		}
 	}
 }

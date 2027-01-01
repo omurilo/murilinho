@@ -75,23 +75,21 @@ func messageTool(method, name string) bool {
 	return ok && (workTool(tool) || panelIn(tool, messageFind, messageSend, messageEdit, messageDelete, reminderSet, reminderList, reminderCancel))
 }
 
-func messageCommand(bin, root string, run int64) []string {
-	return []string{bin, "mcp", root, fmt.Sprint(run)}
-}
+// The tool server is another process and does not know who the owner is, so the
+// controller tells it when the run belongs to another person. This only trims
+// the list: the controller refuses the other tools by itself.
+const onlyWorkArg = "trabalhos"
 
-// onlyWorks reports a run of another person, who gets the work tools alone.
-// This only trims the list: the controller refuses the others by itself.
-func onlyWorks(db *sql.DB, run int64) bool {
-	var raw string
-	if db.QueryRow("SELECT j.event FROM job_runs r JOIN jobs j ON j.id=r.job_id WHERE r.id=?", run).Scan(&raw) != nil {
-		return true
+func messageCommand(bin, root string, run int64, onlyWork bool) []string {
+	out := []string{bin, "mcp", root, fmt.Sprint(run)}
+	if onlyWork {
+		out = append(out, onlyWorkArg)
 	}
-	e := panelDecode(raw)
-	return !slackOwnerRequest(e) && !e.ownerPresent()
+	return out
 }
 
 // serveMessages is a minimal MCP server over stdio.
-func serveMessages(ctx context.Context, db *sql.DB, run int64, in io.Reader, out io.Writer) error {
+func serveMessages(ctx context.Context, db *sql.DB, run int64, onlyWork bool, in io.Reader, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -119,7 +117,7 @@ func serveMessages(ctx context.Context, db *sql.DB, run int64, in io.Reader, out
 		case "ping":
 			reply(id, "result", Event{})
 		case "tools/list":
-			reply(id, "result", Event{"tools": messageTools(onlyWorks(db, run))})
+			reply(id, "result", Event{"tools": messageTools(onlyWork)})
 		case "tools/call":
 			wg.Add(1)
 			go func() {
