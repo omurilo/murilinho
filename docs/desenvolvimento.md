@@ -62,6 +62,8 @@ Por causa da terceira regra, exemplos e testes usam identificadores fictícios, 
 
 O script recusa rodar se houver arquivos de perfil na pasta do código. Ele roda `go vet` e `go test`, compila para os quatro alvos sem CGO, e confere o formato e os metadados de cada executável. O Escuta só entra no do Mac com Apple Silicon.
 
+As imagens da janela do Escuta vêm de `MURILINHO_DEMO_ESCUTA=1 go test -v -run TestDemoWindow -timeout 1h .`, com sessões inventadas.
+
 Da pasta `docs/`, só o guia do Escuta vai no pacote de código.
 
 ## CI e release

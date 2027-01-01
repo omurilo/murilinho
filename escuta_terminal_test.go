@@ -365,7 +365,7 @@ func TestPlaceListener(t *testing.T) {
 // The engine must not turn on a microphone without the owner knowing.
 func TestRecordingAsks(t *testing.T) {
 	for command, held := range map[string]bool{
-		"~/.murilinho/murilinho escuta record --app Slack": true, "script -qc './murilinho escuta gravar' x": true, "parec --raw > /tmp/a": true,
+		"~/.murilinho/murilinho escuta record --app Slack": true, "script -qc './murilinho escuta gravar' x": true, "parec --raw > /tmp/a": true, "./murilinho escuta open": true,
 		"pw-record /tmp/a.wav": true, "ffmpeg -f pulse -i default /tmp/a.wav": true, "ffmpeg -i video.mp4 som.wav": false, "go test -run Escuta": false, "git log --grep escuta": false,
 	} {
 		if got := gateRecord.MatchString(command); got != held {

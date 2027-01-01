@@ -4,6 +4,7 @@
 !go.sum
 !schema.sql
 !monitor.html
+!/escuta.html
 !README.md
 !/PERSONA.example.md
 !/especialistas.md

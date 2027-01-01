@@ -78,7 +78,7 @@ var gateNever = append([]*regexp.Regexp{
 }, gateOutward...)
 
 // Listening to the room or to a call is never ordinary work.
-var gateRecord = regexp.MustCompile(`(?i)\bescuta["']?\s+["']?(record|gravar)\b|(^|[\n;|&(/\s])(parec|parecord|pw-record|pw-cat|arecord)\s|\b(ffmpeg|sox|rec|gst-launch-1\.0)\b[^\n;|&]*(pulse|alsa|avfoundation|coreaudio)`)
+var gateRecord = regexp.MustCompile(`(?i)\bescuta["']?\s+["']?(record|gravar|open|abrir)\b|(^|[\n;|&(/\s])(parec|parecord|pw-record|pw-cat|arecord)\s|\b(ffmpeg|sox|rec|gst-launch-1\.0)\b[^\n;|&]*(pulse|alsa|avfoundation|coreaudio)`)
 
 // Changes on other systems. A conversation release does not cover them either.
 var (

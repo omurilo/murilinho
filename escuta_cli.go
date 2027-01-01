@@ -28,7 +28,8 @@ import (
 const escutaUsage = `Murilinho Escuta · transcreve chamadas neste computador
 
   escuta install            baixar e instalar o transcritor
-  escuta record             gravar e transcrever um aplicativo
+  escuta open               abrir a janela, no navegador
+  escuta record             gravar e transcrever um aplicativo, no terminal
       --app NOME            aplicativo que está com som
       --mic                 gravar também o microfone, em trilha separada
       --lang pt|en|es|it    idioma da chamada (pt)
@@ -41,12 +42,17 @@ const escutaUsage = `Murilinho Escuta · transcreve chamadas neste computador
       --request "TEXTO"     incluir um pedido para o bot
       --out ARQUIVO         onde gravar
       --pack ARQUIVO        gravar também a cópia cifrada da sessão
+  escuta restore ARQUIVO    trazer de volta uma cópia cifrada feita neste computador
+  escuta drive connect      conectar o Google Drive, com o rclone
+  escuta drive list         cópias que estão no Drive
+  escuta drive save N       enviar uma cópia cifrada da sessão
+  escuta drive restore N    trazer de volta a cópia N da lista
   escuta key                chave pública, para outros conferirem a sua assinatura
   escuta delete N           apagar uma sessão
 
 Só grave com o consentimento de todos.`
 
-var escutaAction = map[string]string{"gravar": "record", "listar": "list", "sessoes": "list", "ver": "show", "ouvir": "play", "revisar": "review", "exportar": "export", "chave": "key", "apagar": "delete", "instalar": "install"}
+var escutaAction = map[string]string{"gravar": "record", "listar": "list", "sessoes": "list", "ver": "show", "ouvir": "play", "revisar": "review", "exportar": "export", "chave": "key", "apagar": "delete", "instalar": "install", "abrir": "open", "restaurar": "restore"}
 
 // escutaDesk is the terminal version of the Escuta.
 type escutaDesk struct {
@@ -80,8 +86,11 @@ func escutaCLI(ctx context.Context, args []string) error {
 		return err
 	}
 	d := escutaDesk{folder: folder, keys: newEscutaKeys(folder), in: bufio.NewReader(os.Stdin), out: os.Stdout, tty: term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))}
-	if action == "record" {
+	switch action {
+	case "record":
 		return d.record(args[1:])
+	case "open":
+		return d.openWindow(ctx)
 	}
 	return d.manage(ctx, action, args[1:])
 }
@@ -114,19 +123,8 @@ func (d escutaDesk) record(args []string) error {
 	if !d.tty {
 		return errors.New("grave a partir de um terminal aberto por você")
 	}
-	if !panelIn(*lang, "pt", "en", "es", "it") {
-		return errors.New("idioma disponível: pt, en, es ou it")
-	}
-	if len(*terms) > 500 {
-		return errors.New("use até 500 letras em --terms")
-	}
-	for _, name := range []string{"pactl", "parec"} {
-		if _, err := exec.LookPath(name); err != nil {
-			return errors.New("falta o programa " + name + ". Ele vem no pacote pulseaudio-utils")
-		}
-	}
-	if !exists(filepath.Join(d.engine(), "escuta-asr")) {
-		return errors.New("o transcritor não está instalado. Rode murilinho escuta install")
+	if err := d.ready(*lang, *terms); err != nil {
+		return err
 	}
 	ctx := context.Background()
 	name, err := d.choose(ctx, *app)
@@ -141,20 +139,11 @@ func (d escutaDesk) record(args []string) error {
 	if answer := strings.ToLower(d.ask("Todas as pessoas da chamada sabem e concordam? Digite sim: ")); answer != "sim" {
 		return errors.New("nada foi gravado")
 	}
-	key, err := d.keys.get("archive-v1", true)
+	c, err := d.prepare(ctx, name, *lang, *terms, *mic)
 	if err != nil {
 		return err
 	}
-	asr, err := startTranscriber(ctx, d.engine(), *lang, *terms)
-	if err != nil {
-		return err
-	}
-	archive, err := createEscuta(d.folder, key)
-	if err != nil {
-		return err
-	}
-	c := &capture{archive: archive, asr: asr, app: name, mic: *mic, streams: listStreams, news: streamNews, alive: processAlive, phase: d.phase,
-		rec: escutaRecording{Created: float64(time.Now().Unix() - escutaEpoch), Source: name}}
+	c.phase = d.phase
 	width := 80
 	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 20 {
 		width = w
@@ -168,9 +157,6 @@ func (d escutaDesk) record(args []string) error {
 			partial = "…" + string(r[len(r)-width+5:])
 		}
 		fmt.Fprintf(d.out, "\r\033[K\033[2m%s\033[0m", partial)
-	}
-	if err = archive.save(c.rec); err != nil {
-		return err
 	}
 	commands := make(chan escutaCommand)
 	go func() {
@@ -199,18 +185,80 @@ func (d escutaDesk) record(args []string) error {
 	return nil
 }
 
-func (d escutaDesk) choose(ctx context.Context, want string) (string, error) {
+// ready checks what a recording needs before anyone is asked for anything.
+func (d escutaDesk) ready(lang, terms string) error {
+	if !panelIn(lang, "pt", "en", "es", "it") {
+		return errors.New("idioma disponível: pt, en, es ou it")
+	}
+	if len(terms) > 500 {
+		return errors.New("use até 500 letras nos nomes e termos")
+	}
+	for _, name := range []string{"pactl", "parec"} {
+		if _, err := exec.LookPath(name); err != nil {
+			return errors.New("falta o programa " + name + ". Ele vem no pacote pulseaudio-utils")
+		}
+	}
+	if !exists(filepath.Join(d.engine(), "escuta-asr")) {
+		return errors.New("o transcritor não está instalado. Rode murilinho escuta install")
+	}
+	return nil
+}
+
+// prepare opens a new session and the transcriber for it.
+func (d escutaDesk) prepare(ctx context.Context, app, lang, terms string, mic bool) (*capture, error) {
+	key, err := d.keys.get("archive-v1", true)
+	if err != nil {
+		return nil, err
+	}
+	asr, err := startTranscriber(ctx, d.engine(), lang, terms)
+	if err != nil {
+		return nil, err
+	}
+	archive, err := createEscuta(d.folder, key)
+	if err != nil {
+		return nil, err
+	}
+	c := &capture{archive: archive, asr: asr, app: app, mic: mic, streams: listStreams, news: streamNews, alive: processAlive,
+		rec: escutaRecording{Created: float64(time.Now().Unix() - escutaEpoch), Source: app}}
+	return c, archive.save(c.rec)
+}
+
+// begin is prepare for the window, which brings the name of the application.
+func (d escutaDesk) begin(ctx context.Context, app, lang, terms string, mic bool) (*capture, error) {
+	if err := d.ready(lang, terms); err != nil {
+		return nil, err
+	}
+	names, err := soundApps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(names, app) {
+		return nil, errors.New("esse aplicativo não está mais com som. Atualize a lista")
+	}
+	return d.prepare(ctx, app, lang, terms, mic)
+}
+
+// soundApps names the applications that have sound now.
+func soundApps(ctx context.Context) ([]string, error) {
 	list, err := listStreams(ctx)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	var names []string
+	names := []string{}
 	for _, s := range list {
 		if !slices.Contains(names, s.name()) {
 			names = append(names, s.name())
 		}
 	}
 	slices.Sort(names)
+	return names, nil
+}
+
+func (d escutaDesk) choose(ctx context.Context, want string) (string, error) {
+	names, err := soundApps(ctx)
+	if err != nil {
+		return "", err
+	}
 	if len(names) == 0 {
 		return "", errors.New("nenhum aplicativo está com som agora. Entre na chamada e rode de novo")
 	}
@@ -241,8 +289,16 @@ func (d escutaDesk) manage(ctx context.Context, action string, args []string) er
 		fmt.Fprintln(d.out, base64.StdEncoding.EncodeToString(signer.Public().(ed25519.PublicKey)))
 		return nil
 	}
-	if !panelIn(action, "list", "show", "play", "review", "export", "delete") {
+	if !panelIn(action, "list", "show", "play", "review", "export", "delete", "restore", "drive") {
 		return errors.New("comando desconhecido. Veja murilinho escuta help")
+	}
+	if action == "drive" && len(args) > 0 && args[0] == "connect" {
+		fmt.Fprintln(d.out, "Escolha a conta no navegador que vai abrir.")
+		if err := newEscutaDrive(d.folder).connect(ctx); err != nil {
+			return err
+		}
+		fmt.Fprintln(d.out, "Google Drive conectado.")
+		return nil
 	}
 	key, err := d.keys.get("archive-v1", false)
 	if err != nil {
@@ -271,6 +327,23 @@ func (d escutaDesk) manage(ctx context.Context, action string, args []string) er
 			fmt.Fprintf(d.out, "%d não abriram com a chave desta instalação.\n", broken)
 		}
 		return nil
+	}
+	if action == "restore" {
+		if len(args) != 1 {
+			return errors.New("informe o arquivo .mespack")
+		}
+		f, err := os.Open(args[0])
+		if err != nil {
+			return errors.New("não consegui abrir " + args[0])
+		}
+		defer f.Close()
+		if _, err = restoreEscuta(f, d.folder, key); err == nil {
+			fmt.Fprintln(d.out, "Sessão restaurada.")
+		}
+		return err
+	}
+	if action == "drive" {
+		return d.driveAction(ctx, args, ids, key)
 	}
 	if len(args) == 0 {
 		return errors.New("informe o número da sessão, como em murilinho escuta " + action + " 1")
@@ -307,9 +380,55 @@ func (d escutaDesk) manage(ctx context.Context, action string, args []string) er
 	return os.RemoveAll(archive.dir)
 }
 
+func (d escutaDesk) driveAction(ctx context.Context, args, ids []string, key []byte) error {
+	drive := newEscutaDrive(d.folder)
+	action, n := "", 0
+	if len(args) > 0 {
+		action = args[0]
+	}
+	if len(args) > 1 {
+		n, _ = strconv.Atoi(args[1])
+	}
+	switch action {
+	case "save":
+		if n < 1 || n > len(ids) {
+			return errors.New("informe o número da sessão, de escuta list")
+		}
+		a, err := openEscuta(d.folder, ids[n-1], key)
+		if err != nil {
+			return err
+		}
+		if err = drive.save(ctx, a); err == nil {
+			fmt.Fprintln(d.out, "Cópia cifrada enviada. Ela só abre com a chave deste computador.")
+		}
+		return err
+	case "list", "restore":
+		names, err := drive.list(ctx)
+		if err != nil {
+			return err
+		}
+		if action == "list" {
+			for i, name := range names {
+				fmt.Fprintf(d.out, "%d. enviada em %s\n", i+1, driveWhen(name).Format("02/01/2006 15:04"))
+			}
+			if len(names) == 0 {
+				fmt.Fprintln(d.out, "Nenhuma cópia no Drive.")
+			}
+			return nil
+		}
+		if n < 1 || n > len(names) {
+			return errors.New("informe o número da cópia, de escuta drive list")
+		}
+		if _, err = drive.restore(ctx, names[n-1], key); err == nil {
+			fmt.Fprintln(d.out, "Sessão restaurada.")
+		}
+		return err
+	}
+	return errors.New("use escuta drive connect, list, save N ou restore N")
+}
+
 func (d escutaDesk) play(ctx context.Context, a *escutaArchive, r escutaRecording, args []string) error {
-	ordered := slices.Clone(r.Phrases)
-	slices.SortStableFunc(ordered, func(x, y escutaPhrase) int { return int((x.Start - y.Start) * 1000) })
+	ordered := orderedPhrases(r)
 	n := 0
 	if len(args) > 0 {
 		n, _ = strconv.Atoi(args[0])
@@ -454,8 +573,22 @@ func installListener(ctx context.Context) error {
 	if err = placeListener(folder, data); err != nil {
 		return err
 	}
-	fmt.Println("Pronto. Entre na chamada e rode murilinho escuta record.")
+	if exe, err := os.Executable(); err == nil {
+		if err = placeShortcut(filepath.Dir(folder), exe); err != nil {
+			fmt.Println("Não consegui criar o atalho no menu. Use murilinho escuta open.")
+		}
+	}
+	fmt.Println("Pronto. Abra Murilinho Escuta no menu de aplicativos ou rode murilinho escuta open.")
 	return nil
+}
+
+// listenerVersion changes only when the transcriber or its models change, so
+// an ordinary update does not download them again.
+const listenerVersion = "1"
+
+func listenerOld(folder string) bool {
+	b, err := os.ReadFile(filepath.Join(folder, "motor", "versao"))
+	return exists(filepath.Join(folder, "motor", "escuta-asr")) && (err != nil || strings.TrimSpace(string(b)) != listenerVersion)
 }
 
 func placeListener(folder string, data []byte) error {
@@ -493,6 +626,9 @@ func placeListener(folder string, data []byte) error {
 	}
 	if len(seen) != len(listenerFiles) {
 		return errors.New("pacote incompleto do transcritor")
+	}
+	if err = os.WriteFile(filepath.Join(stage, "versao"), []byte(listenerVersion+"\n"), 0600); err != nil {
+		return err
 	}
 	target, old := filepath.Join(folder, "motor"), filepath.Join(folder, ".motor-anterior")
 	if err = os.RemoveAll(old); err != nil {

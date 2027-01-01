@@ -5,10 +5,10 @@ Transcreve chamadas no próprio computador, deixa você revisar e prepara um ped
 | | Mac | Linux |
 | --- | --- | --- |
 | Requisitos | Apple Silicon e macOS 15 ou mais novo | x64 ou ARM, com PulseAudio ou PipeWire |
-| Como se usa | App com janela e barra de menus | Comandos no terminal |
-| Instalação | Vem com o controlador | `./murilinho escuta install` |
+| Como se usa | App com janela e barra de menus | Janela no navegador, ou comandos no terminal |
+| Instalação | Vem com o controlador | O instalador pergunta. Depois, `./murilinho escuta install` |
 | Captura | Só o aplicativo escolhido, com microfone opcional | Só o aplicativo escolhido, com microfone opcional |
-| Cópia direta no Google Drive | Sim, com rclone | Não. Exporte o arquivo cifrado e guarde onde quiser |
+| Cópia direta no Google Drive | Sim, com rclone | Sim, com rclone |
 | Texto assinado, conferido no painel | Sim | Sim |
 
 Em Mac Intel e em Windows ele não está disponível. Uma sessão só abre no computador em que foi gravada, porque a chave não sai dele.
@@ -19,25 +19,60 @@ Em Mac Intel e em Windows ele não está disponível. Uma sessão só abre no co
 
 Precisa de `pactl`, `parec` e `paplay`, que vêm no pacote `pulseaudio-utils` das distribuições. Eles também falam com o PipeWire.
 
+O instalador do Murilinho pergunta se você quer transcrever chamadas e já baixa o que falta, perto de 35 MB. Para instalar depois:
+
 ```sh
 cd ~/.murilinho
-./murilinho escuta install   # baixa o transcritor e os modelos, perto de 35 MB
-./murilinho escuta record    # já dentro da chamada
+./murilinho escuta install
 ```
 
-1. **Entre na chamada antes.** O comando lista só os aplicativos que estão com som. Escolha o Slack, o Zoom, o Teams ou o navegador do Meet. Em navegador, o som de outras abas entra junto, então prefira uma janela só para a chamada.
-2. **Confirme o consentimento.** Com `--mic`, o seu microfone também é gravado, em uma trilha separada e independente do mudo da chamada. `--terms "Ana Prado, checkout"` ajuda com nomes e siglas. O idioma padrão é português; use `--lang en`, `es` ou `it` para os outros.
-3. **Acompanhe o texto.** Enter pausa e continua. `fim` ou Ctrl+C encerra. Ele também encerra quando o aplicativo fecha, depois de dois minutos sem nenhum som dele ou ao chegar a duas horas.
-4. **Revise:** `escuta show 1` mostra as frases numeradas, `escuta play 1 7` toca a sétima e `escuta review 1` abre o texto no seu editor. O original fica guardado.
-5. **Use no bot:** `escuta export 1 --request "crie os cards do que foi decidido"` grava o `pedido.txt`, assinado. Anexe na DM do bot. Nada é enviado sozinho.
+Quando uma versão nova do controlador precisa de outro transcritor, ele o atualiza sozinho ao iniciar. Isso só vale para quem já instalou.
 
-`escuta help` mostra todos os comandos, inclusive `delete` para apagar uma sessão.
+### Na janela
+
+Abra **Murilinho Escuta** no menu de aplicativos ou rode `./murilinho escuta open`. A janela é uma página no seu navegador.
+
+![Janela do Escuta gravando uma chamada](img/escuta-gravando.png)
+
+1. **Entre na chamada antes.** A lista mostra só os aplicativos que estão com som. Em navegador, o som de outras abas entra junto, então prefira uma janela só para a chamada.
+2. **Confirme que todos sabem e concordam.** O microfone é opcional, vai em uma trilha separada e não segue o mudo da chamada. Informar nomes e siglas ajuda a transcrição.
+3. **Acompanhe, pause e encerre.** A gravação também termina quando o aplicativo fecha, depois de dois minutos sem nenhum som dele, ao chegar a duas horas ou com a janela fechada por cinco minutos.
+4. **Confira.** Cada frase tem um botão para ouvir. Em **Corrigir o texto** você salva uma revisão, e o original continua guardado.
+5. **Use no bot.** **Baixar o pedido** gera um arquivo assinado. Anexe na DM do bot. Nada é enviado sozinho.
+
+![Conferência de uma sessão gravada](img/escuta-revisao.png)
+
+Sem gravação e sem nenhuma página aberta, o Escuta se encerra depois de dez minutos.
+
+### No terminal
+
+```sh
+./murilinho escuta record        # já dentro da chamada
+./murilinho escuta show 1        # frases numeradas
+./murilinho escuta play 1 7      # ouvir a sétima
+./murilinho escuta review 1      # corrigir no seu editor
+./murilinho escuta export 1 --request "crie os cards do que foi decidido"
+```
+
+Enter pausa e continua. `fim` ou Ctrl+C encerra. `--mic` inclui o microfone, `--terms "Ana Prado, checkout"` ajuda com nomes e `--lang en`, `es` ou `it` troca o idioma. `escuta help` mostra todos os comandos.
+
+### Cópias e Google Drive
+
+A cópia cifrada (`.mespack`) guarda a sessão inteira: áudio, texto e revisão. Na janela, use **Baixar cópia cifrada** e, para trazer de volta, **Cópias e Google Drive**. No terminal, `escuta export 1 --pack sessao.mespack` e `escuta restore sessao.mespack`.
+
+Para usar o Drive, instale o [rclone](https://rclone.org/drive/) e conecte sua conta pela janela ou com `escuta drive connect`. A autorização acontece no navegador. Depois, `escuta drive save 1` envia, `escuta drive list` mostra as cópias e `escuta drive restore 1` traz de volta a primeira da lista.
+
+- O acesso pedido é o `drive.file`, que só enxerga arquivos criados pelo próprio rclone. A autorização fica em `drive.conf`, na pasta do Escuta, legível só por você. O seu rclone de uso geral não é usado nem alterado.
+- A restauração confere cada parte com a chave e nunca substitui uma sessão que já existe.
+- **A cópia só abre no computador que gravou.** A chave não vai junto. Ela serve para liberar espaço ou desfazer uma exclusão, não para trocar de máquina.
+
+### Segurança
 
 **Onde fica.** As sessões ficam em `~/.local/share/murilinho-escuta`, com áudio, texto e revisão cifrados (AES-GCM). As chaves vão para o chaveiro da sessão, se o programa `secret-tool` estiver instalado (pacote `libsecret-tools`) e houver um chaveiro ativo. Sem ele, ficam em arquivos com permissão só sua: protegem uma cópia da pasta de sessões, mas não de quem já usa a sua conta.
 
-**Quem pode gravar.** A gravação só começa em um terminal aberto por você, com o consentimento digitado. O painel mostra o estado, mas não inicia nada, porque qualquer programa do computador alcança o painel. Se o agente tentar gravar áudio por comando, o bot sempre pede a sua aprovação.
+**Quem pode gravar.** A janela só abre com um código criado pelo comando que você rodou. Ele vale uma vez e vence em um minuto. Ela é separada do painel, que mostra o estado mas não inicia nada, porque qualquer programa do computador alcança o painel. No terminal, o consentimento é digitado. Se o agente tentar gravar ou abrir a janela por comando, o bot sempre pede a sua aprovação. Isso não protege de um programa malicioso que já rode com a sua conta.
 
-**Limites.** Um aplicativo que abre o som em blocos grandes, como um tocador de música, pode perder o primeiro instante. Ruído e vozes sobrepostas geram erros. Testado no Ubuntu 24.04 com PulseAudio e som virtual. Ainda não testamos com PipeWire nem com cada aplicativo de chamada.
+**Limites.** Um aplicativo que abre o som em blocos grandes, como um tocador de música, pode perder o primeiro instante. Ruído e vozes sobrepostas geram erros. Testado no Ubuntu 24.04 com PulseAudio e som virtual. Ainda não testamos com PipeWire, com cada aplicativo de chamada nem o envio para uma conta real do Drive a partir do Linux.
 
 ### Compilar o transcritor
 

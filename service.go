@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -234,6 +235,14 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		routine("slack", time.Second, func() error { return s.Watch(front, r.DB) })
 		routine("conversas", 15*time.Second, func() error { return r.checkConversation(front, s.request) })
 		routine("prs", 10*time.Second, func() error { return r.checkPR(front, readPR) })
+		if runtime.GOOS == "linux" && installKind(r.Root) == "local" {
+			routine("escuta", time.Second, func() error {
+				if err := refreshListener(front); err != nil {
+					automationLog("escuta", err.Error())
+				}
+				return errRoutineDone
+			})
+		}
 		if len(escutaBundle) > 0 && installKind(r.Root) == "local" {
 			routine("escuta", time.Second, func() error {
 				if err := installEscuta(front); err != nil {

@@ -67,8 +67,12 @@ if [[ "$os/$arch" == darwin/arm64 ]]; then
     echo "O bot pode continuar. Para tentar instalar o Escuta depois, use ./murilinho escuta install."
   fi
 fi
-if [[ "$os" == linux ]]; then
-  echo "Para transcrever chamadas, rode depois ./murilinho escuta install nesta pasta."
+if [[ "$os" == linux && ! -x "${XDG_DATA_HOME:-$HOME/.local/share}/murilinho-escuta/motor/escuta-asr" ]]; then
+  read -r -p "Quer transcrever chamadas neste computador? Baixa perto de 35 MB. [s/N] " choice || true
+  case "$choice" in
+    s|S|sim|Sim) ./murilinho escuta install || echo "O bot pode continuar. Para tentar de novo, use ./murilinho escuta install." ;;
+    *) echo "Se mudar de ideia, use ./murilinho escuta install nesta pasta." ;;
+  esac
 fi
 if [[ ! -e identity.json ]]; then
   echo "O assistente cria o app do Slack e pede as credenciais em campos ocultos. Detalhes em SLACK.md."

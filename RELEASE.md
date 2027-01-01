@@ -22,7 +22,7 @@ O build roda no Ubuntu 24.04 com permissão de leitura, sem credenciais do Slack
 | Murilinho-Instalador-SISTEMA-ARQUITETURA.tar.gz | Pacote que o instalar.sh baixa, para darwin e linux, em arm64 e amd64 |
 | murilinho-SISTEMA-ARQUITETURA.zip | Executável avulso para atualizar uma instalação |
 | murilinho-SISTEMA-ARQUITETURA.zip.sig | Assinatura Ed25519 do pacote avulso, vinculada à tag e ao nome do arquivo |
-| murilinho-escuta-linux-ARQUITETURA.zip e .sig | Transcritor do Escuta para Linux. O `escuta install` baixa e confere |
+| murilinho-escuta-linux-ARQUITETURA.zip e .sig | Transcritor do Escuta para Linux. O `escuta install` baixa e confere. Ao trocar o transcritor ou os modelos, aumente `listenerVersion` em `escuta_cli.go` para quem já instalou receber |
 | Murilinho-Go.zip | Código selecionado, testes e arquivos de build |
 | SHA256SUMS | Conferência de integridade de todos os arquivos acima, menos as assinaturas |
 

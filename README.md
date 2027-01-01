@@ -112,7 +112,7 @@ O resto está no [guia de uso](docs/uso.md).
 O **[Murilinho Escuta](docs/escuta.md)** transcreve chamadas do Slack, Meet, Teams ou Zoom no próprio computador, deixa você revisar e prepara um pedido com esse contexto. Ele ouve só o aplicativo da chamada, guarda tudo cifrado e nunca começa sozinho.
 
 - **Mac:** um app, que vem junto em Apple Silicon com macOS 15 ou mais novo.
-- **Linux:** no terminal, com `./murilinho escuta install` e `./murilinho escuta record`.
+- **Linux:** janela no navegador, aberta pelo menu de aplicativos ou com `./murilinho escuta open`. Também funciona só pelo terminal.
 
 Só grave com o consentimento de todos.
 
