@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -10,7 +11,11 @@ import (
 func TestEscutaPhase(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	dir := filepath.Join(home, "Library", "Application Support", "Murilinho Escuta")
+	t.Setenv("XDG_DATA_HOME", "")
+	dir, err := escutaFolder()
+	if err != nil || !strings.HasPrefix(dir, home) {
+		t.Fatal(dir, err)
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -368,7 +369,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 				id, _ = strconv.ParseInt(strings.TrimPrefix(path, "/api/steps/"), 10, 64)
 				result, err = panelStep(db, id)
 			case path == "/api/escuta":
-				result = Event{"phase": escutaPhase(time.Now())}
+				result = Event{"phase": escutaPhase(time.Now()), "system": runtime.GOOS}
 			case path == "/api/state":
 				result, err = panelState(db, root)
 			case m != nil && m[2] == "":

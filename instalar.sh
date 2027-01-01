@@ -67,6 +67,9 @@ if [[ "$os/$arch" == darwin/arm64 ]]; then
     echo "O bot pode continuar. Para tentar instalar o Escuta depois, use ./murilinho escuta install."
   fi
 fi
+if [[ "$os" == linux ]]; then
+  echo "Para transcrever chamadas, rode depois ./murilinho escuta install nesta pasta."
+fi
 if [[ ! -e identity.json ]]; then
   echo "O assistente cria o app do Slack e pede as credenciais em campos ocultos. Detalhes em SLACK.md."
   ./murilinho setup

@@ -84,10 +84,16 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(820px,96vw);max-width:
 
 <div class="view" data-page="escuta" hidden>
 <section class="panel listen" id="escutaLocal">
-<div class="listen-actions"><h2>Escuta no Mac</h2><span class="tag" id="escutaPhase">Consultando…</span></div>
-<p>Escolha Slack, Teams, Zoom ou o navegador do Meet no aplicativo. Confirme o consentimento de todos antes de iniciar. O microfone é opcional.</p>
+<div class="listen-actions"><h2>Escuta neste computador</h2><span class="tag" id="escutaPhase">Consultando…</span></div>
+<div class="view" data-listen="darwin"><p>Escolha Slack, Teams, Zoom ou o navegador do Meet no aplicativo. Confirme o consentimento de todos antes de iniciar. O microfone é opcional.</p>
 <div class="listen-actions"><a href="murilinho-escuta://open">Abrir Murilinho Escuta</a><a href="murilinho-escuta://drive">Configurar Google Drive</a></div>
-<p>Abra o app uma vez no Mac para ativar os atalhos. Ao encerrar, revise os trechos e use “Preparar pedido com contexto” para anexar o TXT assinado na DM.</p>
+<p>Abra o app uma vez para ativar os atalhos. Ao encerrar, revise os trechos e use “Preparar pedido com contexto” para anexar o TXT assinado na DM.</p>
+</div>
+<div class="view" data-listen="linux" hidden>
+<p>Entre na chamada, abra um terminal e rode o comando. Ele mostra os aplicativos com som e pede o consentimento de todos. O microfone é opcional, com <code>--mic</code>.</p>
+<pre class="box">~/.murilinho/murilinho escuta record</pre>
+<p>Depois, corrija com <code>escuta review 1</code> e gere o texto assinado com <code>escuta export 1 --request "o que fazer"</code>, para anexar na DM do bot. O painel nunca inicia uma gravação.</p>
+</div>
 </section>
 <section class="panel listen">
 <h2>Conferir selo de confiança</h2>
@@ -308,7 +314,7 @@ async function refreshEscuta(){
  if(!escutaLocal||view!=='escuta'||document.hidden)return;
  const phases={starting:'Preparando',recording:'Gravando',pausing:'Pausando',paused:'Pausada',finishing:'Finalizando',idle:'Encerrada'};
  let phase;
- try{phase=(await json('/api/escuta')).phase}catch{}
+ try{const e=await json('/api/escuta');phase=e.phase;document.querySelectorAll('[data-listen]').forEach(x=>x.hidden=x.dataset.listen!==(e.system==='linux'?'linux':'darwin'))}catch{}
  $('#escutaPhase').textContent=phases[phase]||'Sem sinal recente';
 }
 async function verifyEscuta(txt,key,pack){

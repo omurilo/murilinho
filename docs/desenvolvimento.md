@@ -55,6 +55,7 @@ Por causa da terceira regra, exemplos e testes usam identificadores fictícios, 
 | `Murilinho-macOS-arm64.zip`, `Murilinho-macOS-Intel.zip` | Instalador para abrir com dois cliques no Mac |
 | `Murilinho-Instalador-SISTEMA-ARQUITETURA.tar.gz` | O mesmo conteúdo, para o `instalar.sh` baixar. `darwin` e `linux`, em `arm64` e `amd64` |
 | `murilinho-SISTEMA-ARQUITETURA.zip` | Executável avulso, usado pelo atualizador |
+| `murilinho-escuta-linux-ARQUITETURA.zip` | Transcritor do Escuta para Linux, compilado pelo CI em `escuta/linux` |
 | `instalar.sh` | Instalador dos dois sistemas. Sozinho, baixa o pacote certo |
 | `Murilinho-Go.zip` | Código correspondente àquela versão |
 | `SHA256SUMS` | Soma de cada arquivo |
@@ -68,6 +69,7 @@ Da pasta `docs/`, só o guia do Escuta vai no pacote de código.
 `.github/workflows/docs.yml` confere se a PR traz a documentação. `.github/workflows/release.yml` roda em PRs, na `main` e em tags `v*`.
 
 - **verify:** Gitleaks, `check-release.sh`, `go mod verify`, `package.sh`, Gitleaks sobre `dist/` e `go test -race`.
+- **escuta-linux:** compila o transcritor em máquinas x64 e ARM e confere que ele abre e responde.
 - **publish:** só em tags. Confere as somas, assina cada pacote avulso com a chave de release, valida as assinaturas contra a chave pública do próprio pacote e cria a release. Tags `-rc` saem como prévia.
 
 O processo completo está no [RELEASE.md](../RELEASE.md).

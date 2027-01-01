@@ -50,9 +50,45 @@ jobs:
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 3
+  escuta-linux:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { arch: arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Compilar o transcritor do Escuta
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq musl-tools zip file
+          rustup target add ${{ matrix.target }}
+          mkdir -p dist
+          ./escuta/linux/build.sh dist/murilinho-escuta-linux-${{ matrix.arch }}.zip ${{ matrix.arch }}
+      - name: Conferir que ele abre e responde
+        run: |
+          set -euo pipefail
+          mkdir teste && cd teste
+          unzip -q ../dist/murilinho-escuta-linux-${{ matrix.arch }}.zip
+          python3 -c "import sys,struct; w=sys.stdout.buffer; [w.write(struct.pack('<BI',0,16000)+bytes(32000)) for _ in range(20)]; w.write(struct.pack('<BI',0,0))" > silencio.raw
+          time ./escuta-asr en-es-it-pt.tzf silero_vad.onnx pt "" < silencio.raw | tee saida.jsonl
+          grep -q '"ready":true' saida.jsonl
+          grep -q '"final":true' saida.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: escuta-linux-${{ matrix.arch }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 3
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: verify
+    needs: [verify, escuta-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -61,6 +97,11 @@ jobs:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
         with:
           name: pacotes
+          path: dist
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          pattern: escuta-linux-*
+          merge-multiple: true
           path: dist
       - name: Assinar pacote e conferir a chave pública do cliente
         working-directory: dist
@@ -72,7 +113,8 @@ jobs:
           test -n "$RELEASE_KEY"
           sha256sum --check --strict SHA256SUMS
           unzip -p Murilinho-Go.zip Murilinho-Go/release_key.go | awk -F'"' '/^const releasePublicKey =/ {print $2}' | base64 -d > public.der
-          for name in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64; do
+          sha256sum murilinho-escuta-linux-amd64.zip murilinho-escuta-linux-arm64.zip >> SHA256SUMS
+          for name in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 escuta-linux-amd64 escuta-linux-arm64; do
             asset="murilinho-$name.zip"
             printf '%s\n%s\n%s\n' "$TAG" "$asset" "$(sha256sum "$asset" | cut -d' ' -f1)" > message
             openssl pkeyutl -sign -rawin -inkey <(printf '%s\n' "$RELEASE_KEY") -in message -out "$asset.sig"

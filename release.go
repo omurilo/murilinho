@@ -124,13 +124,39 @@ func signingKey() (ed25519.PublicKey, error) {
 	}
 	return key, nil
 }
-func signedDigest(tag string, data []byte) []byte {
-	return fmt.Appendf(nil, "%s\n%s\n%x\n", tag, releaseArchive, sha256.Sum256(data))
+func signedDigest(tag string, data []byte) []byte { return signedName(tag, releaseArchive, data) }
+func signedName(tag, name string, data []byte) []byte {
+	return fmt.Appendf(nil, "%s\n%s\n%x\n", tag, name, sha256.Sum256(data))
+}
+
+// downloadSigned fetches a file of a release and checks who made it.
+func downloadSigned(ctx context.Context, tag, name string, limit int64) ([]byte, error) {
+	key, err := signingKey()
+	if err != nil {
+		return nil, err
+	}
+	url := releasePage + "download/" + tag + "/" + name
+	sig, err := releaseFetch(ctx, url+".sig", ed25519.SignatureSize)
+	if err != nil {
+		return nil, err
+	}
+	data, err := releaseFetch(ctx, url, limit)
+	if err != nil {
+		return nil, err
+	}
+	if !releasePattern.MatchString(tag) || !ed25519.Verify(key, signedName(tag, name, data), sig) {
+		return nil, errors.New("assinatura inválida")
+	}
+	return data, nil
 }
 func verifiedBinary(tag string, data, sig []byte, key ed25519.PublicKey) ([]byte, error) {
 	if !releasePattern.MatchString(tag) || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, signedDigest(tag, data), sig) {
 		return nil, errors.New("assinatura inválida")
 	}
+	return releasedBinary(data)
+}
+
+func releasedBinary(data []byte) ([]byte, error) {
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, err
@@ -159,18 +185,9 @@ func verifiedBinary(tag string, data, sig []byte, key ed25519.PublicKey) ([]byte
 	return bin, nil
 }
 func downloadBinary(ctx context.Context, tag string) ([]byte, error) {
-	key, err := signingKey()
+	data, err := downloadSigned(ctx, tag, releaseArchive, 48<<20)
 	if err != nil {
 		return nil, err
 	}
-	url := releasePage + "download/" + tag + "/" + releaseArchive
-	sig, err := releaseFetch(ctx, url+".sig", ed25519.SignatureSize)
-	if err != nil {
-		return nil, err
-	}
-	data, err := releaseFetch(ctx, url, 48<<20)
-	if err != nil {
-		return nil, err
-	}
-	return verifiedBinary(tag, data, sig, key)
+	return releasedBinary(data)
 }
