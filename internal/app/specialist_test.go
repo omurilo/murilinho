@@ -135,7 +135,7 @@ func TestDeveloperWork(t *testing.T) {
 	c.at(workRunning, "implementar")
 	c.refuses(workPhase, step("concluir", "validar", "x"), "A fase atual é implementar")
 	c.refuses(workPhase, step("concluir", "implementar", "usei "+"ghp_"+strings.Repeat("a1", 15)), "credencial")
-	long := "mudei /tmp/projetos/uma-pasta-bem-comprida/servico/interno/aplicacao/filtro/regras.go, senha=abc123"
+	long := "mudei /tmp/projetos/uma-pasta-bem-comprida/servico/interno/aplicacao/filtro/regras.go, senha=abc123" // ggignore
 	c.does(workPhase, step("andamento", "implementar", long))
 	if got := c.now().active().evidence; !strings.Contains(got, "/filtro/regras.go") || strings.Contains(got, "abc123") {
 		t.Fatal(got)
