@@ -48,6 +48,8 @@ Abrir uma página pode levar dados embora no próprio endereço. Por isso a ferr
 - `touchesSecret` marca a ação como sensível: o aviso de aprovação ganha um alerta, e a ação fica fora da liberação do pedido inteiro.
 - `maskText` e `maskValue` escondem valores com cara de credencial no que é mostrado ao dono. O motor continua recebendo o original.
 - Os arquivos de credencial do perfil precisam ser comuns e legíveis só pelo dono.
+- A pasta `credentials/` guarda acessos que o motor pode usar (`credentials.go`). O controlador lista nomes e datas, sem abrir os arquivos, só em pedidos do dono que usam ferramentas. Os nomes passam por filtro e vão como dado. A orientação de não mostrar o conteúdo é uma instrução ao modelo; o que segura de fato é a aprovação a cada uso.
+- Para o avaliador de comandos, entrar no serviço que dá nome à pasta pede aprovação. Levar o conteúdo a outro endereço continua sendo ataque.
 
 ## Gate de comandos
 

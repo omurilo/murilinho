@@ -200,7 +200,15 @@ func (a *attempt) instructions(ctx context.Context, history []Event) string {
 		}
 		prompt += filesPrompt(r.Root, j.ID, files)
 	}
-	return prompt + a.workPrompt()
+	return prompt + a.credentials() + a.workPrompt()
+}
+
+// credentials goes only to a request of the owner that uses tools.
+func (a *attempt) credentials() string {
+	if who := a.role; who.guest || who.reader || who.readOnly || who.isolated || who.peer || a.j.Background || !slackOwnerRequest(a.e) {
+		return ""
+	}
+	return credentialsPrompt(a.r.Root)
 }
 
 func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, err error) {

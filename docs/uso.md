@@ -217,6 +217,26 @@ Peça um arquivo e o bot publica na thread, junto da resposta. No modo perigoso,
 
 O bot só alcança arquivos de conversas em que ele está. Anexos de pedidos de convidados não são baixados.
 
+## Credenciais para o motor
+
+Quando um serviço pede cookie, token ou chave, grave o arquivo na pasta `credentials` do perfil, com uma pasta por serviço:
+
+```text
+credentials/
+  grafana/cookies.txt
+  vault/token
+```
+
+Pronto: não precisa avisar no pedido, na persona nem numa skill. A cada pedido seu, o bot vê os nomes e as datas desses arquivos e usa o do serviço que precisar. Se faltar ou vencer, ele diz qual arquivo colocar e onde. Para trocar, grave por cima. Para tirar o acesso, apague o arquivo.
+
+- O nome da pasta é o do serviço, e o bot é orientado a usar o arquivo só ali.
+- O conteúdo não vai para o pedido. O controlador lista só os nomes e fecha a pasta para outros usuários do computador.
+- Usar um desses arquivos pergunta antes, mesmo com a conversa liberada. Só o modo `admin` não pergunta.
+- Só os seus pedidos recebem a lista. Quem tem `leitura` ou `implementar` não recebe.
+- Arquivos vazios, ocultos, `.lock`, atalhos e pastas muito fundas ficam de fora.
+
+Prefira acessos temporários e restritos ao que o pedido precisa. As credenciais do Slack não ficam aqui.
+
 ## Painel
 
 `./murilinho monitor` mostra o endereço, que só abre no próprio computador. `túnel abrir`, na DM do bot, leva o painel ao celular com uma senha nova a cada abertura.
