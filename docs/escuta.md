@@ -97,8 +97,8 @@ Com Xcode ou Command Line Tools recentes, Rust e Cargo instalados, rode na raiz 
 asr="$(mktemp -d)/tinyasr"
 git clone --depth 1 --filter=blob:none --sparse https://github.com/dkaraush/tinyasr.git "$asr"
 git -C "$asr" sparse-checkout set --no-cone '/Cargo.toml' '/LICENSE' '/include/' '/src/' '/models/en-es-it-pt.tzf.gz' '/models/silero_vad.onnx.gz'
-TINYASR_DIR="$asr" ./escuta/build.sh test
-open "escuta/.build/Murilinho Escuta.app"
+TINYASR_DIR="$asr" ./escuta/mac/build.sh test
+open "escuta/mac/.build/Murilinho Escuta.app"
 ```
 
 O teste usa a voz Luciana do macOS, sem microfone ou reunião. Omita `test` para só compilar. Por padrão a assinatura é ad hoc. Para uma identidade estável use `ESCUTA_SIGN_ID`. Ao recompilar, o macOS pode pedir acesso novamente. Abra o app uma vez para registrar o atalho do painel.

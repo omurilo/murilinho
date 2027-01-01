@@ -7,7 +7,7 @@ Go 1.26 ou posterior. Não há CGO: o SQLite vem de `modernc.org/sqlite`.
 ```sh
 go vet ./...
 go test ./...
-CGO_ENABLED=0 go build -trimpath -o murilinho .
+CGO_ENABLED=0 go build -trimpath -o murilinho ./cmd/murilinho
 CGO_ENABLED=1 go test -race ./...   # exige compilador C
 ```
 
@@ -17,8 +17,8 @@ Os testes criam perfis em diretórios temporários e não falam com o Slack nem 
 
 1. Crie um branch a partir da `main` e abra uma PR. Não há push direto na `main`.
 2. Confira antes as PRs abertas: a `main` pode estar atrás do que alguém já está rodando.
-3. Arquivo Go novo precisa entrar na lista `code` do `package.sh`. Sem isso, ele fica fora do pacote de código e o empacotamento falha na verificação.
-4. **Toda PR que muda o programa muda a documentação junto.** O CI confere com `check-docs.sh`. Se nada visível mudou, escreva no texto da PR `Documentação: não muda.` e o motivo, na mesma linha.
+3. Cada arquivo tem a sua pasta, e a raiz fica só com o README, as licenças e o módulo Go. Um tipo novo de arquivo precisa ser liberado no `.gitignore` e em `scripts/check-release.sh`.
+4. **Toda PR que muda o programa muda a documentação junto.** O CI confere com `scripts/check-docs.sh`. Se nada visível mudou, escreva no texto da PR `Documentação: não muda.` e o motivo, na mesma linha.
 5. Mudou uma tela, refaça as imagens.
 
 ## Imagens da documentação
@@ -26,7 +26,7 @@ Os testes criam perfis em diretórios temporários e não falam com o Slack nem 
 Elas saem de um perfil inventado (`demo_test.go`) e de um desenho das mensagens do Slack (`docs/img/slack.html`). Nunca use um perfil de verdade: a imagem não passa pela busca de dados pessoais.
 
 ```sh
-MURILINHO_DEMO=8790 go test -run TestDemoPanel -timeout 1h .   # deixe rodando
+MURILINHO_DEMO=8790 go test -run TestDemoPanel -timeout 1h ./internal/app   # deixe rodando
 npm install --no-save playwright-core                          # em outra pasta
 PLAYWRIGHT=/caminho/node_modules/playwright-core node docs/img/prints.js "$PWD/docs/img"
 ```
@@ -35,12 +35,12 @@ O script usa o Google Chrome instalado. Reduza as cores antes de commitar: cada 
 
 ## Verificações
 
-O `pre-commit` em `.githooks/` roda `check-release.sh`. Ative com `git config --local core.hooksPath .githooks` e instale o Gitleaks conforme o [RELEASE.md](../RELEASE.md).
+O `pre-commit` em `.githooks/` roda `scripts/check-release.sh`. Ative com `git config --local core.hooksPath .githooks` e instale o Gitleaks conforme o [guia de versões](release.md).
 
 `check-release.sh` confere o índice do Git inteiro e nunca imprime o achado:
 
 - só arquivos comuns, sem links nem submódulos;
-- só arquivos da lista permitida: os arquivos fixos da raiz, `docs/*.md`, as imagens de `docs/img/` e arquivos `.go` com nome em minúsculas;
+- só arquivos da lista permitida: os arquivos fixos da raiz, código em `cmd/` e `internal/`, e os tipos esperados em cada uma das outras pastas;
 - nenhum caminho de pasta pessoal, e-mail ou texto com formato de ID do Slack;
 - Gitleaks sobre o conteúdo preparado.
 
@@ -48,7 +48,7 @@ Por causa da terceira regra, exemplos e testes usam identificadores fictícios, 
 
 ## Pacotes
 
-`./package.sh` roda em macOS ou Linux e gera em `dist/`:
+`scripts/package.sh` roda em macOS ou Linux e gera em `dist/`:
 
 | Arquivo | Conteúdo |
 | --- | --- |
@@ -62,9 +62,9 @@ Por causa da terceira regra, exemplos e testes usam identificadores fictícios, 
 
 O script recusa rodar se houver arquivos de perfil na pasta do código. Ele roda `go vet` e `go test`, compila para os quatro alvos sem CGO, e confere o formato e os metadados de cada executável. O Escuta só entra no do Mac com Apple Silicon.
 
-As imagens da janela do Escuta vêm de `MURILINHO_DEMO_ESCUTA=1 go test -v -run TestDemoWindow -timeout 1h .`, com sessões inventadas.
+As imagens da janela do Escuta vêm de `MURILINHO_DEMO_ESCUTA=1 go test -v -run TestDemoWindow -timeout 1h ./internal/app`, com sessões inventadas.
 
-Da pasta `docs/`, só o guia do Escuta vai no pacote de código.
+O pacote de código (`Murilinho-Go.zip`) leva tudo que está no Git.
 
 ## CI e release
 
@@ -74,7 +74,7 @@ Da pasta `docs/`, só o guia do Escuta vai no pacote de código.
 - **escuta-linux:** compila o transcritor e a janela em máquinas x64 e ARM e confere que os dois abrem.
 - **publish:** só em tags. Confere as somas, assina cada pacote avulso com a chave de release, valida as assinaturas contra a chave pública do próprio pacote e cria a release. Tags `-rc` saem como prévia.
 
-O processo completo está no [RELEASE.md](../RELEASE.md).
+O processo completo está no [guia de versões](release.md).
 
 ## Convenções do código
 

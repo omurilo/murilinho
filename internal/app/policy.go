@@ -1,0 +1,215 @@
+package app
+
+import (
+	"context"
+	"os"
+	"strings"
+	"sync"
+)
+
+// role is who a request acts for and what the engine may receive. It is set
+// once per attempt. policy_test.go freezes the result of every combination.
+type role struct {
+	guest    bool // not the owner
+	peer     bool // second opinion about an answer of the other engine
+	tests    bool // second opinion that may also run tests, each one approved
+	reader   bool // delegated: consults with tools, never with the owner's mode
+	build    bool // delegated: also changes code, within buildHeld
+	readOnly bool // no decision ever reaches the controller
+	isolated bool // context only, without tools
+}
+
+// files reports whether the request exchanges files with its own folder.
+func (w role) files() bool { return !w.readOnly && (!w.reader || w.build) }
+
+func peerEvent(e Event) bool {
+	return slackOwnerRequest(e) && e.str("channel") == botDM && e.has("_peer")
+}
+
+func (r Runtime) roleOf(j Job, e Event, mode string) role {
+	w := role{guest: !slackOwnerRequest(e) && !e.ownerPresent(), peer: peerEvent(e)}
+	w.reader = w.guest && !j.Background && mode != "reconcile" && j.Reason == "" && delegated(r.DB, e)
+	w.build = w.reader && builds(r.DB, e)
+	w.isolated = w.peer || j.Background || w.guest && !w.reader
+	w.readOnly = w.isolated || mode == "reconcile" || j.Reason == "legacy_unverified"
+	return w
+}
+
+// permit hands the engine what the role allows. It returns the function that
+// ends the message tool.
+func (a *attempt) permit(ctx context.Context, stopTurn context.CancelFunc, req *ProviderRequest) func() {
+	req.ReadOnly, req.Investigation, req.Reader, req.Builder = a.role.readOnly, a.role.isolated, a.role.reader, a.role.build
+	switch {
+	case a.role.tests:
+		a.permitTests(ctx, req)
+	case a.role.reader:
+		a.permitReader(ctx, req)
+		if a.works != nil {
+			return a.serveTools(ctx, req, messenger{onlyWork: true}, func(context.Context, Event) bool { return false })
+		}
+	case !a.role.readOnly:
+		return a.permitOwner(ctx, stopTurn, req)
+	}
+	return func() {}
+}
+
+// approve asks a person and waits for the answer.
+func (a *attempt) approve(ctx context.Context, method string, p Event) bool {
+	return a.r.waiting(ctx, a.e, a.j.ID, a.voice, func() bool { return nativeApproval(ctx, a.r.DB, a.j.ID, a.run, method, p) })
+}
+
+func (a *attempt) permitTests(ctx context.Context, req *ProviderRequest) {
+	req.Reader, req.ReadOnly, req.Investigation, req.Permission = true, false, false, modeAsk
+	req.Prompt += "\nREVISÃO COM TESTES. Inspecione o diff do pedido indicado e rode testes relevantes após aprovação. Não altere o código nem faça operações externas. Não repita o pedido original. Se não localizar o código, peça o caminho."
+	var asking sync.Mutex
+	req.Approve = func(method string, p Event) bool {
+		asking.Lock()
+		defer asking.Unlock()
+		if method != codexCommand && (method != claudeTool || !panelIn(p.str("tool_name"), "Bash", "Read", "Grep", "Glob")) {
+			return false
+		}
+		if p.has("additionalPermissions") || obj(p["input"]).has("dangerouslyDisableSandbox") || obj(p["input"]).has("run_in_background") {
+			return false
+		}
+		if a.gate.check(ctx, method, p) == gateDanger || a.gate.danger {
+			return false
+		}
+		return a.approve(ctx, method, p)
+	}
+}
+
+// permitReader serves another person. The owner's mode never applies. Access is
+// read again on every action, so taking it away stops a request that is running.
+func (a *attempt) permitReader(ctx context.Context, req *ProviderRequest) {
+	r, e, job := a.r, a.e, a.j.ID
+	req.Permission = modeAsk
+	req.Auto = func(method string, p Event) bool {
+		if !delegated(r.DB, e) {
+			return false
+		}
+		if name, ok := strings.CutPrefix(p.str("tool_name"), "mcp__"+messageServer+"__"); ok && method == claudeTool {
+			return workTool(name)
+		}
+		if guestPrivate(r.Root, job, method, p) {
+			p["_private"] = true
+		} else {
+			// Connectors read the owner's accounts, so those go to the owner.
+			if !strings.HasPrefix(p.str("tool_name"), "mcp__") && r.knownRead(modeRisk, method, p) {
+				return true
+			}
+			// The owner released this whole request by button.
+			if runApproved(r.DB, a.run, method, p) {
+				return a.gate.decide(ctx, modeRisk, method, p, true)
+			}
+			if a.role.build && builds(r.DB, e) && permissionMode(r.DB) != modeAsk {
+				if outboxWrite(r.Root, job, method, p) {
+					return true
+				}
+				if len(buildHeld(r.Root, job, method, p)) == 0 {
+					return a.gate.decideTalk(ctx, method, p, false)
+				}
+			}
+		}
+		// Otherwise the gate only stops attacks. It never approves.
+		a.gate.check(ctx, method, p)
+		return false
+	}
+	req.Approve = func(method string, p Event) bool {
+		if a.role.build && builds(r.DB, e) {
+			p["_held"] = a.gate.held(method, p, buildHeld(r.Root, job, method, p))
+		}
+		return !a.gate.danger && delegated(r.DB, e) && a.approve(ctx, method, p)
+	}
+}
+
+// ownerAuto decides, without asking, an action of the owner's own request. The
+// mode is read on every action, so tightening it affects running requests.
+func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
+	r, j := a.r, a.j
+	mode := permissionMode(r.DB)
+	other := a.e.ownerPresent()
+	if (j.Consult || other) && mode == modeAdmin {
+		// A wrong reading of the message must not change anything: neither the
+		// admin mode nor a released conversation counts. The same goes for the
+		// words of another person, even with the owner watching.
+		mode = modeRisk
+	}
+	if other && !messageTool(method, p.str("tool_name")) {
+		// The answer goes to that person: the owner decides on private data and
+		// on connectors, which read the owner's accounts.
+		if guestPrivate(r.Root, j.ID, method, p) {
+			p["_private"] = true
+			a.gate.check(ctx, method, p)
+			return false
+		}
+		if strings.HasPrefix(p.str("tool_name"), "mcp__") {
+			return false
+		}
+	}
+	if messageTool(method, p.str("tool_name")) || r.knownRead(mode, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
+		return true
+	}
+	released := runApproved(r.DB, a.run, method, p)
+	if !j.Consult && !released && mode == modeRisk && talkUntil(r.DB, j.Conversation) > 0 {
+		return a.gate.decideReleased(ctx, j, method, p, talkHeld(r.Root, method, p), clusterReleased(r.DB, j.Conversation))
+	}
+	return a.gate.decide(ctx, mode, method, p, released)
+}
+
+func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, req *ProviderRequest) func() {
+	r, j := a.r, a.j
+	req.Permission = permissionMode(r.DB)
+	if a.e.ownerPresent() && req.Permission == modeAdmin {
+		// In the admin mode Codex does not send every action to the controller.
+		req.Permission = modeRisk
+	}
+	req.Auto = func(method string, p Event) bool { return a.ownerAuto(ctx, method, p) }
+	// A new proposal replaces the previous one, so ask one at a time.
+	var asking sync.Mutex
+	ask := func(ctx context.Context, method string, p Event) bool {
+		asking.Lock()
+		defer asking.Unlock()
+		return a.approve(ctx, method, p)
+	}
+	req.Approve = func(method string, p Event) bool {
+		if a.gate.danger {
+			return false
+		}
+		if j.Consult {
+			return ask(ctx, method, p)
+		}
+		if permissionMode(r.DB) == modeRisk && talkUntil(r.DB, j.Conversation) > 0 {
+			p["_held"] = a.gate.held(method, p, talkHeld(r.Root, method, p))
+		}
+		ctx, stop := context.WithCancel(ctx)
+		defer stop()
+		go r.follow(ctx, j, a.run, func() bool {
+			return permissionMode(r.DB) == modeRisk && talkApproved(r.DB, r.Root, j.Conversation, method, p) && a.gate.passed(method, p, clusterReleased(r.DB, j.Conversation))
+		})
+		return ask(ctx, method, p)
+	}
+	req.Controls = func() []Event { return controls(r.DB, j.ID) }
+	req.Ack = func(id, state string) error { return a.ack(id, state) }
+	pause := &held{}
+	req.Held = pause.sum
+	m := messenger{stop: stopTurn, consult: j.Consult || a.e.ownerPresent()}
+	return a.serveTools(ctx, req, m, func(ctx context.Context, p Event) bool {
+		return pause.while(func() bool { return ask(ctx, messageMethod, p) })
+	})
+}
+
+// serveTools starts the controller's side of the local tool server.
+func (a *attempt) serveTools(ctx context.Context, req *ProviderRequest, m messenger, approve func(context.Context, Event) bool) func() {
+	r := a.r
+	bin, err := os.Executable()
+	if err != nil {
+		return func() {}
+	}
+	req.Messages = messageCommand(bin, r.Root, a.run, m.onlyWork)
+	m.db, m.api, m.root, m.job, m.run, m.origin, m.works = r.DB, (Slack{Root: r.Root}).request, r.Root, a.j.ID, a.run, a.e, a.works
+	serving, stop := context.WithCancel(ctx)
+	m.approve = func(p Event) bool { return approve(serving, p) }
+	served := make(chan struct{})
+	go func() { defer close(served); m.serve(serving) }()
+	return func() { stop(); <-served }
+}
