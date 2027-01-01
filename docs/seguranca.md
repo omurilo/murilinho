@@ -76,7 +76,7 @@ O dono decide por três caminhos:
 
 - **Botões no Slack:** "Liberar uma vez", "Liberar o pedido todo", "Liberar a conversa" e "Bloquear". O clique é conferido contra o aviso entregue, o canal, a pessoa e o vencimento. A gravação (`click.go`) não segura a conexão com o Slack: com o banco ocupado, são 4 tentativas de 5 segundos. Se nenhuma gravar, o bot avisa na thread e registra no log, sem assumir a decisão.
 - **Texto:** `autorizar`, `negar` ou `revogar #PEDIDO #AUTORIZAÇÃO`, em mensagem nova na DM do bot ou no canal de trabalho.
-- **Painel:** autorizar exige a senha do acesso remoto.
+- **Painel:** autorizar exige a senha do acesso remoto. Qualquer programa do computador alcança o painel, inclusive o motor. Por isso, dar acesso a alguém, criar lembrete e mudar a anotação de um lembrete também exigem a senha. Tirar acesso, cancelar, adiar e acompanhar não exigem.
 
 "Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale para a thread até `liberar encerrar`, só em pedidos do dono e no modo `perigoso`. Num comando do dono, quem decide é o avaliador (`decideReleased`, em `release_asked.go`), e o gate ainda bloqueia `danger`. `talkNever` e `protectedPath` listam o que o filtro considera arriscado: nesses casos um modelo maior precisa concordar que o comando é comum. Arquivos do próprio bot e exclusão em cluster só passam se os dois disserem que é leitura.
 

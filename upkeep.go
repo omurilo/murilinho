@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS work_phases(
 CREATE TABLE IF NOT EXISTS work_events(
  id INTEGER PRIMARY KEY, work_id INTEGER NOT NULL, job_id INTEGER NOT NULL, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS work_events_work ON work_events(work_id,id);`,
+	`CREATE INDEX IF NOT EXISTS job_runs_job ON job_runs(job_id);
+CREATE INDEX IF NOT EXISTS task_authorizations_job ON task_authorizations(job_id);
+CREATE INDEX IF NOT EXISTS review_audit_job ON review_audit(job_id);
+CREATE INDEX IF NOT EXISTS gate_decisions_at ON gate_decisions(at);`,
 }
 
 // schemaFloor is the oldest schema number a controller must know to use this

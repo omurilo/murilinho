@@ -261,7 +261,7 @@ func stepTitle(item Event) string {
 
 // panelRead lists the read-only routes of the activity page, for the local
 // panel and for the tunnel in front of it.
-var panelRead = regexp.MustCompile(`^/api/(?:activity(?:\?[\w=&%.~+*()!'-]{0,600})?|steps/[1-9][0-9]{0,17})$`)
+var panelRead = regexp.MustCompile(`^/api/(?:activity(?:\?[\w=&%.~+*()!'-]{0,600})?|steps/[1-9][0-9]{0,17}|works(?:/[1-9][0-9]{0,17})?|metrics\?days=(?:7|14|30|90)|admin|people\?q=[\w=&%.~+*()!'-]{0,300})$`)
 
 func panelActivity(db *sql.DB, q url.Values) (Event, error) {
 	before, err := strconv.ParseFloat(q.Get("before"), 64)

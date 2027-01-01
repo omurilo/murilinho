@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -74,6 +75,30 @@ func panelState(db *sql.DB, root string) (Event, error) {
 		p["label"] = panelText(p.str("label"), 1500)
 	}
 	result["progress"] = progress
+	// What waits for the owner right now, with the way to answer.
+	approvals, err := panelRows(tx, `SELECT a.id,a.job_id,a.created,a.expires_at,a.proposal,j.event,
+ coalesce((SELECT json_extract(n.event,'$.channel')||':'||json_extract(n.event,'$.delivery_ts') FROM jobs n WHERE n.event_key='notice:approval:'||a.id),'') notice
+ FROM task_authorizations a JOIN jobs j ON j.id=a.job_id WHERE a.status='pending' AND a.expires_at>? ORDER BY a.created LIMIT 20`, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range approvals {
+		proposal, e := panelDecode(a.str("proposal")), panelDecode(a.str("event"))
+		what := providerObject(proposal["input"]).str("description")
+		if what == "" {
+			what = proposal.str("reason")
+		}
+		if what == "" {
+			what = proposal.str("tool")
+		}
+		a["what"], a["title"] = panelText(what, 300), panelText(strings.Join(strings.Fields(e.str("text")), " "), 180)
+		ch, ts, _ := strings.Cut(a.str("notice"), ":")
+		a["permalink"] = slackLink(ch, ts)
+		for _, k := range []string{"proposal", "event", "notice"} {
+			delete(a, k)
+		}
+	}
+	result["approvals"] = approvals
 	var fs syscall.Statfs_t
 	if err = syscall.Statfs(root, &fs); err != nil {
 		return nil, err
@@ -286,6 +311,12 @@ func panelReply(w http.ResponseWriter, status int, v any) {
 }
 func panelHandler(root string, db *sql.DB, port int) http.Handler {
 	nonce := panelRandom()
+	// Reads of several tables never hold the write lock of the queue.
+	reads, err := openReadOnly(filepath.Join(root, "engine.sqlite3"))
+	if err != nil {
+		reads = db
+	}
+	metrics := &metricsCache{kept: map[int]Event{}}
 	suffix := ":" + strconv.Itoa(port)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -319,6 +350,20 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 				return
 			case panelRead.MatchString(path) && r.URL.Path == "/api/activity":
 				result, err = panelActivity(db, r.URL.Query())
+			case panelRead.MatchString(path) && path == "/api/works":
+				result, err = panelWorks(r.Context(), reads, root)
+			case panelRead.MatchString(path) && strings.HasPrefix(path, "/api/works/"):
+				id, _ = strconv.ParseInt(strings.TrimPrefix(path, "/api/works/"), 10, 64)
+				result, err = panelWork(r.Context(), reads, root, id)
+			case panelRead.MatchString(path) && r.URL.Path == "/api/metrics":
+				days, _ := strconv.Atoi(r.URL.Query().Get("days"))
+				result, err = metrics.get(r.Context(), reads, days, time.Now())
+			case panelRead.MatchString(path) && path == "/api/admin":
+				result, err = panelAdmin(r.Context(), reads, root)
+			case panelRead.MatchString(path) && r.URL.Path == "/api/people":
+				var found []Event
+				found, err = slackPeople.search(r.Context(), root, r.URL.Query().Get("q"))
+				result = Event{"people": found}
 			case panelRead.MatchString(path):
 				id, _ = strconv.ParseInt(strings.TrimPrefix(path, "/api/steps/"), 10, 64)
 				result, err = panelStep(db, id)
@@ -360,6 +405,8 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 				})
 			} else if path == "/api/settings/parallelism" {
 				result, err = panelWorkers(db, p)
+			} else if path == "/api/admin" {
+				result, err = panelChange(r.Context(), db, root, p)
 			} else if m != nil && m[2] != "" {
 				result, err = panelMutate(r.Context(), db, root, id, p)
 			} else {
