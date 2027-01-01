@@ -2,6 +2,8 @@
 
 Cada pessoa usa seu próprio app Slack, login de IA e perfil local. Para mudar o jeito de responder, edite **PERSONA.md**. A próxima execução lê o arquivo novamente.
 
+[Murilinho Escuta](docs/escuta.md) · app opcional para transcrever chamadas no Mac, revisar trechos e preparar pedidos com contexto.
+
 ## Primeira instalação no Mac com Apple Silicon
 
 1. Instale e autentique o Codex CLI ou o Claude Code. Confira se o comando `codex` ou `claude` funciona no Terminal. Com os dois disponíveis, a instalação escolhe Codex.

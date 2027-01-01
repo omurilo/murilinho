@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+<key>CFBundleIdentifier</key><string>dev.murilinho.escuta</string>
+<key>CFBundleURLTypes</key><array><dict>
+<key>CFBundleURLName</key><string>dev.murilinho.escuta</string>
+<key>CFBundleURLSchemes</key><array><string>murilinho-escuta</string></array>
+</dict></array>
+<key>CFBundleName</key><string>Murilinho Escuta</string>
+<key>CFBundleExecutable</key><string>Escuta</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>NSMicrophoneUsageDescription</key><string>Inclua sua voz apenas nas sessões que você iniciar com microfone.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Transcreva localmente o áudio do aplicativo selecionado durante a sessão.</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>

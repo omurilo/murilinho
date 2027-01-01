@@ -26,3 +26,9 @@ migration_test.go
 
 !/LICENSE
 !/NOTICE
+
+!/escuta/
+/escuta/*
+!/escuta/*.swift
+!/escuta/build.sh
+!/escuta/Info.plist

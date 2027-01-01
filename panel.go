@@ -367,6 +367,8 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 			case panelRead.MatchString(path):
 				id, _ = strconv.ParseInt(strings.TrimPrefix(path, "/api/steps/"), 10, 64)
 				result, err = panelStep(db, id)
+			case path == "/api/escuta":
+				result = Event{"phase": escutaPhase(time.Now())}
 			case path == "/api/state":
 				result, err = panelState(db, root)
 			case m != nil && m[2] == "":

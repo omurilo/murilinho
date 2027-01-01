@@ -52,10 +52,21 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(820px,96vw);max-width:
 @media(max-width:980px){.cols,.works{grid-template-columns:1fr}}
 @media(max-width:760px){.layout{display:block}.sidebar{position:sticky;top:0;z-index:10;height:auto;padding:10px 12px 8px;border-right:0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:auto minmax(0,1fr)}.brand{padding:0 10px 6px 4px;font-size:17px}.brandmark{width:26px;height:26px;font-size:16px}.nav{grid-column:1/-1;display:flex;overflow-x:auto;gap:3px;scrollbar-width:none}.nav b,.nav svg,#syncTime,#footNote{display:none}.nav a{white-space:nowrap;min-height:40px}.sidebar-foot{grid-row:1;grid-column:2;margin:0;padding:0 0 6px;display:flex;justify-content:flex-end;align-items:center}main{padding:20px 14px 32px}.search{width:100%}.stack thead{display:none}.stack tr{display:block;padding:11px 18px;border-top:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0;text-align:left!important}.request-text{max-width:none}.event summary{grid-template-columns:56px 6px minmax(0,1fr)}.event summary .text-btn{display:none}.event-state{grid-column:3}.event-body{padding-left:0}.log div{grid-template-columns:1fr;gap:0}input,select,textarea{font-size:16px}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+.listen{display:grid;gap:16px;padding:22px}
+.listen p{color:var(--muted);max-width:74ch;margin:0;line-height:1.55}
+.listen h2{margin:0;font-size:17px}
+.listen-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.listen-actions a{padding:10px 15px;text-decoration:none;border-radius:9px;background:var(--brandsoft);color:var(--brand);font-weight:600}
+.listen-actions a:first-child{background:#c01667;color:white}
+.listen-files{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:12px}
+.listen-files label{display:grid;gap:10px;padding:14px;border:1px solid var(--line);border-radius:10px;font-weight:550;min-width:0}
+.listen-files input{width:100%;min-width:0;font-weight:400}
+.listen output{font-weight:600;overflow-wrap:anywhere}
 </style></head>
 <body><a class="skip" href="#main">Pular para o conteúdo</a><div class="layout">
 <aside class="sidebar"><div class="brand"><span class="brandmark">m</span>murilinho</div>
-<nav class="nav" aria-label="Navegação principal"><b>Agora</b><a href="#overview" data-view="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zM14 20h6V4h-6zM4 20h6v-3H4z"/></svg>Visão geral<span class="count" id="needCount" hidden></span></a><a href="#works" data-view="works"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><path d="M5 8v8M11 6h9M11 12h6M11 18h9"/></svg>Trabalhos</a><a href="#requests" data-view="requests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Pedidos<span class="count" id="reviewCount" hidden></span></a><a href="#activity" data-view="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Atividade</a><b>Análise</b><a href="#metrics" data-view="metrics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Métricas</a><b>Administração</b><a href="#access" data-view="access"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.700-6 6-6s6 2.500 6 6M17 8v6M14 11h6"/></svg>Acessos</a><a href="#reminders" data-view="reminders"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 9v4l3 2M5 3 2 6M19 3l3 3"/></svg>Lembretes</a><a href="#watches" data-view="watches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.500-6.500 10-6.500S22 12 22 12s-3.500 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="2.800"/></svg>Acompanhamentos</a><a href="#specialists" data-view="specialists"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.600 5.600 6 .8-4.400 4.200 1.100 6L12 16.700 6.700 19.600l1.100-6L3.400 9.400l6-.8z"/></svg>Especialistas</a><a href="#settings" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100"/></svg>Ajustes</a></nav>
+<nav class="nav" aria-label="Navegação principal"><b>Agora</b><a href="#overview" data-view="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zM14 20h6V4h-6zM4 20h6v-3H4z"/></svg>Visão geral<span class="count" id="needCount" hidden></span></a><a href="#works" data-view="works"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><path d="M5 8v8M11 6h9M11 12h6M11 18h9"/></svg>Trabalhos</a><a href="#requests" data-view="requests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Pedidos<span class="count" id="reviewCount" hidden></span></a><a href="#activity" data-view="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Atividade</a><a href="#escuta" data-view="escuta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg>Murilinho Escuta</a><b>Análise</b><a href="#metrics" data-view="metrics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Métricas</a><b>Administração</b><a href="#access" data-view="access"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.700-6 6-6s6 2.500 6 6M17 8v6M14 11h6"/></svg>Acessos</a><a href="#reminders" data-view="reminders"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 9v4l3 2M5 3 2 6M19 3l3 3"/></svg>Lembretes</a><a href="#watches" data-view="watches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.500-6.500 10-6.500S22 12 22 12s-3.500 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="2.800"/></svg>Acompanhamentos</a><a href="#specialists" data-view="specialists"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.600 5.600 6 .8-4.400 4.200 1.100 6L12 16.700 6.700 19.600l1.100-6L3.400 9.400l6-.8z"/></svg>Especialistas</a><a href="#settings" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100"/></svg>Ajustes</a></nav>
 <div class="sidebar-foot"><span class="status-pill" id="connection"><i class="dot"></i>Conectando</span><span id="syncTime">Aguardando conexão</span><button class="theme-toggle" id="themeToggle" type="button" aria-label="Ativar tema claro"><span id="themeIcon" aria-hidden="true">☀</span> <span id="themeLabel">Tema claro</span></button></div></aside>
 <main id="main"><div class="page-head"><div><h1 id="pageTitle">Visão geral</h1><p id="pageDescription"></p></div><button id="refreshNow">Atualizar</button></div>
 <div id="pauses" class="view"></div>
@@ -70,6 +81,29 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(820px,96vw);max-width:
 <section class="panel" id="requests" data-page="requests" hidden><div class="panel-head"><div><h2>Pedidos recentes</h2><p>Cada mensagem que virou um pedido.</p></div><small id="requestCount"></small></div><div class="table-toolbar"><div class="tabs" role="group" aria-label="Filtrar pedidos"><button class="active" data-filter="all">Todos</button><button data-filter="running">Em execução</button><button data-filter="waiting">Na fila</button><button data-filter="review">A revisar</button><button data-filter="done">Concluídos</button></div><input id="search" class="search" type="search" placeholder="Buscar pedido ou #número" aria-label="Buscar pedidos"></div><div class="table-scroll"><table class="stack"><thead><tr><th>Pedido</th><th>Status</th><th>Motor / modelo</th><th>Tempo em execução</th><th>Uso relatado</th><th></th></tr></thead><tbody id="jobs"></tbody></table></div></section>
 
 <section class="panel" id="activity" data-page="activity" hidden><div class="panel-head"><div><h2>Tudo que aconteceu</h2><p>Clique em uma linha para ver comando e resultado.</p></div></div><div class="table-toolbar"><div class="tabs" role="group" aria-label="Filtrar atividade"><button class="active" data-activity-kind="">Tudo</button><button data-activity-kind="tool">Ferramentas</button><button data-activity-kind="message">Mensagens</button><button data-activity-kind="approval">Aprovações</button><button data-activity-kind="failed">Falhas</button></div><input id="activitySearch" class="search" type="search" placeholder="Buscar comando, texto ou #pedido" aria-label="Buscar na atividade"></div><div id="activityError" class="inline-message bad" role="status" hidden></div><div id="log"></div><div class="activity-more"><button id="activityMore" type="button" hidden>Carregar mais antigas</button></div></section>
+
+<div class="view" data-page="escuta" hidden>
+<section class="panel listen" id="escutaLocal">
+<div class="listen-actions"><h2>Escuta no Mac</h2><span class="tag" id="escutaPhase">Consultando…</span></div>
+<p>Escolha Slack, Teams, Zoom ou o navegador do Meet no aplicativo. Confirme o consentimento de todos antes de iniciar. O microfone é opcional.</p>
+<div class="listen-actions"><a href="murilinho-escuta://open">Abrir Murilinho Escuta</a><a href="murilinho-escuta://drive">Configurar Google Drive</a></div>
+<p>Abra o app uma vez no Mac para ativar os atalhos. Ao encerrar, revise os trechos e use “Preparar pedido com contexto” para anexar o TXT assinado na DM.</p>
+</section>
+<section class="panel listen">
+<h2>Conferir selo de confiança</h2>
+<p>Use a chave pública recebida por outro canal confiável. Se tiver a cópia cifrada da mesma versão, confira também o vínculo com a sessão. A verificação acontece neste navegador.</p>
+<form id="escutaVerify" class="view" autocomplete="off">
+<div class="listen-files">
+<label>Texto assinado<input type="file" id="escutaTXT" accept=".txt" required></label>
+<label>Chave pública do autor<input type="file" id="escutaKey" accept=".txt,.pub" required></label>
+<label>Sessão cifrada (opcional)<input type="file" id="escutaPack" accept=".mespack"></label>
+</div>
+<div class="listen-actions"><button class="primary" type="submit">Verificar arquivos</button><button type="reset">Limpar</button></div>
+<output id="escutaResult" role="status"></output>
+</form>
+<p>O selo confirma a assinatura e detecta alterações. Confira com o áudio antes de confiar em nomes, valores ou decisões.</p>
+</section>
+</div>
 
 <div class="view" data-page="metrics" hidden><div class="tabs" role="group" aria-label="Período"><button data-days="7">7 dias</button><button data-days="14">14 dias</button><button data-days="30" class="active">30 dias</button><button data-days="90">90 dias</button></div><div id="metrics" class="view"><div class="empty">Carregando…</div></div></div>
 
@@ -268,7 +302,47 @@ function reviewValidation(action){if(action==='resume'&&!selected.can_resume)ret
 
 async function openDetail(id){if(busy)return;const request=++detailRequest;notify('Abrindo pedido #'+id+'…');try{const detail=await json('/api/jobs/'+id);if(request!==detailRequest)return;renderDetail(detail);$('#toast').hidden=true;if(!$('#reviewDialog').open)$('#reviewDialog').showModal()}catch(error){if(request===detailRequest)notify('Não foi possível abrir o pedido: '+error.message)}}
 function notify(message){$('#toast').textContent=message;$('#toast').hidden=false;clearTimeout(notify.timer);notify.timer=setTimeout(()=>$('#toast').hidden=true,6000)}
-const pages={overview:['Visão geral','O que precisa de você e o que está rodando.'],works:['Trabalhos','Do pedido à entrega, fase por fase.'],requests:['Pedidos','Encontre um pedido, veja o que ele fez e revise o que parou.'],activity:['Atividade','Cada ferramenta, mensagem e aprovação, na ordem em que aconteceu.'],metrics:['Métricas','Quanto o bot faz, quanto ele te interrompe e onde ele trava.'],access:['Acessos','Quem mais pode pedir coisas ao bot, e até onde.'],reminders:['Lembretes','Pedidos que voltam sozinhos em uma hora marcada.'],watches:['Acompanhamentos','PRs e conversas que o bot observa por você.'],specialists:['Especialistas','Como o bot conduz cada tipo de trabalho.'],settings:['Ajustes','Quantidade de pedidos ao mesmo tempo e versão do bot.']};
+const escutaLocal=['localhost','127.0.0.1'].includes(location.hostname);
+$('#escutaLocal').hidden=!escutaLocal;
+async function refreshEscuta(){
+ if(!escutaLocal||view!=='escuta'||document.hidden)return;
+ const phases={starting:'Preparando',recording:'Gravando',pausing:'Pausando',paused:'Pausada',finishing:'Finalizando',idle:'Encerrada'};
+ let phase;
+ try{phase=(await json('/api/escuta')).phase}catch{}
+ $('#escutaPhase').textContent=phases[phase]||'Sem sinal recente';
+}
+async function verifyEscuta(txt,key,pack){
+ if(txt.size>8388608||key.size>128||pack?.size>536870912)throw Error('Confira os tamanhos. Limite de 8 MB para o texto e 512 MB para a sessão.');
+ const bytes=new Uint8Array(await txt.arrayBuffer()), cut=bytes.indexOf(10);
+ const decode=data=>new TextDecoder('utf-8',{fatal:true}).decode(data);
+ const binary=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+ const match=/^Selo Ed25519 · ([A-Za-z0-9+/]{86}==)$/.exec(decode(bytes.slice(0,cut)));
+ if(!match||cut<0)throw Error('Selo ausente ou inválido.');
+ const pub=await crypto.subtle.importKey('raw',binary((await key.text()).trim()),'Ed25519',false,['verify']);
+ const payload=bytes.slice(cut+1);
+ if(!await crypto.subtle.verify('Ed25519',pub,binary(match[1]),payload))throw Error('Assinatura inválida. Confira a chave e o arquivo original.');
+ const header=/^Murilinho Escuta v1 · (Transcrição automática|Revisão humana) · Sessão (encerrada|incompleta)\nSHA-256 da sessão cifrada \(base64\) · ([A-Za-z0-9+/]{43}=)\n/.exec(decode(payload));
+ if(!header)throw Error('Formato de selo desconhecido.');
+ if(pack){
+  const hash=await crypto.subtle.digest('SHA-256',await pack.arrayBuffer());
+  if(btoa(String.fromCharCode(...new Uint8Array(hash)))!==header[3])throw Error('A sessão cifrada não corresponde ao texto assinado.');
+ }
+ return 'Assinatura válida para esta chave · '+header[1]+' · Sessão '+header[2]+(pack?' · Cópia cifrada conferida.':' · Cópia cifrada não conferida.');
+}
+let escutaCheck=0;
+function clearEscuta(){escutaCheck++;$('#escutaResult').textContent=''}
+$('#escutaVerify').onchange=$('#escutaVerify').onreset=clearEscuta;
+$('#escutaVerify').onsubmit=async event=>{
+ event.preventDefault();
+ const check=++escutaCheck,out=$('#escutaResult');
+ out.textContent='Verificando…';
+ let result;
+ try{result=await verifyEscuta(...['TXT','Key','Pack'].map(id=>$('#escuta'+id).files[0]))}
+ catch(error){result=error.constructor===Error?error.message:'Confira os arquivos e o suporte a Ed25519 no navegador.'}
+ if(check===escutaCheck)out.textContent=result;
+};
+setInterval(refreshEscuta,4000);
+const pages={escuta:['Murilinho Escuta','Transcreva chamadas, revise o texto e confira arquivos compartilhados.'],overview:['Visão geral','O que precisa de você e o que está rodando.'],works:['Trabalhos','Do pedido à entrega, fase por fase.'],requests:['Pedidos','Encontre um pedido, veja o que ele fez e revise o que parou.'],activity:['Atividade','Cada ferramenta, mensagem e aprovação, na ordem em que aconteceu.'],metrics:['Métricas','Quanto o bot faz, quanto ele te interrompe e onde ele trava.'],access:['Acessos','Quem mais pode pedir coisas ao bot, e até onde.'],reminders:['Lembretes','Pedidos que voltam sozinhos em uma hora marcada.'],watches:['Acompanhamentos','PRs e conversas que o bot observa por você.'],specialists:['Especialistas','Como o bot conduz cada tipo de trabalho.'],settings:['Ajustes','Quantidade de pedidos ao mesmo tempo e versão do bot.']};
 const adminPages=['access','reminders','watches','specialists'];
 function navigate(next){
  const review=next==='review';if(review)next='requests';if(next==='capacity')next='settings';
@@ -276,7 +350,7 @@ function navigate(next){
  view=pages[next]?next:'overview';$('#pageTitle').textContent=pages[view][0];$('#pageDescription').textContent=pages[view][1];
  document.querySelectorAll('[data-page]').forEach(p=>p.hidden=p.dataset.page!==view);
  document.querySelectorAll('[data-view]').forEach(a=>{const on=a.dataset.view===view;a.classList.toggle('active',on);if(on){a.setAttribute('aria-current','page');if(innerWidth<=760)a.scrollIntoView({inline:'center',block:'nearest'})}else a.removeAttribute('aria-current')});
- filter=review?'review':'all';renderJobs();refreshActivity();if(view==='works'||view==='overview')loadWorks();if(view==='metrics')loadMetrics();if(adminPages.includes(view))loadAdmin();
+ filter=review?'review':'all';renderJobs();refreshActivity();if(view==='works'||view==='overview')loadWorks();if(view==='escuta')refreshEscuta();else $('#escutaVerify').reset();if(view==='metrics')loadMetrics();if(adminPages.includes(view))loadAdmin();
 }
 
 // Trabalhos
