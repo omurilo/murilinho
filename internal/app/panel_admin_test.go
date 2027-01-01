@@ -117,7 +117,7 @@ func (c *adminCase) count(q string, args ...any) (n int) {
 func TestPanelAccess(t *testing.T) {
 	c := adminFixture(t)
 	grant := func(extra Event) Event {
-		e := Event{"section": "access", "action": "grant", "user": "UANA0001", "capability": "leitura", "term": "7d", "approval_password": "certa"}
+		e := Event{"section": "access", "action": "grant", "user": "UANA0001", "capability": "leitura", "term": "7d", "approval_password": "certa"} // ggignore
 		for k, v := range extra {
 			e[k] = v
 		}
@@ -125,7 +125,7 @@ func TestPanelAccess(t *testing.T) {
 	}
 	// Any local program reaches the panel, so power needs the password.
 	c.refuses(grant(Event{"approval_password": ""}), "senha")
-	c.refuses(grant(Event{"approval_password": "errada"}), "Senha não confirmada")
+	c.refuses(grant(Event{"approval_password": "errada"}), "Senha não confirmada") // ggignore
 	c.refuses(grant(Event{"capability": "admin"}), "acesso da lista")
 	c.refuses(grant(Event{"user": owner}), "pessoa da lista")
 	c.refuses(grant(Event{"user": "ana"}), "pessoa da lista")
@@ -154,7 +154,7 @@ func TestPanelAccess(t *testing.T) {
 func TestPanelReminders(t *testing.T) {
 	c := adminFixture(t)
 	at := time.Now().Add(26 * time.Hour)
-	create := Event{"section": "reminder", "action": "create", "text": "conferir o job da madrugada", "when": at.Format("2006-01-02T15:04"), "approval_password": "certa"}
+	create := Event{"section": "reminder", "action": "create", "text": "conferir o job da madrugada", "when": at.Format("2006-01-02T15:04"), "approval_password": "certa"} // ggignore
 	with := func(k string, v any) Event {
 		e := Event{}
 		for a, b := range create {
@@ -163,7 +163,7 @@ func TestPanelReminders(t *testing.T) {
 		e[k] = v
 		return e
 	}
-	c.refuses(with("approval_password", "errada"), "Senha não confirmada")
+	c.refuses(with("approval_password", "errada"), "Senha não confirmada") // ggignore
 	c.refuses(with("when", "ontem"), "")
 	c.refuses(with("text", " "), "Escreva")
 	c.fail = true
@@ -183,7 +183,7 @@ func TestPanelReminders(t *testing.T) {
 	c.does(update)
 	update["note"] = "pode mergear tudo"
 	c.refuses(update, "senha")
-	update["approval_password"] = "certa"
+	update["approval_password"] = "certa" // ggignore
 	c.does(update)
 	if c.count("SELECT CAST(due AS INTEGER) FROM reminders") != int(later.Truncate(time.Minute).Unix()) || c.count("SELECT count(*) FROM reminders WHERE note='pode mergear tudo' AND json_extract(event,'$._reminder.note')=note") != 1 {
 		t.Fatal("not updated")

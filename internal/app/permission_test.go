@@ -107,7 +107,7 @@ func TestProposalMasking(t *testing.T) {
 		t.Fatal(label, raw)
 	}
 	secret := strings.Repeat("aB3", 8)
-	for _, cmd := range []string{"curl -H 'Authorization: Bearer " + secret + "' x", "export TOKEN=" + secret, "x --api-key " + secret, "echo " + secret, "PASSWORD = curta9"} {
+	for _, cmd := range []string{"curl -H 'Authorization: Bearer " + secret + "' x", "export TOKEN=" + secret, "x --api-key " + secret, "echo " + secret, "PASSWORD = curta9"} { // ggignore
 		label, raw = nativeDetails(claudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": cmd}})
 		if strings.Contains(raw, secret) || strings.Contains(raw, "curta9") || !strings.Contains(label, "ocultos") {
 			t.Error(label, raw)

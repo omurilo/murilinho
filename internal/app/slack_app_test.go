@@ -57,9 +57,9 @@ func TestManifestCoversCode(t *testing.T) {
 }
 
 func TestCreateApp(t *testing.T) {
-	const credential = "xoxe.xoxp-config"
+	const credential = "xoxe.xoxp-config" // ggignore
 	calls := 0
-	reply := Event{"ok": true, "app_id": "A0NOVO1234", "app_token": "xapp-emitido", "credentials": Event{"client_secret": "nao-guardar"}}
+	reply := Event{"ok": true, "app_id": "A0NOVO1234", "app_token": "xapp-emitido", "credentials": Event{"client_secret": "nao-guardar"}} // ggignore
 	fakeSlackAPI(t, func(method string, r *http.Request) (Event, string) {
 		calls++
 		if method != "apps.manifest.create" || r.Header.Get("Authorization") != "Bearer "+credential || r.FormValue("generate_app_token") != "true" || r.URL.RawQuery != "" {

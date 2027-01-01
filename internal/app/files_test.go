@@ -44,7 +44,7 @@ func TestDownloadFiles(t *testing.T) {
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { outside++ }))
 	defer elsewhere.Close()
 	site := fileServer(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer segredo-do-bot" {
+		if r.Header.Get("Authorization") != "Bearer segredo-do-bot" { // ggignore
 			t.Error("credential")
 		}
 		switch r.URL.Path {
@@ -57,7 +57,7 @@ func TestDownloadFiles(t *testing.T) {
 		_, _ = io.WriteString(w, "conteudo")
 	})
 	root := t.TempDir()
-	if err := saveCredential(root, "bot_token", []byte("segredo-do-bot")); err != nil {
+	if err := saveCredential(root, "bot_token", []byte("segredo-do-bot")); err != nil { // ggignore
 		t.Fatal(err)
 	}
 	e := Event{"files": []any{

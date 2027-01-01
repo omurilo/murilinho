@@ -159,12 +159,12 @@ func TestPanelSecurity(t *testing.T) {
 	}
 }
 func TestPanelRemoteGate(t *testing.T) {
-	g := &remoteGate{host: "unit.invalid", pass: "fixture", sessions: map[string]time.Time{}}
+	g := &remoteGate{host: "unit.invalid", pass: "fixture", sessions: map[string]time.Time{}} // ggignore
 	for i := 0; i < 10; i++ {
-		body := "password=wrong"
+		body := "password=wrong" // ggignore
 		want := 401
 		if i == 0 {
-			body = "password=fixture&next=%23job-33"
+			body = "password=fixture&next=%23job-33" // ggignore
 			want = 303
 		}
 		if i == 9 {
