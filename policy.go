@@ -205,7 +205,7 @@ func (a *attempt) serveTools(ctx context.Context, req *ProviderRequest, m messen
 	if err != nil {
 		return func() {}
 	}
-	req.Messages = messageCommand(bin, r.Root, a.run)
+	req.Messages = messageCommand(bin, r.Root, a.run, m.onlyWork)
 	m.db, m.api, m.root, m.job, m.run, m.origin, m.works = r.DB, (Slack{Root: r.Root}).request, r.Root, a.j.ID, a.run, a.e, a.works
 	serving, stop := context.WithCancel(ctx)
 	m.approve = func(p Event) bool { return approve(serving, p) }

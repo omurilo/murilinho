@@ -196,7 +196,7 @@ func cli(args []string) error {
 	switch action {
 	case "mcp":
 		// Internal: started by the engine for one execution.
-		if len(args) != 3 {
+		if len(args) != 3 && !(len(args) == 4 && args[3] == onlyWorkArg) {
 			return errors.New("uso interno do motor")
 		}
 		run, err := strconv.ParseInt(args[2], 10, 64)
@@ -208,7 +208,7 @@ func cli(args []string) error {
 			return err
 		}
 		defer db.Close()
-		return serveMessages(ctx, db, run, os.Stdin, os.Stdout)
+		return serveMessages(ctx, db, run, len(args) == 4, os.Stdin, os.Stdout)
 	case "home":
 		fmt.Println(root)
 		return nil
