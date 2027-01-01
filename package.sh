@@ -69,7 +69,8 @@ if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then version="$GITHUB_REF_NAME"; fi
 [[ "$version" == dev || "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || exit 1
 GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.buildVersion=$version" -o "$stage/$kit/murilinho" .
 # Generated inputs are only for the binary. The source archive stays rebuildable.
-mv escuta_payload.go escuta-payload.zip "$stage/"
+mkdir "$stage/.inputs"
+mv escuta_payload.go escuta-payload.zip "$stage/.inputs/"
 cd "$stage"
 go version -m "$kit/murilinho" > build-info
 for setting in CGO_ENABLED=0 GOOS=darwin GOARCH=arm64; do
@@ -80,8 +81,6 @@ bash -n "$kit/Instalar.command"
 zip -Xqr Murilinho-macOS-arm64.zip "$kit"
 zip -Xqr Murilinho-Go.zip "$src"
 zip -Xqj murilinho-darwin-arm64.zip "$kit/murilinho" "$kit/LICENSE" "$kit/NOTICE"
-mkdir inputs
-mv escuta-payload.zip inputs/
 # Older controllers accept up to 48 MiB compressed and 96 MiB extracted.
 [[ $(wc -c < murilinho-darwin-arm64.zip) -le 50331648 && $(wc -c < "$kit/murilinho") -le 100663296 ]]
 shasum -a 256 *.zip > SHA256SUMS
