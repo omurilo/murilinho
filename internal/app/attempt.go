@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // attempt is one execution of a request: open, load, ask the engine and save.
@@ -214,11 +215,13 @@ func (a *attempt) credentials() string {
 
 func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, err error) {
 	r, j := a.r, a.j
-	req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: a.instructions(ctx, history)}
+	req := engine.Request{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: a.instructions(ctx, history)}
 	if a.works != nil {
 		req.Agents = specialistAgents(req.Model, plannerModel(r.DB, j.Conversation, j.Motor))
 		req.Refuse = a.works.refuse
 	}
+	req.ReadAgents = []string{reviewAgent, plannerAgent}
+	req.Shown = func(method string, p Event) bool { label, _ := nativeDetails(method, p); return label != "" }
 	req.Observe = func(v Event) error { a.voice.hear(v); return r.observe(j.ID, a.run, v) }
 	req.Denied = func() string {
 		switch {

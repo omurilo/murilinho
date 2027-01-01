@@ -25,6 +25,7 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 | `internal/app/web` | A tela do painel |
 | `internal/app/assets` | O que vai dentro do executável: banco, especialistas, persona e manifesto do Slack |
 | `internal/escuta` | O Escuta: gravação, sessões cifradas, Google Drive e a tela do Linux |
+| `internal/engine` | Os motores: protocolo do Codex e do Claude Code, subagentes, cota e lista de modelos. Não conhece Slack, fila nem banco |
 | `internal/release` | Versões publicadas: qual é a mais nova, download e assinatura |
 | `internal/base` | O objeto JSON que circula entre as áreas (`base.Object`) e utilidades pequenas, sem regra de negócio |
 | `escuta/mac`, `escuta/linux` | O app de transcrição de cada sistema |
@@ -42,7 +43,7 @@ Cada área vai para um pacote próprio em `internal`, uma por vez. `internal/app
 | Perfil, banco e identidade | `runtime.go`, `assets/schema.sql`, `consumer.go`, `adopt.go` |
 | Serviço e rotinas | `service.go`, `automation.go` |
 | Eventos e fila | `event.go`, `queue.go`, `scheduler.go`, `commands.go`, `menu.go` |
-| Execução nos motores | `worker.go`, `provider.go`, `provider_codex.go`, `provider_claude.go`, `provider_quota.go`, `quota_status.go` |
+| Execução nos motores | `worker.go`, `attempt.go`, `policy.go`, `quota_status.go` e `internal/engine`: `engine.go`, `codex.go`, `codex_agents.go`, `claude.go`, `approval.go`, `quota.go`, `models.go` |
 | Slack | `slack.go`, `slack_app.go`, `slack_context.go`, `watcher.go`, `watcher_poll.go`, `watcher_socket.go`, `watcher_mirror.go`, `delivery.go` |
 | Permissões e aprovações | `permission.go`, `approval.go`, `native.go`, `native_slack.go`, `notice.go`, `access.go` |
 | Mensagens e arquivos | `message.go`, `files.go`, `work.go` |

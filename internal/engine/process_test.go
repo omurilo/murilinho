@@ -1,4 +1,4 @@
-package app
+package engine
 
 import (
 	"bufio"
@@ -15,7 +15,7 @@ import (
 
 func TestProviderCodexInvestigation(t *testing.T) {
 	for _, confirmed := range []bool{true, false} {
-		p := fakeProvider(t, "codex")
+		p := fakeEngine(t, "codex")
 		p.request.Investigation = true
 		p.request.Controls = func() []Event { t.Fatal("background read consumed control"); return nil }
 		sent := false
@@ -53,9 +53,9 @@ func TestProviderCodexInvestigation(t *testing.T) {
 
 func TestProviderClaudeInvestigation(t *testing.T) {
 	for _, tools := range [][]any{{}, {"mcp__calendar__write"}} {
-		p := fakeProvider(t, "claude")
+		p := fakeEngine(t, "claude")
 		p.request.Investigation = true
-		args := providerArgs(p.request)
+		args := arguments(p.request)
 		idx := slices.Index(args, "--tools")
 		if idx < 0 || args[idx+1] != "" || !slices.Contains(args, "--strict-mcp-config") || !slices.Contains(args, "--disable-slash-commands") || !slices.Contains(args, "--no-session-persistence") || !slices.Contains(args, "dontAsk") {
 			t.Fatal(args)
@@ -71,7 +71,7 @@ func TestProviderClaudeInvestigation(t *testing.T) {
 	// O init real traz plugins embutidos/gerenciados mesmo sem nada acionável;
 	// skills, comandos ou MCP expostos continuam reprovando o isolamento.
 	for extra, isolated := range map[string]bool{"plugins": true, "skills": false, "slash_commands": false, "mcp_servers": false} {
-		p := fakeProvider(t, "claude")
+		p := fakeEngine(t, "claude")
 		p.request.Investigation = true
 		p.hook = func(ev Event) {
 			p.incoming <- Event{"type": "system", "subtype": "init", "tools": []any{}, "mcp_servers": []any{}, "skills": []any{}, extra: []any{Event{"name": "x"}}, "session_id": "temporary"}
@@ -82,10 +82,10 @@ func TestProviderClaudeInvestigation(t *testing.T) {
 		}
 	}
 	for _, motor := range []string{"codex", "claude"} {
-		p := fakeProvider(t, motor)
+		p := fakeEngine(t, motor)
 		p.request.Investigation = true
 		p.request.Session = "existing"
-		if err := p.execute(); err == nil || len(p.sent) != 0 || providerArgs(p.request) != nil {
+		if err := p.execute(); err == nil || len(p.sent) != 0 || arguments(p.request) != nil {
 			t.Fatal(motor)
 		}
 	}
@@ -175,8 +175,8 @@ func TestProviderProcess(t *testing.T) {
 			}
 		} else {
 			var entries []string
-			req := ProviderRequest{Root: root, Prompt: "fixture", Motor: mode, Observe: func(ev Event) error { entries = append(entries, ev.Str("type")); return nil }}
-			sid, answer, _, err := runProviderCommand(ctx, req, args)
+			req := Request{Root: root, Prompt: "fixture", Motor: mode, Observe: func(ev Event) error { entries = append(entries, ev.Str("type")); return nil }}
+			sid, answer, _, err := runCommand(ctx, req, args)
 			if err != nil || !reflect.DeepEqual([]string{sid, answer}, []string{"simulated", "ok"}) || len(entries) == 0 || entries[0] != "murilinho.process" {
 				t.Fatal(mode, sid, answer, entries, err)
 			}
@@ -193,18 +193,18 @@ func TestClaudeChromeScope(t *testing.T) {
 	approve := func(string, Event) bool { return false }
 	for _, tc := range []struct {
 		name    string
-		request ProviderRequest
+		request Request
 		enabled bool
 	}{
-		{"owner", ProviderRequest{Approve: approve}, true},
-		{"resume", ProviderRequest{Approve: approve, Session: "existing"}, true},
-		{"reader", ProviderRequest{Approve: approve, Reader: true}, false},
-		{"read-only", ProviderRequest{ReadOnly: true}, false},
-		{"investigation", ProviderRequest{Investigation: true}, false},
+		{"owner", Request{Approve: approve}, true},
+		{"resume", Request{Approve: approve, Session: "existing"}, true},
+		{"reader", Request{Approve: approve, Reader: true}, false},
+		{"read-only", Request{ReadOnly: true}, false},
+		{"investigation", Request{Investigation: true}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.request.Motor = "claude"
-			args := providerArgs(tc.request)
+			args := arguments(tc.request)
 			if slices.Contains(args, "--chrome") != tc.enabled || slices.Contains(args, "--no-chrome") == tc.enabled {
 				t.Fatalf("unexpected Chrome flags: %v", args)
 			}

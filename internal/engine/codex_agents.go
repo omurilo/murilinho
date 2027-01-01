@@ -1,4 +1,4 @@
-package app
+package engine
 
 import (
 	"os"
@@ -94,11 +94,11 @@ func (c *codexTransport) follow(method string, p Event) {
 		}
 	}
 	item := base.Map(p["item"])
-	if child := c.children[item.Str("agentThreadId")]; child != nil && panelIn(item.Str("kind"), "completed", "interrupted") {
+	if child := c.children[item.Str("agentThreadId")]; child != nil && base.In(item.Str("kind"), "completed", "interrupted") {
 		child.live = false
 	}
 	for id, state := range base.Map(item["agentsStates"]) {
-		if child := c.children[id]; child != nil && !panelIn(base.Map(state).Str("status"), "pendingInit", "running") {
+		if child := c.children[id]; child != nil && !base.In(base.Map(state).Str("status"), "pendingInit", "running") {
 			child.live = false
 		}
 	}
@@ -108,7 +108,7 @@ func (c *codexTransport) follow(method string, p Event) {
 // for the role, because the reviewer does not change files.
 func (c *codexTransport) unmet(ev Event) bool {
 	child := c.children[base.Map(ev["params"]).Str("threadId")]
-	return child != nil && !child.named && panelIn(ev.Str("method"), codexCommand, codexFile)
+	return child != nil && !child.named && base.In(ev.Str("method"), CodexCommand, CodexFile)
 }
 
 func (c *codexTransport) adopt(id, step string) {
@@ -142,12 +142,12 @@ func (c *codexTransport) meet(id string) error {
 		child.role = base.Map(r["thread"]).Str("agentRole")
 	}
 	name := child.role
-	if panelIn(name, "", "default", "worker") {
+	if base.In(name, "", "default", "worker") {
 		name = "executor"
 	}
 	in := Event{"tool_name": "Agent", "input": Event{"subagent_type": child.role}}
 	if c.request.Refuse != nil {
-		c.request.Refuse(claudeTool, in) // notes the independent review
+		c.request.Refuse(ClaudeTool, in) // notes the independent review
 	}
 	return c.observe(Event{"type": "item.started", "item": Event{"type": "tool_use", "id": child.step, "name": "Agent", "input": Event{"description": "subagente " + name, "subagent_type": child.role}}})
 }
@@ -173,7 +173,7 @@ func (c *codexTransport) childEvent(id string, ev, p Event) error {
 // spend adds the consumption of a thread in this run. What it had used before
 // the run stays out.
 func (c *codexTransport) spend(thread string, u Event) {
-	total, last := providerUsage(u["total"]), providerUsage(u["last"])
+	total, last := usageOf(u["total"]), usageOf(u["last"])
 	if c.before == nil {
 		c.before, c.spent = map[string]map[string]int{}, map[string]map[string]int{}
 	}
@@ -201,7 +201,7 @@ func (c *codexTransport) outOfReach(p Event) string {
 	if c.refused >= maxRefusals {
 		return ""
 	}
-	if child := c.children[p.Str("threadId")]; child != nil && panelIn(child.role, reviewAgent, plannerAgent) {
+	if child := c.children[p.Str("threadId")]; child != nil && base.In(child.role, c.request.ReadAgents...) {
 		return "O agente " + child.role + " só lê. Devolva a sugestão na resposta."
 	}
 	for _, change := range base.Items(p["changes"]) {

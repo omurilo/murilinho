@@ -5,21 +5,20 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
-var sampleCodex = []engineModel{{"gpt-9.2-astra", "GPT-9.2-Astra", "Capaz"}, {"gpt-9.1-astra", "GPT-9.1-Astra", ""}, {"gpt-9.1-sol", "GPT-9.1-Sol", "Rápido"}, {"gpt-9-sol", "GPT-9-Sol", ""}, {"gpt-9-luna", "GPT-9-Luna", ""}}
-var sampleClaude = []engineModel{{"opus", "Opus 9.5", ""}, {"claude-opus-9-6", "Opus 9.6", ""}, {"sonnet[1m]", "Sonnet 9 (1M)", ""}, {"haiku", "Haiku 9", ""}}
+var sampleCodex = []engine.Model{{ID: "gpt-9.2-astra", Name: "GPT-9.2-Astra", Detail: "Capaz"}, {ID: "gpt-9.1-astra", Name: "GPT-9.1-Astra"}, {ID: "gpt-9.1-sol", Name: "GPT-9.1-Sol", Detail: "Rápido"}, {ID: "gpt-9-sol", Name: "GPT-9-Sol"}, {ID: "gpt-9-luna", Name: "GPT-9-Luna"}}
+var sampleClaude = []engine.Model{{ID: "opus", Name: "Opus 9.5"}, {ID: "claude-opus-9-6", Name: "Opus 9.6"}, {ID: "sonnet[1m]", Name: "Sonnet 9 (1M)"}, {ID: "haiku", Name: "Haiku 9"}}
 
 func TestFindModel(t *testing.T) {
 	for _, c := range []struct {
-		list       []engineModel
+		list       []engine.Model
 		name, want string
 	}{
 		{sampleCodex, "astra", "gpt-9.2-astra"}, {sampleCodex, "sol", "gpt-9.1-sol"}, {sampleCodex, "gpt-9-sol", "gpt-9-sol"}, {sampleCodex, "9.1-astra", "gpt-9.1-astra"}, {sampleCodex, "GPT-9-Luna", "gpt-9-luna"},
@@ -51,7 +50,7 @@ func TestModelCommandShape(t *testing.T) {
 
 func TestRunModel(t *testing.T) {
 	db := fixture(t)
-	if runModel(db, "codex", "") != codexFallback || runModel(db, "claude", "") != "" {
+	if runModel(db, "codex", "") != engine.CodexFallback || runModel(db, "claude", "") != "" {
 		t.Fatal("before the first list")
 	}
 	panelDo(t, db, func(tx *sql.Tx) error {
@@ -60,12 +59,6 @@ func TestRunModel(t *testing.T) {
 	for _, c := range [][3]string{{"codex", "", "gpt-9.1-sol"}, {"codex", "gpt-9-luna", "gpt-9-luna"}, {"codex", "opus", "gpt-9.1-sol"}, {"codex", "claude-opus-9-6", "gpt-9.1-sol"}, {"claude", "gpt-6.2-sol", ""}, {"claude", "haiku", "haiku"}, {"claude", "", ""}} {
 		if got := runModel(db, c[0], c[1]); got != c[2] {
 			t.Error(c, got)
-		}
-	}
-	for model, want := range map[string]string{"": "", "opus": "--model opus", "x; rm": ""} {
-		args := strings.Join(providerArgs(ProviderRequest{Motor: "claude", Model: model}), " ")
-		if want == "" && strings.Contains(args, "--model") || !strings.Contains(args, want) {
-			t.Error(model, args)
 		}
 	}
 }
@@ -82,9 +75,9 @@ func TestModelSelection(t *testing.T) {
 				ctx := context.Background()
 				r := Runtime{Root: dir, DB: db}
 				reads := 0
-				list := func(_ context.Context, m string) ([]engineModel, error) {
+				list := func(_ context.Context, m string) ([]engine.Model, error) {
 					reads++
-					return map[string][]engineModel{"codex": sampleCodex, "claude": sampleClaude}[m], nil
+					return map[string][]engine.Model{"codex": sampleCodex, "claude": sampleClaude}[m], nil
 				}
 				if _, err := db.Exec("DELETE FROM jobs; INSERT OR REPLACE INTO config VALUES('motor',?)", motor); err != nil {
 					t.Fatal(err)
@@ -241,7 +234,7 @@ func TestSubagentModel(t *testing.T) {
 			t.Fatal(err)
 		}
 		panelDo(t, db, func(tx *sql.Tx) error { return classify(tx, id, e, 1) })
-		if err := r.completeModels(context.Background(), func(_ context.Context, motor string) ([]engineModel, error) {
+		if err := r.completeModels(context.Background(), func(_ context.Context, motor string) ([]engine.Model, error) {
 			if motor != "claude" {
 				t.Fatal("asked", motor)
 			}
@@ -295,40 +288,6 @@ func TestSubagentModel(t *testing.T) {
 	// The model of the request never changes.
 	if topicModel(db, here, "claude") != "" {
 		t.Fatal("changed the request")
-	}
-	t.Setenv("CLAUDE_CODE_SUBAGENT_MODEL", "")
-	for _, c := range [][3]string{{"claude", "sonnet", "sonnet"}, {"claude", "", ""}, {"claude", "x; rm", ""}, {"codex", "sonnet", ""}} {
-		got := ""
-		for _, v := range providerEnv(ProviderRequest{Motor: c[0], Subagents: c[1]}) {
-			if k, v, _ := strings.Cut(v, "="); k == "CLAUDE_CODE_SUBAGENT_MODEL" {
-				got = v
-			}
-		}
-		if got != c[2] {
-			t.Error(c, got)
-		}
-	}
-}
-
-func TestModelLists(t *testing.T) {
-	dir := t.TempDir()
-	bin := func(name, body string) []string {
-		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0700); err != nil {
-			t.Fatal(err)
-		}
-		return []string{p}
-	}
-	claude := bin("claude", `read x; echo '{"type":"system"}'; echo '{"type":"control_response","response":{"subtype":"success","request_id":"models","response":{"models":[{"value":"default","displayName":"Default"},{"value":"opus","displayName":"Opus 9"},{"value":"a b; rm","displayName":"ruim"}]}}}'; cat >/dev/null`)
-	if got, err := claudeModels(context.Background(), claude); err != nil || len(got) != 1 || got[0].ID != "opus" {
-		t.Fatal(got, err)
-	}
-	codex := bin("codex", `read a; echo '{"id":1,"result":{}}'; read b; read c; echo '{"id":2,"result":{"data":[{"model":"gpt-9-sol","displayName":"Sol"},{"model":"gpt-x","hidden":true}],"nextCursor":"n"}}'; read d; echo '{"id":3,"result":{"data":[{"id":"gpt-9-luna"}],"nextCursor":null}}'; cat >/dev/null`)
-	if got, err := codexModels(context.Background(), codex); err != nil || len(got) != 2 || got[1].ID != "gpt-9-luna" {
-		t.Fatal(got, err)
-	}
-	if _, err := claudeModels(context.Background(), bin("mudo", "exit 1")); err == nil {
-		t.Fatal("no answer must be an error")
 	}
 }
 

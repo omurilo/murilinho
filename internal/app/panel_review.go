@@ -247,7 +247,7 @@ func verifyPanelOwner(ctx context.Context, db *sql.DB, id int64, call func(conte
 		return panelError("Não foi possível verificar a autoria no Slack.")
 	}
 	for _, m := range base.Items(reply["messages"]) {
-		if m.Str("ts") != ts || m.Str("user") != owner || m.Has("bot_id") || m.Has("bot") || !panelIn(m.Str("subtype"), "", "file_share", "thread_broadcast") {
+		if m.Str("ts") != ts || m.Str("user") != owner || m.Has("bot_id") || m.Has("bot") || !base.In(m.Str("subtype"), "", "file_share", "thread_broadcast") {
 			continue
 		}
 		e["user"] = owner
@@ -335,7 +335,7 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 	id := panelNum(job["id"])
 	action := p.Str("action")
-	if !validReview(job.Str("status")) || !panelIn(action, "resume", "reconcile", "save", "complete", "validate_context", "record_resolution") {
+	if !validReview(job.Str("status")) || !base.In(action, "resume", "reconcile", "save", "complete", "validate_context", "record_resolution") {
 		return panelError("Estado ou ação inválida.")
 	}
 	if preview != nil && preview["event"] != job["event"] {
@@ -353,10 +353,10 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 		return panelError("Remova credenciais ou reduza a observação.")
 	}
 	permission := p["tool_permission_confirmed"] == true
-	if panelIn(action, "validate_context", "resume", "reconcile") && strings.HasPrefix(job.Str("error"), "tool_permission:") && !permission {
+	if base.In(action, "validate_context", "resume", "reconcile") && strings.HasPrefix(job.Str("error"), "tool_permission:") && !permission {
 		return panelError("Autorize o aplicativo pelo fluxo original.")
 	}
-	if panelIn(action, "resume", "reconcile", "complete", "record_resolution") {
+	if base.In(action, "resume", "reconcile", "complete", "record_resolution") {
 		var used int
 		if err = tx.QueryRow("SELECT count(*) FROM job_leases WHERE job_id=? AND expires_at>?", id, panelNow()).Scan(&used); err != nil {
 			return err

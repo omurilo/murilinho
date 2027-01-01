@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // Commands a released conversation asked about again, and ways around the rules.
@@ -76,8 +77,8 @@ func TestTalkOwnReads(t *testing.T) {
 		"T=" + root + "/files/3; read T; rm -rf $T":                                                                            false,
 		"T=" + root + "/files/3; rm -rf $T/../..":                                                                              false,
 	} {
-		if got := talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, command)); got != want {
-			t.Errorf("%q: %v %v", command, got, talkHeld(root, claudeTool, talkBash(root, command)))
+		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, command)); got != want {
+			t.Errorf("%q: %v %v", command, got, talkHeld(root, engine.ClaudeTool, talkBash(root, command)))
 		}
 	}
 	if !freeConnector("mcp__flash__clickup_create_task") || freeConnector("mcp__browser__click") || freeConnector("mcp__x__create_click") {
@@ -87,7 +88,7 @@ func TestTalkOwnReads(t *testing.T) {
 
 func TestTalkCluster(t *testing.T) {
 	db, root, _ := talkFixture(t)
-	ask := func(c string) bool { return !talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, c)) }
+	ask := func(c string) bool { return !talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, c)) }
 	free := []string{
 		"kubectl --context p -n a logs x -c proxy --since=1h", "kubectl -n a rollout status deploy/x --timeout=9s",
 		"kubectl --context kind-lab apply -f a.yaml", "kubectl --context=kind-lab delete -f a.yaml",
@@ -105,7 +106,7 @@ func TestTalkCluster(t *testing.T) {
 	}
 	for _, c := range free {
 		if ask(c) {
-			t.Errorf("asked: %q %v", c, talkHeld(root, claudeTool, talkBash(root, c)))
+			t.Errorf("asked: %q %v", c, talkHeld(root, engine.ClaudeTool, talkBash(root, c)))
 		}
 	}
 	for _, c := range append(append([]string{}, change...), never...) {
@@ -116,7 +117,7 @@ func TestTalkCluster(t *testing.T) {
 	panelDo(t, db, func(tx *sql.Tx) error { return releaseCluster(tx, "C1:1.1") })
 	for _, c := range change {
 		if ask(c) {
-			t.Errorf("asked after the release: %q %v", c, talkHeld(root, claudeTool, talkBash(root, c)))
+			t.Errorf("asked after the release: %q %v", c, talkHeld(root, engine.ClaudeTool, talkBash(root, c)))
 		}
 	}
 	for _, c := range never {

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"murilinho/internal/engine"
 )
 
 func init() {
@@ -56,7 +58,7 @@ func TestDecideReleased(t *testing.T) {
 			return c.asked, nil
 		}
 		j := Job{ID: 1, Conversation: "DBOTDM:1", Events: []Event{{"channel": botDM, "kind": "request", "user": owner, "ts": "1", "text": "pode mergear a 52", "attachments": []any{Event{"text": "de terceiro"}}}}}
-		if got := g.decideReleased(context.Background(), j, claudeTool, gateAction("python3 -c 'print(1)'"), c.held, c.released); got != c.want || judged != c.judged {
+		if got := g.decideReleased(context.Background(), j, engine.ClaudeTool, gateAction("python3 -c 'print(1)'"), c.held, c.released); got != c.want || judged != c.judged {
 			t.Error(c.name, got, judged)
 		}
 	}
@@ -72,12 +74,12 @@ func TestDecideReleasedNeedsOwner(t *testing.T) {
 	}
 	g, _ := gateFixture(t, gateSerious, nil)
 	j := Job{ID: 1, Conversation: "DBOTDM:1", Events: []Event{{"channel": botDM, "kind": "request", "user": "UOTHER", "ts": "1", "text": "pode mergear"}}}
-	if g.decideReleased(context.Background(), j, claudeTool, gateAction("python3 -c 'print(1)'"), nil, false) {
+	if g.decideReleased(context.Background(), j, engine.ClaudeTool, gateAction("python3 -c 'print(1)'"), nil, false) {
 		t.Fatal("pedido de outra pessoa")
 	}
 	p := gateAction("ls")
 	p["input"].(Event)["dangerouslyDisableSandbox"] = true
-	if g.decideReleased(context.Background(), j, claudeTool, p, nil, true) {
+	if g.decideReleased(context.Background(), j, engine.ClaudeTool, p, nil, true) {
 		t.Fatal("fora da sandbox")
 	}
 }

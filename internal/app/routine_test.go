@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -150,26 +148,5 @@ func TestServiceOutlivesBrokenRoutine(t *testing.T) {
 	case <-done:
 	case <-time.After(8 * time.Second):
 		t.Fatal("não encerrou")
-	}
-}
-
-func TestFindEngine(t *testing.T) {
-	dir := t.TempDir()
-	prev := engineFolders
-	defer func() { engineFolders = prev }()
-	engineFolders = func() []string { return []string{filepath.Join(dir, "nada"), dir} }
-	t.Setenv("PATH", "/usr/bin:/bin")
-	var pe *ProviderError
-	if err := findEngine("motor-teste"); !errors.As(err, &pe) || transportText("transport:"+pe.Reason) == "" {
-		t.Fatal(err)
-	}
-	if _, _, _, err := runProviderCommand(context.Background(), ProviderRequest{Root: dir, Motor: "codex", Prompt: "x"}, []string{"motor-teste"}); !errors.As(err, &pe) || pe.Reason != causeNoEngine {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "motor-teste"), []byte("#!/bin/sh\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := findEngine("motor-teste"); err != nil || os.Getenv("PATH") != "/usr/bin:/bin:"+dir {
-		t.Fatal(err, os.Getenv("PATH"))
 	}
 }

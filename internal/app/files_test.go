@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 func fileServer(t *testing.T, h http.HandlerFunc) string {
@@ -147,7 +148,7 @@ func TestOutbox(t *testing.T) {
 		t.Fatal(files, held)
 	}
 	call := func(tool, path string) bool {
-		return outboxWrite(root, 7, claudeTool, Event{"tool_name": tool, "input": Event{"file_path": path}})
+		return outboxWrite(root, 7, engine.ClaudeTool, Event{"tool_name": tool, "input": Event{"file_path": path}})
 	}
 	if !call("Write", filepath.Join(out, "novo.csv")) {
 		t.Fatal("own outbox refused")

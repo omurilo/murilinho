@@ -64,7 +64,7 @@ func parseSpecialists(text string) ([]specialist, error) {
 				return nil, err
 			}
 			name = strings.ToLower(strings.TrimSpace(name))
-			if !specialistName.MatchString(name) || panelIn(name, "status", "nenhum", "encerrar") {
+			if !specialistName.MatchString(name) || base.In(name, "status", "nenhum", "encerrar") {
 				return nil, fmt.Errorf("nome de especialista inválido: %s", name)
 			}
 			// Without a word about access, the safest reading applies.
@@ -87,7 +87,7 @@ func parseSpecialists(text string) ([]specialist, error) {
 			for i := range f {
 				f[i] = strings.TrimSpace(f[i])
 			}
-			if len(f) != 4 || !phaseName.MatchString(f[0]) || f[1] == "" || f[2] == "" || !panelIn(f[3], proofText, proofPlan, proofReview, proofPR, proofMerge, proofOwner) {
+			if len(f) != 4 || !phaseName.MatchString(f[0]) || f[1] == "" || f[2] == "" || !base.In(f[3], proofText, proofPlan, proofReview, proofPR, proofMerge, proofOwner) {
 				return nil, fmt.Errorf("especialista %s: fase inválida: %s", s.name, item)
 			}
 			for _, p := range s.phases {
@@ -103,9 +103,9 @@ func parseSpecialists(text string) ([]specialist, error) {
 		switch {
 		case ok && key == "quando":
 			s.when = value
-		case ok && key == "acesso" && panelIn(value, "escrita", "leitura"):
+		case ok && key == "acesso" && base.In(value, "escrita", "leitura"):
 			s.reads = value == "leitura"
-		case ok && key == "delegado" && panelIn(value, capRead, capBuild, "não"):
+		case ok && key == "delegado" && base.In(value, capRead, capBuild, "não"):
 			s.delegated = strings.TrimSuffix(value, "não")
 		case strings.TrimSpace(line) == "":
 			if len(s.phases) > 0 {

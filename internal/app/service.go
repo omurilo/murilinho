@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
 )
 
@@ -222,8 +223,8 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 	routine("fila", 500*time.Millisecond, r.intake)
 	routine("lembretes", 5*time.Second, func() error { return r.fireReminders(front, time.Now()) })
 	routine("tunel", 400*time.Millisecond, func() error { return r.handleTunnel(ctx, controlTunnel) })
-	routine("cota", time.Second, func() error { return r.completeQuota(ctx, readLimits) })
-	routine("modelos", time.Second, func() error { return r.completeModels(ctx, listModels) })
+	routine("cota", time.Second, func() error { return r.completeQuota(ctx, engine.ReadLimits) })
+	routine("modelos", time.Second, func() error { return r.completeModels(ctx, engine.ListModels) })
 	routine("entrega", 350*time.Millisecond, func() error { return r.deliver(ctx, s) })
 	if _, err = r.DB.Exec("UPDATE job_files SET status='uncertain' WHERE status='sending'"); err != nil {
 		return err

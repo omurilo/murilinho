@@ -304,7 +304,7 @@ func guideApp(ctx context.Context, root string) error {
 	if err != nil {
 		return err
 	}
-	if panelIn(strings.ToLower(answer), "n", "nao", "não") {
+	if base.In(strings.ToLower(answer), "n", "nao", "não") {
 		return nil
 	}
 	name, err := askLine(in, "Nome do bot (Enter para Murilinho)")
@@ -376,7 +376,7 @@ func appCommand(ctx context.Context, root, action string) error {
 		changed, err := updateApp(ctx, id.App, credential, func(added []string) bool {
 			fmt.Fprintln(os.Stderr, "Vou acrescentar:\n- "+strings.Join(added, "\n- ")+"\nNada será removido.")
 			answer, err := askLine(bufio.NewReader(os.Stdin), "Atualizar o app? [s/N]")
-			return err == nil && panelIn(strings.ToLower(answer), "s", "sim")
+			return err == nil && base.In(strings.ToLower(answer), "s", "sim")
 		})
 		if err != nil {
 			return err

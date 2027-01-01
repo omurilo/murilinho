@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 type Runtime struct {
@@ -17,7 +18,7 @@ type Runtime struct {
 	Root    string
 	DB      *sql.DB
 	History func(context.Context, Event, string) ([]Event, error)
-	Execute func(context.Context, ProviderRequest) (string, string, map[string]int, error)
+	Execute func(context.Context, engine.Request) (string, string, map[string]int, error)
 }
 
 const waitPrompt = `

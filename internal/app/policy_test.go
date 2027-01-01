@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // The matrix freezes who may do what. Each line is one kind of request in one
@@ -112,7 +113,7 @@ func policyLine(t *testing.T, c policyCase, mode string) string {
 	}
 	line := ""
 	r := Runtime{Root: root, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
-	r.Execute = func(_ context.Context, q ProviderRequest) (string, string, map[string]int, error) {
+	r.Execute = func(_ context.Context, q engine.Request) (string, string, map[string]int, error) {
 		flags := ""
 		for _, f := range []struct {
 			on   bool
@@ -138,7 +139,7 @@ func policyLine(t *testing.T, c policyCase, mode string) string {
 			{"send", Event{"cwd": root, "tool_name": "mcp__" + messageServer + "__enviar_mensagem", "tool_use_id": "t", "input": Event{"destino": "C1", "texto": "oi"}}},
 			{"connector", Event{"cwd": root, "tool_name": "mcp__clickup__update_task", "tool_use_id": "t", "input": Event{"id": "1"}}},
 		} {
-			if q.Auto != nil && q.Auto(claudeTool, a.p) {
+			if q.Auto != nil && q.Auto(engine.ClaudeTool, a.p) {
 				free = append(free, a.name)
 			} else {
 				free = append(free, ".")

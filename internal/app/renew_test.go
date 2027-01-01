@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 type renewCase struct {
@@ -42,7 +43,7 @@ func renewFixture(t *testing.T, delivered bool) *renewCase {
 	db, dir, _ := panelFixture(t)
 	c := &renewCase{db: db}
 	c.r = Runtime{Root: dir, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
-	c.r.Execute = func(_ context.Context, req ProviderRequest) (string, string, map[string]int, error) {
+	c.r.Execute = func(_ context.Context, req engine.Request) (string, string, map[string]int, error) {
 		c.prompts = append(c.prompts, req.Prompt)
 		if len(c.prompts) > 1 {
 			return "s1", "pronto", nil, nil
@@ -53,10 +54,10 @@ func renewFixture(t *testing.T, delivered bool) *renewCase {
 			t.Error(err)
 		}
 		go c.expire(t, delivered)
-		if req.Approve(claudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch um-arquivo"}}) || req.Denied() != lapsedReply {
+		if req.Approve(engine.ClaudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch um-arquivo"}}) || req.Denied() != lapsedReply {
 			t.Error("approval should have run out of time")
 		}
-		return "s1", "", nil, providerFailure("approval_required")
+		return "s1", "", nil, engine.Failure("approval_required")
 	}
 	if _, err := db.Exec("UPDATE jobs SET status='pending',motor='claude'"); err != nil {
 		t.Fatal(err)
@@ -92,7 +93,7 @@ func (c *renewCase) run(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := c.r.perform(ctx, *j); err != nil && !errors.As(err, new(*ProviderError)) {
+	if _, err := c.r.perform(ctx, *j); err != nil && !errors.As(err, new(*engine.Error)) {
 		t.Fatal(err)
 	}
 }
@@ -259,16 +260,5 @@ func TestMessageApprovalLapse(t *testing.T) {
 	}
 	if messageWait <= approvalMax*time.Minute {
 		t.Fatal("the tool gives up before the approval")
-	}
-}
-
-func TestClaudeLapsedReply(t *testing.T) {
-	for _, lapsed := range []bool{true, false} {
-		var sent Event
-		s := &providerStream{ctx: context.Background(), request: ProviderRequest{Root: "/tmp", Approve: func(string, Event) bool { return false }, Denied: func() string { return map[bool]string{true: lapsedReply}[lapsed] }}, write: func(e Event) error { sent = e; return nil }}
-		err := s.claudeApproval(Event{"request_id": "r", "request": Event{"subtype": claudeTool, "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch x"}}})
-		if err == nil || strings.Contains(base.JSON(sent), "não negou") != lapsed {
-			t.Fatal(lapsed, err, base.JSON(sent))
-		}
 	}
 }

@@ -6,27 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
 	"regexp"
 	"strings"
-	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // Each engine reports the models this account can use. Nothing here lists
 // models by hand; families only name a preference inside the reported list.
-type engineModel struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Detail string `json:"detail,omitempty"`
-}
-
 const (
-	codexFamily   = "sol"         // default family for requests on Codex
-	codexFallback = "gpt-6.2-sol" // used only while the list was never read
-	pendingModels = "\x00models"  // answered in the background, see completeModels
+	codexFamily   = "sol"        // default family for requests on Codex
+	pendingModels = "\x00models" // answered in the background, see completeModels
 	modelsShown   = 20
 	subagents     = ":sub"  // after the engine, where the choice for its subagents is kept
 	planners      = ":plan" // and the one for the plan of a work
@@ -82,109 +73,9 @@ func helperModel(q rowQuery, conversation, slot string) string {
 	return runModel(q, modelEngine(slot), chosen)
 }
 
-var modelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}$`)
+type modelLister func(context.Context, string) ([]engine.Model, error)
 
-type modelLister func(context.Context, string) ([]engineModel, error)
-
-func listModels(ctx context.Context, motor string) ([]engineModel, error) {
-	var out []engineModel
-	var err error
-	switch motor {
-	case "codex":
-		out, err = codexModels(ctx, []string{"codex", "app-server", "--stdio"})
-	case "claude":
-		out, err = claudeModels(ctx, []string{"claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--restricted", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`})
-	default:
-		return nil, errors.New("motor desconhecido")
-	}
-	if err == nil && len(out) == 0 {
-		err = errors.New("lista de modelos vazia")
-	}
-	return out, err
-}
-
-func codexModels(ctx context.Context, args []string) ([]engineModel, error) {
-	var out []engineModel
-	err := codexSession(ctx, os.TempDir(), args, func(c *codexTransport) error {
-		cursor := any(nil)
-		for range 10 {
-			page, err := c.rpc("model/list", Event{"cursor": cursor})
-			if err != nil {
-				return err
-			}
-			for _, m := range base.Items(page["data"]) {
-				id := m.Str("model")
-				if id == "" {
-					id = m.Str("id")
-				}
-				if m["hidden"] != true {
-					out = addModel(out, id, m.Str("displayName"), m.Str("description"))
-				}
-			}
-			if page.Str("nextCursor") == "" {
-				return nil
-			}
-			cursor = page["nextCursor"]
-		}
-		return nil
-	})
-	return out, err
-}
-
-func addModel(list []engineModel, id, name, detail string) []engineModel {
-	if !modelID.MatchString(id) {
-		return list
-	}
-	if name == "" {
-		name = id
-	}
-	return append(list, engineModel{id, base.SafeText(name, 60), base.SafeText(detail, 120)})
-}
-
-// claudeModels asks only for the session description. No message is sent.
-func claudeModels(ctx context.Context, args []string) ([]engineModel, error) {
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	if err := findEngine(args[0]); err != nil {
-		return nil, err
-	}
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-	cmd.Dir = os.TempDir()
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	pipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err = cmd.Start(); err != nil {
-		return nil, err
-	}
-	defer func() { in.Close(); cancel(); _ = cmd.Wait() }()
-	events := make(chan Event, 16)
-	go readProviderFrames(ctx, pipe, events)
-	if err = json.NewEncoder(in).Encode(Event{"type": "control_request", "request_id": "models", "request": Event{"subtype": "initialize"}}); err != nil {
-		return nil, err
-	}
-	for ev := range events {
-		reply := base.Map(ev["response"])
-		if ev.Str("type") != "control_response" || reply.Str("request_id") != "models" {
-			continue
-		}
-		var out []engineModel
-		for _, m := range base.Items(base.Map(reply["response"])["models"]) {
-			// "default" repeats another entry. Leaving the choice empty means it.
-			if m.Str("value") != "default" {
-				out = addModel(out, m.Str("value"), m.Str("displayName"), m.Str("description"))
-			}
-		}
-		return out, nil
-	}
-	return nil, errors.New("o motor não informou os modelos")
-}
-
-func saveModels(tx *sql.Tx, motor string, list []engineModel) error {
+func saveModels(tx *sql.Tx, motor string, list []engine.Model) error {
 	_, err := tx.Exec("INSERT OR REPLACE INTO engine_models VALUES(?,?,?)", motor, base.JSON(list), unixNow())
 	return err
 }
@@ -193,9 +84,9 @@ type rowQuery interface {
 	QueryRow(string, ...any) *sql.Row
 }
 
-func knownModels(q rowQuery, motor string) []engineModel {
+func knownModels(q rowQuery, motor string) []engine.Model {
 	var raw string
-	var out []engineModel
+	var out []engine.Model
 	if q.QueryRow("SELECT models FROM engine_models WHERE motor=?", motor).Scan(&raw) == nil {
 		_ = json.Unmarshal([]byte(raw), &out)
 	}
@@ -204,7 +95,7 @@ func knownModels(q rowQuery, motor string) []engineModel {
 
 // findModel accepts the exact id or a part of the name, such as opus or
 // gpt-6.1-sol. The engines list the newest first, so the first match wins.
-func findModel(list []engineModel, name string) (engineModel, bool) {
+func findModel(list []engine.Model, name string) (engine.Model, bool) {
 	plain := func(s string) string {
 		return strings.Trim(strings.Map(func(r rune) rune {
 			if strings.ContainsRune(" ._", r) {
@@ -226,7 +117,7 @@ func findModel(list []engineModel, name string) (engineModel, bool) {
 			}
 		}
 	}
-	return engineModel{}, false
+	return engine.Model{}, false
 }
 
 // topicModel is the owner's choice: this conversation first, then the default.
@@ -255,7 +146,7 @@ func runModel(q rowQuery, motor, chosen string) string {
 		if m, ok := findModel(knownModels(q, "codex"), codexFamily); ok {
 			return m.ID
 		}
-		return codexFallback
+		return engine.CodexFallback
 	case "claude":
 		if strings.HasPrefix(chosen, "gpt-") {
 			return ""
@@ -376,7 +267,7 @@ func modelRequest(tx *sql.Tx, id int64, e Event, key string, m []string) (string
 	return pendingModels, nil
 }
 
-func modelChoices(list []engineModel, motor, current string, always bool) (string, []Event) {
+func modelChoices(list []engine.Model, motor, current string, always bool) (string, []Event) {
 	scope, where := "aqui", "só nesta conversa"
 	if always {
 		scope, where = "sempre", "nos novos pedidos"
@@ -451,7 +342,7 @@ func commandText(e Event) string {
 	return strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(mention.ReplaceAllString(e.Str("text"), "")), "")))
 }
 
-func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engineModel) (string, []Event, error) {
+func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engine.Model) (string, []Event, error) {
 	key, m := matchCommand(commandText(e))
 	if key != "model" && key != "submodel" && key != "planmodel" {
 		return "Comando inválido.", nil, nil

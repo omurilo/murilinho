@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/engine"
 )
 
 type fixtureAccount struct{ user, team string }
@@ -73,7 +75,7 @@ func TestIndependentProfileLifecycle(t *testing.T) {
 	if j == nil {
 		t.Fatal("pending")
 	}
-	r.Execute = func(ctx context.Context, q ProviderRequest) (string, string, map[string]int, error) {
+	r.Execute = func(ctx context.Context, q engine.Request) (string, string, map[string]int, error) {
 		if !strings.Contains(q.Prompt, "Estilo exclusivo") {
 			t.Fatal("lost persona")
 		}

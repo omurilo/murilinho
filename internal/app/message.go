@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 	"murilinho/internal/release"
 )
 
@@ -31,7 +32,7 @@ const messageWait = (approvalMax + 30) * time.Minute
 // the engine, and calling the server by hand grants nothing.
 const (
 	messageMethod = "murilinho/message"
-	messageServer = "murilinho_slack"
+	messageServer = engine.MessageServer
 	messageLimit  = 2400
 	messageFind   = "procurar_destino"
 	messageSend   = "enviar_mensagem"
@@ -71,11 +72,11 @@ func messageTools(onlyWork bool) []Event {
 }
 
 func messageTool(method, name string) bool {
-	if method != claudeTool {
+	if method != engine.ClaudeTool {
 		return false
 	}
 	tool, ok := strings.CutPrefix(name, "mcp__"+messageServer+"__")
-	return ok && (workTool(tool) || panelIn(tool, messageFind, messageSend, messageEdit, messageDelete, reminderSet, reminderList, reminderCancel))
+	return ok && (workTool(tool) || base.In(tool, messageFind, messageSend, messageEdit, messageDelete, reminderSet, reminderList, reminderCancel))
 }
 
 // The tool server is another process and does not know who the owner is, so the
@@ -372,7 +373,7 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 func (m messenger) attachment(name string) (outgoing, []byte, error) {
 	_, out := jobFiles(m.root, m.job)
 	dir, err := filepath.EvalSymlinks(out)
-	filesRoot, rootErr := filepath.EvalSymlinks(engineDir(m.root))
+	filesRoot, rootErr := filepath.EvalSymlinks(engine.Dir(m.root))
 	switch {
 	case m.root == "" || name != filepath.Base(name) || strings.HasPrefix(name, "."):
 		return outgoing{}, nil, errors.New("Informe só o nome de um arquivo da pasta de saída deste pedido. Nada foi enviado.")
@@ -453,10 +454,10 @@ func (m messenger) allowed(p Event) bool {
 
 func messageProblem(err error) error {
 	var p *slackProblem
-	if err != nil && panelIn(err.Error(), "slack:credential_unavailable", "slack:invalid_parameter", "slack:invalid_scope", "slack:request") {
+	if err != nil && base.In(err.Error(), "slack:credential_unavailable", "slack:invalid_parameter", "slack:invalid_scope", "slack:request") {
 		return errors.New("Não consegui preparar o envio. Confira as credenciais do perfil. Nada foi enviado.")
 	}
-	if !errors.As(err, &p) || panelIn(p.Code, "api_error", "internal_error", "fatal_error", "request_timeout", "service_unavailable") {
+	if !errors.As(err, &p) || base.In(p.Code, "api_error", "internal_error", "fatal_error", "request_timeout", "service_unavailable") {
 		return errors.New("O Slack não confirmou. A mensagem pode ter saído. Não repita o envio. Peça para o proprietário conferir.")
 	}
 	hint := map[string]string{

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 )
 
 // A list of command names cannot see what a script does. In a released
@@ -288,7 +290,7 @@ func needsReading(cwd, command string) bool {
 // held adds what the evaluator saw to the reasons shown to the owner.
 func (g *commandGate) held(method string, p Event, held []string) []string {
 	why := map[string]string{gateSerious: heldEffect, gateCluster: heldCluster}[g.last(method, p)]
-	if why != "" && (why == heldCluster && !panelIn(why, held...) || len(held) == 0) {
+	if why != "" && (why == heldCluster && !base.In(why, held...) || len(held) == 0) {
 		held = append(held, why)
 	}
 	return held

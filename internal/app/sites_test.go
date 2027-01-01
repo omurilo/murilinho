@@ -3,6 +3,8 @@ package app
 import (
 	"strings"
 	"testing"
+
+	"murilinho/internal/engine"
 )
 
 func TestSites(t *testing.T) {
@@ -25,7 +27,7 @@ func TestSites(t *testing.T) {
 		return Event{"kind": "request", "user": owner, "channel": botDM, "text": text}
 	}
 	fetch := func(mode, link string) bool {
-		return r.knownRead(mode, claudeTool, Event{"tool_name": "WebFetch", "input": Event{"url": link}})
+		return r.knownRead(mode, engine.ClaudeTool, Event{"tool_name": "WebFetch", "input": Event{"url": link}})
 	}
 	if fetch(modeRisk, "https://istio.io/latest/docs") || !fetch(modeAdmin, "https://istio.io/x") {
 		t.Fatal("a lista começa vazia")
@@ -68,7 +70,7 @@ func TestSites(t *testing.T) {
 	if fetch(modeRisk, "https://istio.io/") {
 		t.Fatal("site retirado")
 	}
-	if held := talkHeld(dir, claudeTool, Event{"tool_name": "WebFetch", "input": Event{"url": "https://evil.com"}}); len(held) != 1 || held[0] != heldSite {
+	if held := talkHeld(dir, engine.ClaudeTool, Event{"tool_name": "WebFetch", "input": Event{"url": "https://evil.com"}}); len(held) != 1 || held[0] != heldSite {
 		t.Fatal(held)
 	}
 }

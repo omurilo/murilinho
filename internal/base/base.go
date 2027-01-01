@@ -59,3 +59,13 @@ func SafeText(s string, n int) string {
 	}
 	return s
 }
+
+// In reports whether s is one of the others.
+func In(s string, a ...string) bool {
+	for _, k := range a {
+		if s == k {
+			return true
+		}
+	}
+	return false
+}

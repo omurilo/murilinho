@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // The profile holds private files and, as in real use, a repository.
@@ -51,7 +52,7 @@ func TestTalkCommands(t *testing.T) {
 		in + "go test ./... 2>&1 | tail -20", in + "grep -rn token internal", in + "sed -i '' s/a/b/ AGENTS.md", in + "git add -A && git commit -m 'feat: token do cluster'",
 		in + "git switch -c feat/x", in + "rm internal/proxy.go", in + "mkdir -p a && touch a/b.go", in + "make build", in + "git -C . push origin feat/x", in + "gh pr create -t x",
 	} {
-		if !talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, c)) {
+		if !talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, c)) {
 			t.Error("should run:", c)
 		}
 	}
@@ -67,7 +68,7 @@ func TestTalkCommands(t *testing.T) {
 		"sed -i '' s/a/b/ AGENTS.md", "echo x >> start.sh", in + "echo x > ../../AGENTS.md", in + "echo '{}' > ../../automation.json", in + "echo x >> ~/.zshrc", in + "echo x > .git/hooks/pre-commit", in + "echo x > ~/.claude/settings.json", in + "sqlite3 ../../engine.sqlite3 'delete from x'",
 		in + "echo " + strings.Repeat("a ", nativeLimit),
 	} {
-		if talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, c)) {
+		if talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, c)) {
 			t.Error("must ask:", c)
 		}
 	}
@@ -94,7 +95,7 @@ func TestTalkFolderNames(t *testing.T) {
 		"cat <<EOF; cat *\nx\nEOF": false, "cat <<'EOF'\nx\nEOF\ncat *": false, "head -c 5 *token": false, in + "x=$(env)": false, "kubectl get deploy -o json | jq '((.env // []) | map(.name))'": true,
 		in + "cat secrets/prod.yaml": false, in + "cat credentials/*": false, in + "grep -r x secrets": false, in + "cat client-secret.json": false, in + "cat .env": false, in + "cat .env.local": false, in + "source .envrc": false,
 	} {
-		if got := talkApproved(db, root, "C1:1.1", claudeTool, talkBash(root, c)); got != want {
+		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, c)); got != want {
 			t.Error(c, got)
 		}
 	}
@@ -102,7 +103,7 @@ func TestTalkFolderNames(t *testing.T) {
 		return Event{"cwd": root, "tool_name": "Edit", "tool_use_id": "a", "input": Event{"file_path": filepath.Join(repo, file)}}
 	}
 	for file, want := range map[string]bool{"deploy.yaml": true, "novo.json": true, "client-secret.json": false, "secrets/prod.yaml": false} {
-		if got := talkApproved(db, root, "C1:1.1", claudeTool, edit(file)); got != want {
+		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, edit(file)); got != want {
 			t.Error(file, got)
 		}
 	}
@@ -119,7 +120,7 @@ func TestTalkReads(t *testing.T) {
 		t.Fatal(err)
 	}
 	try := func(name string, in Event) bool {
-		return talkApproved(db, root, "C1:1.1", claudeTool, Event{"cwd": root, "tool_name": name, "tool_use_id": "a", "input": in})
+		return talkApproved(db, root, "C1:1.1", engine.ClaudeTool, Event{"cwd": root, "tool_name": name, "tool_use_id": "a", "input": in})
 	}
 	for file, want := range map[string]bool{
 		repo + "/ARCHITECTURE.md": true, repo + "/internal/token.go": true, repo + "/deploy.yaml": true, repo + "/chart/external-secrets.yaml": true, repo + "/chart/secrets.yaml": false,
@@ -155,11 +156,11 @@ func TestTalkFiles(t *testing.T) {
 		root + "/AGENTS.md": false, root + "/novo.md": false, "~/.zshrc": false, "~/.claude/settings.json": false, "~/.ssh/config": false, "/etc/hosts": false, "": false,
 	} {
 		for _, tool := range []string{"Edit", "Write"} {
-			if got := talkApproved(db, root, "C1:1.1", claudeTool, edit(tool, file)); got != want {
+			if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, edit(tool, file)); got != want {
 				t.Error(tool, file, got)
 			}
 		}
-		if got := talkApproved(db, root, "C1:1.1", codexFile, Event{"changes": []any{Event{"path": repo + "/a.go", "diff": "+x"}, Event{"path": file, "diff": "+x"}}}); got != want {
+		if got := talkApproved(db, root, "C1:1.1", engine.CodexFile, Event{"changes": []any{Event{"path": repo + "/a.go", "diff": "+x"}, Event{"path": file, "diff": "+x"}}}); got != want {
 			t.Error("codex", file, got)
 		}
 	}
@@ -169,17 +170,17 @@ func TestTalkFiles(t *testing.T) {
 		"unknown":   {"cwd": root, "tool_name": "Outra", "tool_use_id": "a", "input": Event{}},
 		"sandbox":   {"cwd": root, "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch a", "dangerouslyDisableSandbox": true}},
 	} {
-		if talkApproved(db, root, "C1:1.1", claudeTool, p) {
+		if talkApproved(db, root, "C1:1.1", engine.ClaudeTool, p) {
 			t.Error("must ask:", name)
 		}
 	}
-	if talkApproved(db, root, "C1:2.2", claudeTool, ok) || talkApproved(db, root, "", claudeTool, ok) || !talkApproved(db, root, "C1:1.1", claudeTool, ok) {
+	if talkApproved(db, root, "C1:2.2", engine.ClaudeTool, ok) || talkApproved(db, root, "", engine.ClaudeTool, ok) || !talkApproved(db, root, "C1:1.1", engine.ClaudeTool, ok) {
 		t.Fatal("scope is one conversation")
 	}
 	if _, err := db.Exec("UPDATE conversation_grants SET until=?", panelNow()-1); err != nil {
 		t.Fatal(err)
 	}
-	if talkApproved(db, root, "C1:1.1", claudeTool, ok) {
+	if talkApproved(db, root, "C1:1.1", engine.ClaudeTool, ok) {
 		t.Fatal("expired")
 	}
 }
@@ -189,7 +190,7 @@ func TestReleasedRequestMentionsToken(t *testing.T) {
 	if _, err := db.Exec("INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(5,1,0,1,1,'x'); INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", nativeScope, runSource); err != nil {
 		t.Fatal(err)
 	}
-	if !runApproved(db, 5, claudeTool, talkBash(root, "cd "+repo+" && python3 - <<'EOF'\nx='with a token from it'\nEOF")) || runApproved(db, 5, claudeTool, talkBash(root, "cat token")) {
+	if !runApproved(db, 5, engine.ClaudeTool, talkBash(root, "cd "+repo+" && python3 - <<'EOF'\nx='with a token from it'\nEOF")) || runApproved(db, 5, engine.ClaudeTool, talkBash(root, "cat token")) {
 		t.Fatal("a released request asks for credentials, not for the word")
 	}
 }
@@ -225,7 +226,7 @@ func TestTalkCommandAndButton(t *testing.T) {
 		t.Fatal(n)
 	}
 	for _, b := range base.Items(approvalBlocks("x", "", 1, false, true)[1]["elements"]) {
-		if panelIn(b.Str("action_id"), "approval_run", "approval_talk") {
+		if base.In(b.Str("action_id"), "approval_run", "approval_talk") {
 			t.Fatal("a reader never releases more than one action")
 		}
 	}
@@ -286,7 +287,7 @@ git commit -m "; cat ~/.npmrc; echo ""`: false,
 		"cat a > ~/.zshrc":                 false,
 	} {
 		p := Event{"cwd": repo, "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": command}}
-		if got := talkApproved(db, root, "C1:1.1", claudeTool, p); got != want {
+		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, p); got != want {
 			t.Errorf("%q: %v", command, got)
 		}
 	}

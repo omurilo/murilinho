@@ -107,16 +107,16 @@ func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, 
 	}
 	g.check(ctx, method, p)
 	verdict := g.last(method, p)
-	if !panelIn(verdict, gateSafe, gateUnsafe, gateCluster, gateSerious) {
+	if !base.In(verdict, gateSafe, gateUnsafe, gateCluster, gateSerious) {
 		return false
 	}
-	if quiet && (panelIn(verdict, gateSafe, gateUnsafe) || verdict == gateCluster && cluster) {
+	if quiet && (base.In(verdict, gateSafe, gateUnsafe) || verdict == gateCluster && cluster) {
 		return true
 	}
 	// The bot's own files and deletions in a cluster take more than the
 	// evaluator calling a change ordinary.
-	fixed := panelIn(heldBot, held...) || panelIn(heldErase, held...)
-	if panelIn(verdict, gateSafe, gateUnsafe) {
+	fixed := base.In(heldBot, held...) || base.In(heldErase, held...)
+	if base.In(verdict, gateSafe, gateUnsafe) {
 		if fixed && verdict != gateSafe {
 			return false
 		}
@@ -130,7 +130,7 @@ func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, 
 		if again == gateSafe || again == gateUnsafe && !fixed {
 			return true
 		}
-		if !panelIn(again, gateCluster, gateSerious) {
+		if !base.In(again, gateCluster, gateSerious) {
 			return false
 		}
 		g.seen[read] = again

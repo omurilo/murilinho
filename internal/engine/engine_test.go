@@ -1,4 +1,4 @@
-package app
+package engine
 
 import (
 	"context"
@@ -11,8 +11,14 @@ import (
 	"murilinho/internal/base"
 )
 
-type mockProvider struct {
-	*providerStream
+// shown stands for the notice of the controller. It refuses a command that is
+// too long, and shows a part of a long file.
+func shown(_ string, p Event) bool {
+	return Askable(p) && (p.Str("tool_name") != "Bash" || len(base.JSON(p)) < 20000)
+}
+
+type mockEngine struct {
+	*stream
 	incoming chan Event
 	acks     []string
 	observed []Event
@@ -20,12 +26,12 @@ type mockProvider struct {
 	hook     func(Event)
 }
 
-func fakeProvider(t *testing.T, motor string) *mockProvider {
+func fakeEngine(t *testing.T, motor string) *mockEngine {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	t.Cleanup(cancel)
 	events := make(chan Event, 64)
-	p := &mockProvider{providerStream: &providerStream{events: events, ctx: ctx, request: ProviderRequest{Motor: motor, Model: "sol", Prompt: "test", Root: "/tmp"}}, incoming: events}
+	p := &mockEngine{stream: &stream{events: events, ctx: ctx, request: Request{Motor: motor, Model: "sol", Prompt: "test", Root: "/tmp", Shown: shown, ReadAgents: []string{"revisor", "planejador"}}}, incoming: events}
 	p.request.Observe = func(ev Event) error { p.observed = append(p.observed, ev); return nil }
 	p.request.Ack = func(id, state string) error { p.acks = append(p.acks, id+" "+state); return nil }
 	p.write = func(ev Event) error {
@@ -45,19 +51,19 @@ func fakeProvider(t *testing.T, motor string) *mockProvider {
 	}
 	return p
 }
-func (p *mockProvider) reply(ev Event, result Event) {
+func (p *mockEngine) reply(ev Event, result Event) {
 	p.incoming <- Event{"id": ev["id"], "result": result}
 }
-func (p *mockProvider) notify(m string, params Event) {
+func (p *mockEngine) notify(m string, params Event) {
 	p.incoming <- Event{"method": m, "params": params}
 }
-func (p *mockProvider) finish(turn string) {
+func (p *mockEngine) finish(turn string) {
 	p.notify("item/completed", Event{"turnId": turn, "item": Event{"type": "agentMessage", "phase": "final_answer", "text": "answer " + turn}})
 	p.notify("item/completed", Event{"turnId": turn, "item": Event{"type": "agentMessage", "phase": "commentary", "text": "not final"}})
 	p.notify("turn/completed", Event{"turn": Event{"id": turn, "status": "completed"}})
 }
 func TestProviderResumeAndSteer(t *testing.T) {
-	p := fakeProvider(t, "codex")
+	p := fakeEngine(t, "codex")
 	p.request.Session = "existing"
 	p.request.Controls = func() []Event { return []Event{{"id": "c", "text": "change", "model": "astra"}} }
 	p.hook = func(ev Event) {
@@ -96,12 +102,12 @@ func TestProviderResumeAndSteer(t *testing.T) {
 	if p.answer != "answer astra" || p.usage["input_tokens"] != 25 || !reflect.DeepEqual(p.acks, []string{"c sent", "c accepted", "c answered"}) {
 		t.Fatal(p.answer, p.usage, p.acks)
 	}
-	if !strings.Contains(providerJSON(p.observed), "command_execution") {
+	if !strings.Contains(lowerJSON(p.observed), "command_execution") {
 		t.Fatal("missing normalized event")
 	}
 }
 func TestProviderSteerLost(t *testing.T) {
-	p := fakeProvider(t, "codex")
+	p := fakeEngine(t, "codex")
 	p.request.Controls = func() []Event { return []Event{{"id": "c", "text": "change"}} }
 	p.hook = func(ev Event) {
 		switch ev.Str("method") {
@@ -118,7 +124,7 @@ func TestProviderSteerLost(t *testing.T) {
 func TestProviderApprovals(t *testing.T) {
 	for _, mode := range []string{"readonly", "unknown", "panic", "normal"} {
 		t.Run(mode, func(t *testing.T) {
-			p := fakeProvider(t, "codex")
+			p := fakeEngine(t, "codex")
 			p.request.ReadOnly = mode == "readonly"
 			method := "item/commandExecution/requestApproval"
 			if mode == "unknown" {
@@ -165,7 +171,7 @@ func TestProviderApprovals(t *testing.T) {
 }
 func TestProviderSanitizedError(t *testing.T) {
 	for marker, expected := range map[string]string{"already has an active writer": "thread_busy", "usage_limit_exceeded": "quota", "thread not found": "missing_thread", "contextWindowExceeded": "context_limit", "failed to resume": "invalid_resume", "permission denied": "permission_denied", "model_not_found": "model_unavailable"} {
-		p := fakeProvider(t, "codex")
+		p := fakeEngine(t, "codex")
 		p.request.Session = "existing"
 		reset := time.Now().Unix() + 300
 		p.write = func(ev Event) error {
@@ -181,8 +187,8 @@ func TestProviderSanitizedError(t *testing.T) {
 			return nil
 		}
 		err := p.execute()
-		var pe *ProviderError
-		if !errors.As(err, &pe) || pe.Reason != expected || pe.Operation != "thread/resume" || pe.RPCCode != -32600 || strings.Contains(providerJSON(p.observed), "private") {
+		var pe *Error
+		if !errors.As(err, &pe) || pe.Reason != expected || pe.Operation != "thread/resume" || pe.RPCCode != -32600 || strings.Contains(lowerJSON(p.observed), "private") {
 			t.Fatal(marker, err, p.observed)
 		}
 		if expected == "quota" && int64(pe.ResetAt) != reset {
@@ -191,7 +197,7 @@ func TestProviderSanitizedError(t *testing.T) {
 	}
 }
 func TestProviderClaude(t *testing.T) {
-	p := fakeProvider(t, "claude")
+	p := fakeEngine(t, "claude")
 	var first string
 	p.request.Controls = func() []Event { return []Event{{"id": "followup", "text": "continue"}} }
 	p.hook = func(ev Event) {
@@ -212,7 +218,7 @@ func TestProviderClaude(t *testing.T) {
 	if err := p.execute(); err != nil {
 		t.Fatal(err)
 	}
-	if p.answer != "followup" || p.session != "existing" || p.usage["cached_input_tokens"] != 6 || strings.Contains(providerJSON(p.observed), "private") || !reflect.DeepEqual(p.acks, []string{"followup sent", "followup accepted", "followup answered"}) {
+	if p.answer != "followup" || p.session != "existing" || p.usage["cached_input_tokens"] != 6 || strings.Contains(lowerJSON(p.observed), "private") || !reflect.DeepEqual(p.acks, []string{"followup sent", "followup accepted", "followup answered"}) {
 		t.Fatal(p.acks, p.answer, p.session, p.usage)
 	}
 }
@@ -220,7 +226,7 @@ func TestProviderClaude(t *testing.T) {
 // Resuming a session whose background agents died: the CLI answers its own
 // notice first, with an empty result.
 func TestProviderClaudeOwnTurn(t *testing.T) {
-	p := fakeProvider(t, "claude")
+	p := fakeEngine(t, "claude")
 	p.hook = func(ev Event) {
 		p.incoming <- Event{"type": "system", "subtype": "init", "session_id": "existing"}
 		p.incoming <- Event{"type": "result", "subtype": "success", "result": "", "num_turns": 0, "origin": Event{"kind": "task-notification"}}
@@ -259,7 +265,7 @@ func TestProviderClaudeWaitsForAgents(t *testing.T) {
 		"agent started by the notice": {[]Event{tasks("local_agent")}, []Event{tasks(), start, tasks("local_agent"), own("mais um"), tasks(), start, own("fim")}, "fim", 3},
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := fakeProvider(t, "claude")
+			p := fakeEngine(t, "claude")
 			p.hook = func(ev Event) {
 				p.incoming <- start
 				for _, e := range c.before {
@@ -283,7 +289,7 @@ func TestProviderClaudeWaitsForAgents(t *testing.T) {
 
 // A failure after the first answer still reaches the owner as a failure.
 func TestProviderClaudeAgentTurnFails(t *testing.T) {
-	p := fakeProvider(t, "claude")
+	p := fakeEngine(t, "claude")
 	p.hook = func(ev Event) {
 		p.incoming <- Event{"type": "system", "subtype": "init", "session_id": "existing"}
 		p.incoming <- Event{"type": "system", "subtype": "background_tasks_changed", "tasks": []any{Event{"task_type": "local_agent"}}}
@@ -295,7 +301,7 @@ func TestProviderClaudeAgentTurnFails(t *testing.T) {
 	}
 }
 func TestProviderClaudeNoCorrelation(t *testing.T) {
-	p := fakeProvider(t, "claude")
+	p := fakeEngine(t, "claude")
 	p.request.Controls = func() []Event { return []Event{{"id": "followup", "text": "continue"}} }
 	p.hook = func(ev Event) {
 		if ev["uuid"] == "followup" {

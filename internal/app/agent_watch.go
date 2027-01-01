@@ -59,7 +59,7 @@ func readPR(ctx context.Context, url string) Event {
 	return base.Parse(string(out))
 }
 func prState(pr Event) (string, bool) {
-	if panelIn(pr.Str("state"), "CLOSED", "MERGED") {
+	if base.In(pr.Str("state"), "CLOSED", "MERGED") {
 		return "PR encerrada", true
 	}
 	if pr.Str("state") != "OPEN" {
@@ -75,11 +75,11 @@ func prState(pr Event) (string, bool) {
 		if state == "" {
 			state = check.Str("state")
 		}
-		if panelIn(state, "ERROR", "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE") {
+		if base.In(state, "ERROR", "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE") {
 			ci = "CI falhou"
 			break
 		}
-		if !panelIn(state, "SUCCESS", "SKIPPED", "NEUTRAL") {
+		if !base.In(state, "SUCCESS", "SKIPPED", "NEUTRAL") {
 			ci = "CI em andamento"
 		}
 	}

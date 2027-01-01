@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // Check every connection, including the ones opened after the initial Ping.
@@ -155,7 +156,7 @@ func exerciseWorkers(t *testing.T, root string, limit, rounds int) {
 		mu.Unlock()
 		defer func() { mu.Lock(); delete(busy, j.Conversation); mu.Unlock() }()
 		rt := Runtime{Root: root, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil },
-			Execute: func(ctx context.Context, _ ProviderRequest) (string, string, map[string]int, error) {
+			Execute: func(ctx context.Context, _ engine.Request) (string, string, map[string]int, error) {
 				// The next job may start as soon as this one is saved, so it stops
 				// counting before that.
 				defer func() { mu.Lock(); working--; mu.Unlock() }()

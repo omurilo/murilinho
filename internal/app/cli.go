@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
 	"murilinho/internal/release"
 
@@ -342,7 +343,7 @@ func cli(args []string) error {
 		if err = validateIdentity(ctx, root, db); err != nil {
 			return err
 		}
-		r := Runtime{Root: root, DB: db, History: s.History, Execute: runProvider, Reset: codexReset}
+		r := Runtime{Root: root, DB: db, History: s.History, Execute: engine.Run, Reset: engine.CodexReset}
 		err := r.serve(ctx, true)
 		var u *replacement
 		if errors.As(err, &u) {
@@ -364,7 +365,7 @@ func cli(args []string) error {
 		}
 		return err
 	case "model":
-		body, err := modelCLI(ctx, db, strings.ToLower(arg), listModels)
+		body, err := modelCLI(ctx, db, strings.ToLower(arg), engine.ListModels)
 		if err == nil {
 			fmt.Println(body)
 		}
@@ -384,7 +385,7 @@ func cli(args []string) error {
 		if len(args) == 1 || arg == "status" {
 			arg = ""
 		}
-		body, err := quotaStatus(ctx, db, root, strings.ToLower(arg), readLimits)
+		body, err := quotaStatus(ctx, db, root, strings.ToLower(arg), engine.ReadLimits)
 		if err == nil {
 			fmt.Println(body)
 		}

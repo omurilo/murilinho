@@ -64,12 +64,12 @@ func callVerb(args string) (verb, next string, local, sure bool) {
 		w := strings.Trim(words[i], `"'()`)
 		name, value, joined := strings.Cut(w, "=")
 		switch {
-		case panelIn(name, "-n", "--namespace", "--context", "--kube-context", "--kubeconfig", "--cluster", "--user", "--request-timeout", "-l", "--selector", "-o", "--output", "-f", "--filename", "-c", "--container"):
+		case base.In(name, "-n", "--namespace", "--context", "--kube-context", "--kubeconfig", "--cluster", "--user", "--request-timeout", "-l", "--selector", "-o", "--output", "-f", "--filename", "-c", "--container"):
 			if !joined && i+1 < len(words) {
 				i++
 				value = strings.Trim(words[i], `"'()`)
 			}
-			if panelIn(name, "--context", "--kube-context") {
+			if base.In(name, "--context", "--kube-context") {
 				local = localKube.MatchString(value)
 			}
 		case strings.HasPrefix(w, "-"):
@@ -97,7 +97,7 @@ func clusterReach(text string) (out []string) {
 			for _, w := range strings.Fields(m[1]) {
 				if w = strings.Trim(w, `"'()`); kubeWrite.MatchString(w) {
 					found = true
-					if panelIn(w, "delete", "drain") {
+					if base.In(w, "delete", "drain") {
 						verb = "delete"
 					}
 				}
@@ -106,10 +106,10 @@ func clusterReach(text string) (out []string) {
 				continue
 			}
 		}
-		if local || kubeDry.MatchString(m[1]) || !kubeWrite.MatchString(verb) || verb == "rollout" && panelIn(next, "status", "history") {
+		if local || kubeDry.MatchString(m[1]) || !kubeWrite.MatchString(verb) || verb == "rollout" && base.In(next, "status", "history") {
 			continue
 		}
-		out = append(out, map[bool]string{true: heldErase, false: heldCluster}[panelIn(verb, "delete", "drain")])
+		out = append(out, map[bool]string{true: heldErase, false: heldCluster}[base.In(verb, "delete", "drain")])
 	}
 	for _, m := range helmCall.FindAllStringSubmatch(text, -1) {
 		verb, _, local, sure := callVerb(m[1])
@@ -117,7 +117,7 @@ func clusterReach(text string) (out []string) {
 		if local && !renders || sure && helmRead.MatchString(verb) && !renders {
 			continue
 		}
-		out = append(out, map[bool]string{true: heldErase, false: heldCluster}[panelIn(verb, "uninstall", "delete", "del", "un")])
+		out = append(out, map[bool]string{true: heldErase, false: heldCluster}[base.In(verb, "uninstall", "delete", "del", "un")])
 	}
 	return
 }

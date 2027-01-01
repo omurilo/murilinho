@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 // Opening a page can also send data: the address itself reaches the site. So
@@ -51,7 +52,7 @@ func (r Runtime) knownRead(mode, method string, p Event) bool {
 	if autoApproved(mode, r.Root, method, p) {
 		return true
 	}
-	return mode == modeRisk && method == claudeTool && p.Str("tool_name") == "WebFetch" && siteListed(sites(r.DB), base.Map(p["input"]).Str("url"))
+	return mode == modeRisk && method == engine.ClaudeTool && p.Str("tool_name") == "WebFetch" && siteListed(sites(r.DB), base.Map(p["input"]).Str("url"))
 }
 
 func setSites(tx *sql.Tx, m []string) (string, error) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 func agentButton(id, label, value string) Event {
@@ -83,7 +84,7 @@ func (w *slackWatcher) publishHome(ctx context.Context) {
 		return
 	}
 	defer w.publishing.Store(false)
-	if v, err := homeView(ctx, w.db, w.root, readLimits); err == nil {
+	if v, err := homeView(ctx, w.db, w.root, engine.ReadLimits); err == nil {
 		_, _ = w.api(ctx, "bot_token", "views.publish", Event{"user_id": owner, "view": v})
 	}
 }

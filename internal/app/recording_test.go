@@ -1,6 +1,10 @@
 package app
 
-import "testing"
+import (
+	"testing"
+
+	"murilinho/internal/engine"
+)
 
 // The engine must not turn on a microphone without the owner knowing.
 func TestRecordingAsks(t *testing.T) {
@@ -11,7 +15,7 @@ func TestRecordingAsks(t *testing.T) {
 		if got := gateRecord.MatchString(command); got != held {
 			t.Error(command, got)
 		}
-		if held && (!gateAlwaysAsks(command) || len(talkHeld("/perfil", claudeTool, Event{"tool_name": "Bash", "input": Event{"command": command}})) == 0) {
+		if held && (!gateAlwaysAsks(command) || len(talkHeld("/perfil", engine.ClaudeTool, Event{"tool_name": "Bash", "input": Event{"command": command}})) == 0) {
 			t.Error("does not ask", command)
 		}
 	}

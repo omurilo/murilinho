@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 type deskCase struct {
@@ -147,7 +149,7 @@ func TestDeveloperWork(t *testing.T) {
 
 	// The reviewer has to run in this phase, after this round of changes.
 	c.refuses(workPhase, step("concluir", "revisar", "sem achados"), "não rodou")
-	c.desk().refuse(claudeTool, Event{"tool_name": "Agent", "input": Event{"subagent_type": reviewAgent}})
+	c.desk().refuse(engine.ClaudeTool, Event{"tool_name": "Agent", "input": Event{"subagent_type": reviewAgent}})
 	c.does(workPhase, step("voltar", "implementar", "a revisão achou um vazamento"))
 	c.at(workRunning, "implementar")
 	if p := c.now().active(); p.rounds != 1 || p.evidence != "" {
@@ -157,7 +159,7 @@ func TestDeveloperWork(t *testing.T) {
 	c.does(workPhase, step("concluir", "implementar", "commit 4d5e6f"))
 	c.does(workPhase, step("concluir", "validar", "13 testes"))
 	c.refuses(workPhase, step("concluir", "revisar", "sem achados"), "não rodou")
-	c.desk().refuse(claudeTool, Event{"tool_name": "Agent", "input": Event{"subagent_type": reviewAgent}})
+	c.desk().refuse(engine.ClaudeTool, Event{"tool_name": "Agent", "input": Event{"subagent_type": reviewAgent}})
 	c.does(workPhase, step("concluir", "revisar", "sem achados"))
 
 	c.refuses(workPhase, step("concluir", "pr", "abri a PR"), "link")
@@ -185,7 +187,7 @@ func TestDeveloperWork(t *testing.T) {
 	}
 	// What was read by the controller is told apart from what was declared.
 	for _, p := range w.phases {
-		if want := panelIn(p.name, "planejar", "revisar", "pr", "entregar"); p.state != "done" || p.checked != want {
+		if want := base.In(p.name, "planejar", "revisar", "pr", "entregar"); p.state != "done" || p.checked != want {
 			t.Fatal(p)
 		}
 	}
@@ -315,27 +317,27 @@ func TestReadingSpecialist(t *testing.T) {
 		return Event{"tool_name": "Edit", "input": Event{"file_path": path}}
 	}
 	k := c.desk()
-	if k.refuse(claudeTool, edit("/repo/a.go")) != "" {
+	if k.refuse(engine.ClaudeTool, edit("/repo/a.go")) != "" {
 		t.Fatal("no work, no rule")
 	}
 	c.does(workOpen, Event{"especialista": "investigador", "titulo": "Achar o 403"})
-	if why := k.refuse(claudeTool, edit("/repo/a.go")); !strings.Contains(why, "só lê") {
+	if why := k.refuse(engine.ClaudeTool, edit("/repo/a.go")); !strings.Contains(why, "só lê") {
 		t.Fatal(why)
 	}
-	if k.refuse(claudeTool, edit("/tmp/../repo/a.go")) == "" {
+	if k.refuse(engine.ClaudeTool, edit("/tmp/../repo/a.go")) == "" {
 		t.Fatal("left the temporary folder")
 	}
-	if k.refuse(claudeTool, edit("/tmp/x/a.go")) != "" {
+	if k.refuse(engine.ClaudeTool, edit("/tmp/x/a.go")) != "" {
 		t.Fatal("temporary file")
 	}
 	// A later request that never touched the work is not bound by it.
 	c.job = 2
-	if c.desk().refuse(claudeTool, edit("/repo/a.go")) != "" {
+	if c.desk().refuse(engine.ClaudeTool, edit("/repo/a.go")) != "" {
 		t.Fatal("unrelated request")
 	}
 	c.job = 1
 	c.does(workOpen, Event{"especialista": "desenvolvedor", "titulo": "Corrigir o 403"})
-	if k.refuse(claudeTool, edit("/repo/a.go")) != "" {
+	if k.refuse(engine.ClaudeTool, edit("/repo/a.go")) != "" {
 		t.Fatal("developer")
 	}
 }
@@ -409,7 +411,7 @@ func TestSettle(t *testing.T) {
 	}{
 		"continua": {second: "terminei tudo", want: "terminei tudo"},
 		"mantém":   {second: "MANTER.", want: "primeira", wait: true},
-		"falha":    {fail: providerFailure("engine_closed"), want: "primeira"},
+		"falha":    {fail: engine.Failure("engine_closed"), want: "primeira"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := deskFixture(t)
@@ -418,10 +420,10 @@ func TestSettle(t *testing.T) {
 			}
 			calls := 0
 			r := Runtime{Root: c.root, DB: c.db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
-			r.Execute = func(_ context.Context, req ProviderRequest) (string, string, map[string]int, error) {
+			r.Execute = func(_ context.Context, req engine.Request) (string, string, map[string]int, error) {
 				calls++
 				if calls == 1 {
-					if !strings.Contains(req.Prompt, "Especialistas:") || !strings.Contains(req.Agents, reviewAgent) {
+					if !strings.Contains(req.Prompt, "Especialistas:") || !strings.Contains(req.Agents, reviewAgent) || !slices.Contains(req.ReadAgents, reviewAgent) || !slices.Contains(req.ReadAgents, plannerAgent) || req.Shown == nil {
 						t.Error("prompt")
 					}
 					c.does(workOpen, Event{"especialista": "operador", "titulo": "Subir"})
@@ -460,7 +462,7 @@ func TestQuestionLeavesWorkAlone(t *testing.T) {
 	}
 	calls := 0
 	r := Runtime{Root: c.root, DB: c.db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
-	r.Execute = func(_ context.Context, req ProviderRequest) (string, string, map[string]int, error) {
+	r.Execute = func(_ context.Context, req engine.Request) (string, string, map[string]int, error) {
 		calls++
 		if !strings.Contains(req.Prompt, "TRABALHO ABERTO NESTA THREAD") {
 			t.Error("prompt")
@@ -494,10 +496,6 @@ func TestSpecialistModels(t *testing.T) {
 	agents = base.Parse(specialistAgents("sonnet", "opus"))
 	if base.Map(agents[reviewAgent]).Str("model") != "opus" || base.Map(agents[plannerAgent]).Str("model") != "opus" {
 		t.Fatal(agents)
-	}
-	args := strings.Join(providerArgs(ProviderRequest{Motor: "claude", Agents: "{}", Approve: func(string, Event) bool { return false }}), " ")
-	if !strings.Contains(args, "--agents {}") || strings.Contains(strings.Join(providerArgs(ProviderRequest{Motor: "claude", Agents: "{}", ReadOnly: true}), " "), "--agents") {
-		t.Fatal(args)
 	}
 	for slot, want := range map[string]string{subagents: "dos subagentes", planners: "do planejamento"} {
 		for _, motor := range []string{"claude", "codex"} {

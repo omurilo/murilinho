@@ -151,7 +151,7 @@ func (g *remoteGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		base.Reply(w, 401, Event{"login_required": true, "error": "Sessão expirada. Recarregue a página."})
 		return
 	}
-	if !panelIn(path, "/", "/api/state", "/api/settings/parallelism", "/api/settings/updates") && !(r.Method == "POST" && path == "/api/admin") && !panelPath.MatchString(path) && !(r.Method == "GET" && panelRead.MatchString(path)) {
+	if !base.In(path, "/", "/api/state", "/api/settings/parallelism", "/api/settings/updates") && !(r.Method == "POST" && path == "/api/admin") && !panelPath.MatchString(path) && !(r.Method == "GET" && panelRead.MatchString(path)) {
 		reject(404)
 		return
 	}
@@ -395,7 +395,7 @@ func remoteCommand(ctx context.Context, root string, action string) error {
 	if action == "serve" {
 		return serveRemote(ctx, root)
 	}
-	if !panelIn(action, "start", "start-quiet", "stop", "stop-keep", "status", "access") {
+	if !base.In(action, "start", "start-quiet", "stop", "stop-keep", "status", "access") {
 		return errors.New("use start, stop, status ou access")
 	}
 	if action == "stop" || action == "stop-keep" {

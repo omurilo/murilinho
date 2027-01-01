@@ -1,8 +1,7 @@
-package app
+package engine
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"os/exec"
 	"regexp"
@@ -63,7 +62,7 @@ func parseDirectUsage(data []byte, now time.Time) Event {
 func directUsage(ctx context.Context, root string) Event {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if findEngine("claude") != nil {
+	if Find("claude") != nil {
 		return nil
 	}
 	cmd := exec.CommandContext(ctx, "claude", "-p", "/usage", "--tools", "", "--no-session-persistence", "--output-format", "json", "--max-turns", "1", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`)
@@ -74,23 +73,4 @@ func directUsage(ctx context.Context, root string) Event {
 		return nil
 	}
 	return parseDirectUsage(data, time.Now())
-}
-
-// Claim the refresh before spawning the CLI. No database lock during I/O.
-// Concurrent Home refreshes and commands can still use the last good sample.
-func refreshClaude(ctx context.Context, db *sql.DB, root string, read limitReader) {
-	now := time.Now().Unix()
-	result, err := db.ExecContext(ctx, `INSERT INTO config(key,value) VALUES('claude_usage_checked',?)
- ON CONFLICT(key) DO UPDATE SET value=excluded.value
- WHERE CAST(value AS INTEGER) NOT BETWEEN ? AND ?`, now, now-59, now)
-	if err != nil {
-		return
-	}
-	if n, err := result.RowsAffected(); err != nil || n != 1 {
-		return
-	}
-	windows := read(ctx, root, []string{"claude", "-p", "/usage"})
-	if len(windows) > 0 {
-		_ = transaction(db, func(tx *sql.Tx) error { return recordUsage(tx, windows, now) })
-	}
 }

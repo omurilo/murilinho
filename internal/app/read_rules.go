@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 // Reads recognised by their form alone, without asking the gate model. A rule
@@ -32,7 +34,7 @@ func unwrap(cmd []shellWord) []shellWord {
 
 func onlyFlags(args []string, allowed ...string) bool {
 	for _, a := range args {
-		if strings.HasPrefix(a, "-") && !panelIn(a, allowed...) {
+		if strings.HasPrefix(a, "-") && !base.In(a, allowed...) {
 			return false
 		}
 	}
@@ -47,7 +49,7 @@ func readOnlyAPI(name string, args []string) bool {
 		a := args[i]
 		switch {
 		case a == "--paginate":
-		case name == "gh" && panelIn(a, "--jq", "-q") && i+1 < len(args):
+		case name == "gh" && base.In(a, "--jq", "-q") && i+1 < len(args):
 			i++ // checked by jqReads
 		case strings.HasPrefix(a, "-") || address != "":
 			return false
@@ -67,7 +69,7 @@ func jqReads(args []string) bool {
 		switch {
 		case strings.HasPrefix(a, "--jq="), strings.HasPrefix(a, "-q"), strings.HasPrefix(a, "--template="):
 			value = a
-		case i > 0 && panelIn(args[i-1], "--jq", "-q"):
+		case i > 0 && base.In(args[i-1], "--jq", "-q"):
 			value = a
 		}
 		if strings.Contains(strings.ToLower(value), "env") {
@@ -82,7 +84,7 @@ func readOnlySed(args []string) bool {
 	seen, rest := false, []string{}
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; {
-		case panelIn(a, "-E", "-r", "-n"):
+		case base.In(a, "-E", "-r", "-n"):
 		case a == "-e" && i+1 < len(args):
 			if i++; !sedSubstitution(args[i]) {
 				return false
@@ -124,7 +126,7 @@ func gitGrep(args []string) bool {
 // onlyLong lists the long options by name: git also accepts abbreviations.
 func onlyLong(args []string, allowed ...string) bool {
 	for _, a := range args {
-		if strings.HasPrefix(a, "--") && a != "--" && !panelIn(a, allowed...) {
+		if strings.HasPrefix(a, "--") && a != "--" && !base.In(a, allowed...) {
 			return false
 		}
 	}
@@ -132,10 +134,10 @@ func onlyLong(args []string, allowed ...string) bool {
 }
 
 func helmReads(args []string) bool {
-	for len(args) > 1 && panelIn(args[0], "--kube-context", "-n", "--namespace") {
+	for len(args) > 1 && base.In(args[0], "--kube-context", "-n", "--namespace") {
 		args = args[2:]
 	}
-	if len(args) == 0 || !panelIn(args[0], "list", "ls", "history", "version") {
+	if len(args) == 0 || !base.In(args[0], "list", "ls", "history", "version") {
 		return false
 	}
 	for _, a := range args {

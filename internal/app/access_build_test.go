@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 )
 
 func buildFixture(t *testing.T) (*sql.DB, string, string) {
@@ -36,7 +37,7 @@ func TestBuildHeld(t *testing.T) {
 		in + "grep -rn squads .", in + "rg squads", "git -C /srv/app worktree add " + root + "/tmp/pedido-1/b -b fix/y origin/main",
 		"cat " + root + "/files/1/entrada/a.png", "cat AGENTS.md", "ls",
 	} {
-		if held := buildHeld(root, 1, claudeTool, talkBash(root, c)); len(held) > 0 {
+		if held := buildHeld(root, 1, engine.ClaudeTool, talkBash(root, c)); len(held) > 0 {
 			t.Error("should run:", c, held)
 		}
 	}
@@ -47,7 +48,7 @@ func TestBuildHeld(t *testing.T) {
 		"cat events.log", "head " + root + "/events.log", "sqlite3 -readonly " + root + "/engine.sqlite3 'select * from jobs'", in + "cat ../../../events.log", "cat *.log",
 		"grep -rn x " + root, "rg x", "cp -Rp . /tmp/x", "cat " + root + "/files/2/entrada/b.png", "grep -r x files", "touch AGENTS.md",
 	} {
-		if len(buildHeld(root, 1, claudeTool, talkBash(root, c))) == 0 {
+		if len(buildHeld(root, 1, engine.ClaudeTool, talkBash(root, c))) == 0 {
 			t.Error("should ask:", c)
 		}
 	}
@@ -58,26 +59,26 @@ func TestBuildHeld(t *testing.T) {
 		filepath.Join(root, "github-release", "feature", "AGENTS.md"): false, "/srv/app/main.go": false, filepath.Join(repo, ".env"): false, filepath.Join(repo, ".git", "hooks", "x"): false,
 		filepath.Join(root, "tmp", "..", "automation.json"): false,
 	} {
-		if got := len(buildHeld(root, 1, claudeTool, tool("Edit", Event{"file_path": file}))) == 0; got != want {
+		if got := len(buildHeld(root, 1, engine.ClaudeTool, tool("Edit", Event{"file_path": file}))) == 0; got != want {
 			t.Error("edit", file, got)
 		}
-		if got := len(buildHeld(root, 1, codexFile, Event{"cwd": root, "changes": []any{Event{"path": file}}})) == 0; got != want {
+		if got := len(buildHeld(root, 1, engine.CodexFile, Event{"cwd": root, "changes": []any{Event{"path": file}}})) == 0; got != want {
 			t.Error("codex edit", file, got)
 		}
 	}
 	// Connectors act with the owner's accounts, even harmless ones.
 	for _, name := range []string{"mcp__clickup__update_task", "mcp__slack__read_channel", "mcp__murilinho_slack__enviar_mensagem"} {
-		if len(buildHeld(root, 1, claudeTool, tool(name, Event{}))) == 0 {
+		if len(buildHeld(root, 1, engine.ClaudeTool, tool(name, Event{}))) == 0 {
 			t.Error("connector", name)
 		}
 	}
-	if !guestPrivate(root, 1, claudeTool, tool("Read", Event{"file_path": filepath.Join(root, "events.log")})) || !guestPrivate(root, 1, claudeTool, tool("Grep", Event{"pattern": "x"})) || guestPrivate(root, 1, claudeTool, tool("Read", Event{"file_path": filepath.Join(repo, "a.go")})) {
+	if !guestPrivate(root, 1, engine.ClaudeTool, tool("Read", Event{"file_path": filepath.Join(root, "events.log")})) || !guestPrivate(root, 1, engine.ClaudeTool, tool("Grep", Event{"pattern": "x"})) || guestPrivate(root, 1, engine.ClaudeTool, tool("Read", Event{"file_path": filepath.Join(repo, "a.go")})) {
 		t.Error("file tools")
 	}
 }
 
 // Runs a guest's request and hands the engine's side to the test.
-func guestRun(t *testing.T, db *sql.DB, root, verdict string, engine func(ProviderRequest, int64) string) {
+func guestRun(t *testing.T, db *sql.DB, root, verdict string, respond func(engine.Request, int64) string) {
 	t.Helper()
 	prev := gateClassify
 	gateClassify = func(string, bool) func(context.Context, string, string) (string, error) {
@@ -90,13 +91,13 @@ func guestRun(t *testing.T, db *sql.DB, root, verdict string, engine func(Provid
 	}
 	ran := false
 	r := Runtime{Root: root, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
-	r.Execute = func(_ context.Context, q ProviderRequest) (string, string, map[string]int, error) {
+	r.Execute = func(_ context.Context, q engine.Request) (string, string, map[string]int, error) {
 		ran = true
 		var run int64
 		if err := db.QueryRow("SELECT max(id) FROM job_runs").Scan(&run); err != nil {
 			t.Fatal(err)
 		}
-		return "s", engine(q, run), nil, nil
+		return "s", respond(q, run), nil, nil
 	}
 	if _, err := r.perform(context.Background(), Job{ID: 1, Motor: "claude", Conversation: eventConversation(e), Events: []Event{e}}); err != nil || !ran {
 		t.Fatal(ran, err)
@@ -110,24 +111,24 @@ func TestBuildRequest(t *testing.T) {
 		db, root, repo := buildFixture(t)
 		accessSend(t, db, ownerSays("acesso dar <@ureader> implementar 7d"))
 		push := "cd " + repo + " && git push origin fix/x"
-		guestRun(t, db, root, gateUnsafe, func(q ProviderRequest, _ int64) string {
+		guestRun(t, db, root, gateUnsafe, func(q engine.Request, _ int64) string {
 			if !q.Reader || !q.Builder || q.ReadOnly || q.Session != "" || len(q.Messages) == 0 {
 				t.Error("engine access", q.Reader, q.Builder, q.ReadOnly)
 			}
 			if !strings.Contains(q.Prompt, "PEDIDO DELEGADO PARA IMPLEMENTAR") || strings.Contains(q.Prompt, "SOMENTE LEITURA") || strings.Contains(q.Prompt, "murilinho_slack") {
 				t.Error("prompt")
 			}
-			if !q.Auto(claudeTool, bash(root, push)) || q.Auto(claudeTool, bash(root, "cd "+repo+" && gh pr merge 1")) || q.Auto(claudeTool, bash(root, "cat events.log")) {
+			if !q.Auto(engine.ClaudeTool, bash(root, push)) || q.Auto(engine.ClaudeTool, bash(root, "cd "+repo+" && gh pr merge 1")) || q.Auto(engine.ClaudeTool, bash(root, "cat events.log")) {
 				t.Error("policy")
 			}
 			// The owner's stricter mode and a lost access apply at once.
 			accessSend(t, db, ownerSays("permissão perguntar"))
-			if q.Auto(claudeTool, bash(root, push)) {
+			if q.Auto(engine.ClaudeTool, bash(root, push)) {
 				t.Error("ask mode ignored")
 			}
 			accessSend(t, db, ownerSays("permissão perigoso"))
 			accessSend(t, db, ownerSays("acesso tirar <@ureader> implementar"))
-			if q.Auto(claudeTool, bash(root, push)) || q.Auto(claudeTool, bash(root, "ls")) {
+			if q.Auto(engine.ClaudeTool, bash(root, push)) || q.Auto(engine.ClaudeTool, bash(root, "ls")) {
 				t.Error("revoked access")
 			}
 			return "feito"
@@ -140,8 +141,8 @@ func TestBuildRequest(t *testing.T) {
 	t.Run("serious", func(t *testing.T) {
 		db, root, repo := buildFixture(t)
 		accessSend(t, db, ownerSays("acesso dar <@ureader> implementar"))
-		guestRun(t, db, root, gateSerious, func(q ProviderRequest, _ int64) string {
-			if q.Auto(claudeTool, bash(root, "cd "+repo+" && node x.js")) {
+		guestRun(t, db, root, gateSerious, func(q engine.Request, _ int64) string {
+			if q.Auto(engine.ClaudeTool, bash(root, "cd "+repo+" && node x.js")) {
 				t.Error("serious effect ran alone")
 			}
 			return "feito"
@@ -151,15 +152,15 @@ func TestBuildRequest(t *testing.T) {
 		db, root, repo := buildFixture(t)
 		accessSend(t, db, ownerSays("acesso dar <@ureader> leitura"))
 		edit := bash(root, "cd "+repo+" && touch a.go")
-		guestRun(t, db, root, gateUnsafe, func(q ProviderRequest, run int64) string {
-			if q.Builder || !strings.Contains(q.Prompt, "SOMENTE LEITURA") || q.Auto(claudeTool, edit) || !q.Auto(claudeTool, bash(root, "ls")) || q.Auto(claudeTool, bash(root, "cat events.log")) {
+		guestRun(t, db, root, gateUnsafe, func(q engine.Request, run int64) string {
+			if q.Builder || !strings.Contains(q.Prompt, "SOMENTE LEITURA") || q.Auto(engine.ClaudeTool, edit) || !q.Auto(engine.ClaudeTool, bash(root, "ls")) || q.Auto(engine.ClaudeTool, bash(root, "cat events.log")) {
 				t.Error("reader policy")
 			}
 			// The owner's button frees the rest of this request, not private files.
-			if _, err := db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id,provider_method) VALUES(1,'x',?,'consumed',1,2,?,?,?,?)", nativeScope, owner, runSource, run, claudeTool); err != nil {
+			if _, err := db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id,provider_method) VALUES(1,'x',?,'consumed',1,2,?,?,?,?)", nativeScope, owner, runSource, run, engine.ClaudeTool); err != nil {
 				t.Fatal(err)
 			}
-			if !q.Auto(claudeTool, edit) || q.Auto(claudeTool, bash(root, "cat events.log")) {
+			if !q.Auto(engine.ClaudeTool, edit) || q.Auto(engine.ClaudeTool, bash(root, "cat events.log")) {
 				t.Error("release of the whole request")
 			}
 			return blocked
