@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"murilinho/internal/base"
 	"os"
 	"strings"
 	"time"
@@ -28,7 +29,7 @@ func (w *slackWatcher) decide(ctx context.Context, p Event) {
 	go func() {
 		defer w.clicks.Done()
 		if err := guarded(func() error { return w.recordClick(ctx, p) }); err != nil {
-			fmt.Fprintf(os.Stderr, "%s clique em aprovação: %s\n", time.Now().Format(time.RFC3339), safeText(err.Error(), 200))
+			fmt.Fprintf(os.Stderr, "%s clique em aprovação: %s\n", time.Now().Format(time.RFC3339), base.SafeText(err.Error(), 200))
 		}
 	}()
 }

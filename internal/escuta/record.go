@@ -1,4 +1,4 @@
-package app
+package escuta
 
 import (
 	"bufio"
@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,7 +45,7 @@ func parseStreams(raw []byte) ([]soundStream, error) {
 	}
 	var out []soundStream
 	for _, s := range list {
-		p := Event(s.Properties)
+		p := object(s.Properties)
 		pid, _ := strconv.Atoi(p.str("application.process.id"))
 		one := soundStream{index: s.Index, app: p.str("application.name"), binary: p.str("application.process.binary"), pid: pid}
 		if one.name() != "" {
@@ -116,7 +117,7 @@ func (f *feed) ended() bool {
 
 var openFeed = func(ctx context.Context, args ...string) (*feed, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	base := []string{"--raw", "--format=s16le", "--rate=" + strconv.Itoa(escutaRate), "--channels=1", "--latency-msec=100", "--client-name=Murilinho Escuta"}
+	base := []string{"--raw", "--format=s16le", "--rate=" + strconv.Itoa(sampleRate), "--channels=1", "--latency-msec=100", "--client-name=Murilinho Escuta"}
 	cmd := exec.CommandContext(ctx, "parec", append(base, args...)...)
 	out, err := cmd.StdoutPipe()
 	if err == nil {
@@ -226,7 +227,7 @@ func startTranscriber(ctx context.Context, engine, language, terms string) (*tra
 	scan.Buffer(make([]byte, 65536), 16<<20)
 	if !scan.Scan() || !strings.Contains(scan.Text(), `"ready"`) {
 		_ = cmd.Wait()
-		return nil, errors.New("o transcritor não abriu: " + safeText(problem.String(), 200))
+		return nil, errors.New("o transcritor não abriu: " + base.SafeText(problem.String(), 200))
 	}
 	t := &transcriber{in: in, replies: make(chan asrReply, 256), wait: cmd.Wait}
 	go func() {
@@ -253,21 +254,21 @@ func (t *transcriber) send(track int, pcm []int16) error {
 	return err
 }
 
-var escutaTracks = []string{trackApp, trackMic}
+var tracks = []string{trackApp, trackMic}
 
 const (
-	escutaLimit  = 2 * time.Hour
-	escutaQuiet  = 2 * time.Minute  // without any stream of the application
-	escutaClosed = 15 * time.Second // the same, once its processes are gone
-	escutaDelay  = 300 * time.Millisecond
-	escutaPiece  = 15 * escutaRate
-	escutaWords  = 28 // words, so a long speech stays easy to check
+	maxLength   = 2 * time.Hour
+	quietLimit  = 2 * time.Minute  // without any stream of the application
+	closedLimit = 15 * time.Second // the same, once its processes are gone
+	feedDelay   = 300 * time.Millisecond
+	pieceSize   = 15 * sampleRate
+	maxWords    = 28 // words, so a long speech stays easy to check
 )
 
 // capture records one call. Everything about the recording happens in run.
 type capture struct {
-	archive *escutaArchive
-	rec     escutaRecording
+	archive *archive
+	rec     recording
 	asr     *transcriber
 	app     string
 	mic     bool
@@ -285,11 +286,11 @@ type capture struct {
 	heard   time.Time
 }
 
-type escutaCommand int
+type command int
 
 const (
-	escutaToggle escutaCommand = iota
-	escutaFinish
+	cmdToggle command = iota
+	cmdFinish
 )
 
 func (c *capture) active() []int {
@@ -342,7 +343,7 @@ func (c *capture) gone() bool {
 }
 
 func (c *capture) hear(r asrReply) {
-	if r.Track < 0 || r.Track >= len(escutaTracks) {
+	if r.Track < 0 || r.Track >= len(tracks) {
 		return
 	}
 	for _, e := range r.Events {
@@ -350,8 +351,8 @@ func (c *capture) hear(r asrReply) {
 		case "partial":
 			c.say("", joinWords(append(slices.Clone(e.Open), e.Tail...)))
 		case "commit":
-			for words := range slices.Chunk(e.Words, escutaWords) {
-				p := newPhrase(escutaTracks[r.Track], c.base, words)
+			for words := range slices.Chunk(e.Words, maxWords) {
+				p := newPhrase(tracks[r.Track], c.base, words)
 				c.rec.Phrases = append(c.rec.Phrases, p)
 				c.say(p.line(), "")
 			}
@@ -359,8 +360,8 @@ func (c *capture) hear(r asrReply) {
 	}
 }
 
-func newPhrase(track string, base float64, words []asrWord) escutaPhrase {
-	return escutaPhrase{ID: newEscutaID(), Track: track, Start: base + words[0].Start, End: base + words[len(words)-1].End, Text: joinWords(words)}
+func newPhrase(track string, base float64, words []asrWord) phrase {
+	return phrase{ID: newID(), Track: track, Start: base + words[0].Start, End: base + words[len(words)-1].End, Text: joinWords(words)}
 }
 
 // push sends audio to the transcriber and keeps it until the next checkpoint.
@@ -368,13 +369,13 @@ func (c *capture) push(track int, pcm []int16) error {
 	c.sent[track] += len(pcm)
 	c.pending[track] = append(c.pending[track], pcm...)
 	for len(pcm) > 0 {
-		n := min(len(pcm), escutaRate)
+		n := min(len(pcm), sampleRate)
 		if err := c.asr.send(track, pcm[:n]); err != nil {
 			return errors.New("o transcritor parou no meio da gravação")
 		}
 		pcm = pcm[n:]
 	}
-	if len(c.pending[track]) >= escutaPiece {
+	if len(c.pending[track]) >= pieceSize {
 		return c.checkpoint(track)
 	}
 	return nil
@@ -388,14 +389,14 @@ func (c *capture) checkpoint(track int) error {
 	if err := c.archive.store(pcm, len(c.rec.Chunks)); err != nil {
 		return err
 	}
-	start := c.base + float64(c.sent[track]-len(pcm))/escutaRate
-	c.rec.Chunks = append(c.rec.Chunks, escutaChunk{Track: escutaTracks[track], Start: start, Samples: len(pcm)})
+	start := c.base + float64(c.sent[track]-len(pcm))/sampleRate
+	c.rec.Chunks = append(c.rec.Chunks, chunk{Track: tracks[track], Start: start, Samples: len(pcm)})
 	c.pending[track] = nil
 	return c.archive.save(c.rec)
 }
 
 // stretch records until the owner pauses, or the call ends.
-func (c *capture) stretch(ctx context.Context, commands <-chan escutaCommand, left time.Duration) (finish bool, why string, err error) {
+func (c *capture) stretch(ctx context.Context, commands <-chan command, left time.Duration) (finish bool, why string, err error) {
 	live, stop := context.WithCancel(ctx)
 	defer stop()
 	c.feeds = [2]map[int]*feed{{}, {}}
@@ -423,7 +424,7 @@ func (c *capture) stretch(ctx context.Context, commands <-chan escutaCommand, le
 		case <-ctx.Done():
 			finish, why = true, "interrompida"
 		case cmd := <-commands:
-			finish, why = cmd == escutaFinish, "parada"
+			finish, why = cmd == cmdFinish, "parada"
 		case r, ok := <-c.asr.replies:
 			if !ok {
 				err = errors.New("o transcritor parou no meio da gravação")
@@ -431,10 +432,10 @@ func (c *capture) stretch(ctx context.Context, commands <-chan escutaCommand, le
 			}
 			c.hear(r)
 		case <-beat.C:
-			want := int((time.Since(began) - escutaDelay).Seconds() * escutaRate)
+			want := int((time.Since(began) - feedDelay).Seconds() * sampleRate)
 			for _, t := range c.active() {
 				if n := want - c.sent[t]; n > 0 && err == nil {
-					err = c.push(t, mix(values(c.feeds[t]), min(n, 2*escutaRate)))
+					err = c.push(t, mix(values(c.feeds[t]), min(n, 2*sampleRate)))
 				}
 			}
 		case <-news:
@@ -444,9 +445,9 @@ func (c *capture) stretch(ctx context.Context, commands <-chan escutaCommand, le
 			err = c.listen(live)
 			switch {
 			// A browser may restart only its sound process.
-			case c.gone() && time.Since(c.heard) > escutaClosed:
+			case c.gone() && time.Since(c.heard) > closedLimit:
 				finish, why = true, "o aplicativo fechou"
-			case time.Since(c.heard) > escutaQuiet:
+			case time.Since(c.heard) > quietLimit:
 				finish, why = true, "o aplicativo está sem som há dois minutos"
 			case time.Since(began) > left:
 				finish, why = true, "a gravação chegou a duas horas"
@@ -454,8 +455,8 @@ func (c *capture) stretch(ctx context.Context, commands <-chan escutaCommand, le
 		}
 	}
 	// The mixer runs a little late on purpose. The last words are in that gap.
-	time.Sleep(escutaDelay)
-	want := int((time.Since(began) - escutaDelay).Seconds() * escutaRate)
+	time.Sleep(feedDelay)
+	want := int((time.Since(began) - feedDelay).Seconds() * sampleRate)
 	for _, t := range c.active() {
 		if n := want - c.sent[t]; n > 0 && err == nil {
 			err = c.push(t, mix(values(c.feeds[t]), n))
@@ -504,15 +505,15 @@ func (c *capture) settle() error {
 			return err
 		}
 	}
-	c.base += float64(longest) / escutaRate
+	c.base += float64(longest) / sampleRate
 	return c.archive.save(c.rec)
 }
 
 // run records until the end. What was heard is saved even when it fails.
-func (c *capture) run(ctx context.Context, commands <-chan escutaCommand) (why string, err error) {
+func (c *capture) run(ctx context.Context, commands <-chan command) (why string, err error) {
 	c.pids = map[int]bool{}
 	defer c.phase("idle")
-	left := escutaLimit
+	left := maxLength
 	for {
 		began := time.Now()
 		var finish bool
@@ -542,7 +543,7 @@ func (c *capture) run(ctx context.Context, commands <-chan escutaCommand) (why s
 		for paused := true; paused; {
 			select {
 			case cmd := <-commands:
-				if cmd == escutaFinish {
+				if cmd == cmdFinish {
 					c.rec.Closed = true
 					_ = c.asr.in.Close()
 					_ = c.asr.wait()

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"murilinho/internal/base"
 	"net/http"
 	"net/url"
 	"os"
@@ -83,7 +84,7 @@ func createApp(ctx context.Context, root, name string, credential []byte) (strin
 	if err != nil {
 		return "", false, err
 	}
-	if exists(filepath.Join(root, "app_token")) || exists(filepath.Join(root, "slack-app.json")) {
+	if base.Exists(filepath.Join(root, "app_token")) || base.Exists(filepath.Join(root, "slack-app.json")) {
 		return "", false, errors.New("este perfil já tem um app. Use app update")
 	}
 	r, err := configCall(ctx, credential, "apps.manifest.create", url.Values{"manifest": {jsonText(m)}, "generate_app_token": {"true"}})
@@ -115,7 +116,7 @@ func manifestProblem(r Event, err error) error {
 		hint = err.Error()
 	}
 	for _, item := range slackItems(r["errors"]) {
-		hint += "\n- " + safeText(item.str("pointer")+" "+item.str("message"), 200)
+		hint += "\n- " + base.SafeText(item.str("pointer")+" "+item.str("message"), 200)
 	}
 	return errors.New(hint)
 }
@@ -290,7 +291,7 @@ func installGuide(id string) {
 
 // guideApp runs before the credential prompts of a new interactive profile.
 func guideApp(ctx context.Context, root string) error {
-	if !term.IsTerminal(int(os.Stdin.Fd())) || exists(filepath.Join(root, "bot_token")) {
+	if !term.IsTerminal(int(os.Stdin.Fd())) || base.Exists(filepath.Join(root, "bot_token")) {
 		return nil
 	}
 	if data, err := os.ReadFile(filepath.Join(root, "slack-app.json")); err == nil {

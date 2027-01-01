@@ -1,4 +1,4 @@
-package app
+package escuta
 
 import (
 	"bufio"
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,18 +17,18 @@ import (
 	"time"
 )
 
-// restoreEscuta rebuilds a session from its sealed copy. Every part is checked
-// with the key of this computer, and a session that exists is never replaced.
-func restoreEscuta(from io.Reader, folder string, key []byte) (string, error) {
+// restoreArchive rebuilds a session from its sealed copy. Every part is checked
+// with the key of this computer, and a session that base.Exists is never replaced.
+func restoreArchive(from io.Reader, folder string, key []byte) (string, error) {
 	invalid := errors.New("cópia incompleta ou inválida")
 	r := bufio.NewReader(from)
 	head := make([]byte, 40)
-	if _, err := io.ReadFull(r, head); err != nil || string(head[:4]) != "MES1" || !escutaID.Match(head[4:]) {
+	if _, err := io.ReadFull(r, head); err != nil || string(head[:4]) != "MES1" || !sessionID.Match(head[4:]) {
 		return "", invalid
 	}
 	id := string(head[4:])
 	target := filepath.Join(folder, id)
-	if exists(target) {
+	if base.Exists(target) {
 		return "", errors.New("esta sessão já existe aqui. Nada foi alterado")
 	}
 	if err := os.MkdirAll(folder, 0700); err != nil {
@@ -43,7 +44,7 @@ func restoreEscuta(from io.Reader, folder string, key []byte) (string, error) {
 	}
 	unpack := func(name string) error {
 		var n uint64
-		if binary.Read(r, binary.BigEndian, &n) != nil || n < 28 || n > escutaPart {
+		if binary.Read(r, binary.BigEndian, &n) != nil || n < 28 || n > maxPart {
 			return invalid
 		}
 		f, err := os.OpenFile(filepath.Join(stage, id, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
@@ -62,7 +63,7 @@ func restoreEscuta(from io.Reader, folder string, key []byte) (string, error) {
 	if err = unpack("index.mes"); err != nil {
 		return "", err
 	}
-	a, err := openEscuta(stage, id, key)
+	a, err := openArchive(stage, id, key)
 	if err != nil {
 		return "", err
 	}
@@ -85,9 +86,9 @@ func restoreEscuta(from io.Reader, folder string, key []byte) (string, error) {
 	return id, os.Rename(filepath.Join(stage, id), target)
 }
 
-// escutaDrive keeps sealed copies in Google Drive through rclone, with a
+// drive keeps sealed copies in Google Drive through rclone, with a
 // configuration of its own. It only sees the files that it created.
-type escutaDrive struct {
+type drive struct {
 	folder string
 	run    func(ctx context.Context, args ...string) (string, error)
 }
@@ -96,8 +97,8 @@ const driveRemote = "escuta:"
 
 var driveName = regexp.MustCompile(`^Escuta-([0-9]{10})-[A-F0-9-]{36}\.mespack$`)
 
-func newEscutaDrive(folder string) escutaDrive {
-	return escutaDrive{folder: folder, run: func(ctx context.Context, args ...string) (string, error) {
+func newDrive(folder string) drive {
+	return drive{folder: folder, run: func(ctx context.Context, args ...string) (string, error) {
 		if _, err := exec.LookPath("rclone"); err != nil {
 			return "", errors.New("falta o programa rclone, que conecta o Google Drive")
 		}
@@ -116,10 +117,10 @@ func newEscutaDrive(folder string) escutaDrive {
 	}}
 }
 
-func (d escutaDrive) config() string  { return filepath.Join(d.folder, "drive.conf") }
-func (d escutaDrive) connected() bool { return exists(d.config()) }
+func (d drive) config() string  { return filepath.Join(d.folder, "drive.conf") }
+func (d drive) connected() bool { return base.Exists(d.config()) }
 
-func (d escutaDrive) files(ctx context.Context, config string) ([]string, error) {
+func (d drive) files(ctx context.Context, config string) ([]string, error) {
 	out, err := d.run(ctx, "--config", config, "lsf", driveRemote, "--max-depth", "1", "--files-only", "--include", "Escuta-*.mespack")
 	if err != nil {
 		return nil, err
@@ -137,7 +138,7 @@ func (d escutaDrive) files(ctx context.Context, config string) ([]string, error)
 
 // connect opens the browser for the owner to choose the account. The previous
 // account stays until the new one answers.
-func (d escutaDrive) connect(ctx context.Context) error {
+func (d drive) connect(ctx context.Context) error {
 	if err := os.MkdirAll(d.folder, 0700); err != nil {
 		return err
 	}
@@ -161,7 +162,7 @@ func (d escutaDrive) connect(ctx context.Context) error {
 	return os.Rename(tmp.Name(), d.config())
 }
 
-func (d escutaDrive) list(ctx context.Context) ([]string, error) {
+func (d drive) list(ctx context.Context) ([]string, error) {
 	if !d.connected() {
 		return nil, errors.New("conecte o Google Drive antes")
 	}
@@ -170,7 +171,7 @@ func (d escutaDrive) list(ctx context.Context) ([]string, error) {
 	return d.files(ctx, d.config())
 }
 
-func (d escutaDrive) save(ctx context.Context, a *escutaArchive) error {
+func (d drive) save(ctx context.Context, a *archive) error {
 	if !d.connected() {
 		return errors.New("conecte o Google Drive antes")
 	}
@@ -186,14 +187,14 @@ func (d escutaDrive) save(ctx context.Context, a *escutaArchive) error {
 	if err != nil {
 		return err
 	}
-	name := fmt.Sprintf("Escuta-%d-%s.mespack", time.Now().Unix(), newEscutaID())
+	name := fmt.Sprintf("Escuta-%d-%s.mespack", time.Now().Unix(), newID())
 	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()
 	_, err = d.run(ctx, "--config", d.config(), "copyto", f.Name(), driveRemote+name, "--immutable", "--checksum")
 	return err
 }
 
-func (d escutaDrive) restore(ctx context.Context, name string, key []byte) (string, error) {
+func (d drive) restore(ctx context.Context, name string, key []byte) (string, error) {
 	if !driveName.MatchString(name) {
 		return "", errors.New("cópia inválida")
 	}
@@ -216,7 +217,7 @@ func (d escutaDrive) restore(ctx context.Context, name string, key []byte) (stri
 		return "", err
 	}
 	defer f.Close()
-	return restoreEscuta(f, d.folder, key)
+	return restoreArchive(f, d.folder, key)
 }
 
 // driveWhen is when a copy was sent, from its name.

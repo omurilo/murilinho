@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,11 +89,11 @@ func TestAutomationCheck(t *testing.T) {
 	mark := filepath.Join(dir, "ran")
 	ctx := context.Background()
 	task := automationTask{Name: "a", Command: []string{"touch", mark}, Check: []string{"true"}, timeout: 10 * time.Second}
-	if got := task.execute(ctx, dir); got != "" || exists(mark) {
+	if got := task.execute(ctx, dir); got != "" || base.Exists(mark) {
 		t.Fatal("verificação válida não deveria executar o comando: " + got)
 	}
 	task.Check = []string{"false"}
-	if got := task.execute(ctx, dir); !strings.HasPrefix(got, "concluído") || !exists(mark) {
+	if got := task.execute(ctx, dir); !strings.HasPrefix(got, "concluído") || !base.Exists(mark) {
 		t.Fatal(got)
 	}
 	task = automationTask{Name: "a", Command: []string{"false"}, timeout: 10 * time.Second}

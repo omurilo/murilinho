@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"murilinho/internal/base"
 	"os"
 	"runtime/debug"
 	"time"
@@ -37,7 +38,7 @@ func guarded(fn func() error) (err error) {
 }
 
 func routineLog(name, msg string) {
-	fmt.Fprintf(os.Stderr, "%s rotina %s: %s\n", time.Now().Format(time.RFC3339), name, safeText(msg, 300))
+	fmt.Fprintf(os.Stderr, "%s rotina %s: %s\n", time.Now().Format(time.RFC3339), name, base.SafeText(msg, 300))
 }
 
 // routineWait is the pause after a run. fails counts the failures in a row.

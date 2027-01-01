@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"murilinho/internal/base"
 	"net/http"
 	"net/url"
 	"os"
@@ -38,7 +39,7 @@ var slackTransfer = &http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(*
 // engineDir is where the engines run. Files stay below it so that their
 // sandboxes can reach them.
 func engineDir(root string) string {
-	if exists(filepath.Join(root, "work")) && !exists(filepath.Join(root, "engine.enabled")) {
+	if base.Exists(filepath.Join(root, "work")) && !base.Exists(filepath.Join(root, "engine.enabled")) {
 		return filepath.Join(root, "work")
 	}
 	return root
@@ -339,7 +340,7 @@ func (r Runtime) sendFiles(ctx context.Context, api slackRequest) error {
 		if e := save("failed", err.Error(), "", 0); e != nil {
 			return e
 		}
-		hint := safeText(err.Error(), 100)
+		hint := base.SafeText(err.Error(), 100)
 		if problem != nil && problem.Code == "missing_scope" {
 			hint = "falta o escopo files:write. Use app update no terminal"
 		}

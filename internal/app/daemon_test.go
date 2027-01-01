@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"murilinho/internal/base"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -50,7 +51,7 @@ func TestDaemonOwnership(t *testing.T) {
 		lock.Close()
 		t.Fatal("duplicate consumer")
 	}
-	if err := startDaemon(root); err != nil || exists(filepath.Join(root, "remote.sock")) {
+	if err := startDaemon(root); err != nil || base.Exists(filepath.Join(root, "remote.sock")) {
 		t.Fatal("automatic tunnel", err)
 	}
 	var port int

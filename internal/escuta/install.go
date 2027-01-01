@@ -1,4 +1,4 @@
-package app
+package escuta
 
 import (
 	"archive/zip"
@@ -18,12 +18,16 @@ import (
 
 // scripts/package.sh supplies the pinned app inside the signed release binary.
 // Development builds and unrelated CLI invocations never install it.
-var escutaBundle []byte
+var macBundle []byte
 
-const escutaName = "Murilinho Escuta.app"
+const appName = "Murilinho Escuta.app"
 
-func installEscuta(ctx context.Context) error {
-	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || len(escutaBundle) == 0 {
+// Bundled reports whether this binary brings the app for the Mac.
+func Bundled() bool { return len(macBundle) > 0 }
+
+// InstallMac puts the app in the applications of the user, once.
+func InstallMac(ctx context.Context) error {
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || len(macBundle) == 0 {
 		return errors.New("Escuta disponível no pacote oficial para Mac com Apple Silicon")
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -40,14 +44,14 @@ func installEscuta(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return placeEscuta(filepath.Join(home, "Applications"), "/Applications", escutaBundle, func(app string) error {
+	return placeApp(filepath.Join(home, "Applications"), "/Applications", macBundle, func(app string) error {
 		return exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--deep", "--strict", app).Run()
 	})
 }
 
-func placeEscuta(apps, shared string, payload []byte, verify func(string) error) error {
-	target := filepath.Join(apps, escutaName)
-	for _, path := range []string{target, filepath.Join(shared, escutaName)} {
+func placeApp(apps, shared string, payload []byte, verify func(string) error) error {
+	target := filepath.Join(apps, appName)
+	for _, path := range []string{target, filepath.Join(shared, appName)} {
 		info, err := os.Lstat(path)
 		if err == nil {
 			if !info.IsDir() {
@@ -67,7 +71,7 @@ func placeEscuta(apps, shared string, payload []byte, verify func(string) error)
 		return err
 	}
 	defer os.RemoveAll(stage)
-	app := filepath.Join(stage, escutaName)
+	app := filepath.Join(stage, appName)
 	z, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
 	if err != nil {
 		return err
@@ -78,7 +82,7 @@ func placeEscuta(apps, shared string, payload []byte, verify func(string) error)
 		"Resources/en-es-it-pt.tzf": 0600, "Resources/silero_vad.onnx": 0600, "Resources/TinyASR-LICENSE": 0600,
 	}
 	for _, file := range z.File {
-		name, ok := strings.CutPrefix(file.Name, escutaName+"/Contents/")
+		name, ok := strings.CutPrefix(file.Name, appName+"/Contents/")
 		if !ok || file.FileInfo().IsDir() {
 			continue
 		}
@@ -87,7 +91,7 @@ func placeEscuta(apps, shared string, payload []byte, verify func(string) error)
 			return errors.New("conteúdo inválido no pacote do Escuta")
 		}
 		delete(files, name)
-		if err := extractEscutaFile(file, filepath.Join(app, "Contents", name), mode); err != nil {
+		if err := extractFile(file, filepath.Join(app, "Contents", name), mode); err != nil {
 			return err
 		}
 	}
@@ -100,7 +104,7 @@ func placeEscuta(apps, shared string, payload []byte, verify func(string) error)
 	return os.Rename(app, target)
 }
 
-func extractEscutaFile(file *zip.File, path string, mode os.FileMode) error {
+func extractFile(file *zip.File, path string, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}

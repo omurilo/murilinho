@@ -1,6 +1,7 @@
 package app
 
 import (
+	"murilinho/internal/base"
 	"os"
 	"strings"
 	"testing"
@@ -49,7 +50,7 @@ func TestCodexAgentsConfig(t *testing.T) {
 	if err := p.execute(); err != nil {
 		t.Fatal(err)
 	}
-	if exists(file) {
+	if base.Exists(file) {
 		t.Fatal("left the definitions behind")
 	}
 	// A consultation does not get agents that could act.

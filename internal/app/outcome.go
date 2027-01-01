@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"murilinho/internal/base"
 	"strings"
 )
 
@@ -126,7 +127,7 @@ func (a *attempt) save(tx *sql.Tx, out engineResult, cause, public string, hando
 		if _, err := tx.Exec("UPDATE jobs SET status='needs_review',error=?,updated=? WHERE id=?", cause, now, j.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("UPDATE job_reviews SET last_error=?,version=version+1,mode='resume',result=CASE WHEN ?='reconciled' THEN ? ELSE result END WHERE job_id=?", cause, cause, safeText(public, 2000), j.ID); err != nil {
+		if _, err := tx.Exec("UPDATE job_reviews SET last_error=?,version=version+1,mode='resume',result=CASE WHEN ?='reconciled' THEN ? ELSE result END WHERE job_id=?", cause, cause, base.SafeText(public, 2000), j.ID); err != nil {
 			return err
 		}
 		if err := recordGuardFailure(tx, j.ID, a.run, cause); err != nil {
@@ -148,10 +149,10 @@ func (a *attempt) saveAnswer(tx *sql.Tx, sid, public string, handoff Event, outb
 		}
 	}
 	if handoff.str("summary") == "" {
-		handoff["summary"] = safeText(public, 600)
+		handoff["summary"] = base.SafeText(public, 600)
 	}
 	if handoff.str("objective") == "" {
-		handoff["objective"] = safeText(e.str("text"), 300)
+		handoff["objective"] = base.SafeText(e.str("text"), 300)
 	}
 	outcome := handoff.str("outcome")
 	if _, err := tx.Exec("INSERT INTO shared_handoffs VALUES(?,1,?,?,?,?) ON CONFLICT(conversation) DO UPDATE SET revision=revision+1,job_id=excluded.job_id,writer_motor=excluded.writer_motor,updated=excluded.updated,state_json=json_patch(state_json,excluded.state_json)", key, j.ID, j.Motor, now, jsonText(handoff)); err != nil {

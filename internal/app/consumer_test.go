@@ -1,6 +1,7 @@
 package app
 
 import (
+	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,14 +63,14 @@ func TestOldMarkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
-	if exists(reused) || exists(dead) {
+	if base.Exists(reused) || base.Exists(dead) {
 		t.Fatal("left behind")
 	}
 	live := mark("engine.child.go-3.pid", os.Getpid(), time.Now())
 	if f, err := acquireConsumer(root); err == nil {
 		f.Close()
 		t.Fatal("ignored a live run")
-	} else if !strings.Contains(err.Error(), strconv.Itoa(os.Getpid())) || !exists(live) {
+	} else if !strings.Contains(err.Error(), strconv.Itoa(os.Getpid())) || !base.Exists(live) {
 		t.Fatal(err)
 	}
 }

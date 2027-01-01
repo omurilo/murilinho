@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"murilinho/internal/base"
+	"murilinho/internal/escuta"
 	"net"
 	"os"
 	"os/signal"
@@ -180,7 +182,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		}
 	}()
 	defer func() {
-		if !handed && exists(filepath.Join(r.Root, "remote.enabled")) {
+		if !handed && base.Exists(filepath.Join(r.Root, "remote.enabled")) {
 			_ = remoteCommand(context.Background(), r.Root, "stop")
 		}
 	}()
@@ -237,15 +239,15 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		routine("prs", 10*time.Second, func() error { return r.checkPR(front, readPR) })
 		if runtime.GOOS == "linux" && installKind(r.Root) == "local" {
 			routine("escuta", time.Second, func() error {
-				if err := refreshListener(front); err != nil {
+				if err := escuta.Refresh(front); err != nil {
 					automationLog("escuta", err.Error())
 				}
 				return errRoutineDone
 			})
 		}
-		if len(escutaBundle) > 0 && installKind(r.Root) == "local" {
+		if escuta.Bundled() && installKind(r.Root) == "local" {
 			routine("escuta", time.Second, func() error {
-				if err := installEscuta(front); err != nil {
+				if err := escuta.InstallMac(front); err != nil {
 					automationLog("escuta", err.Error())
 				}
 				return errRoutineDone
@@ -276,7 +278,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 				defer func() { os.Remove(mark.Name()); mark.Close() }()
 				stopFront()
 				frontWG.Wait()
-				if exists(filepath.Join(r.Root, "remote.enabled")) {
+				if base.Exists(filepath.Join(r.Root, "remote.enabled")) {
 					_ = remoteCommand(context.Background(), r.Root, "stop")
 				}
 				handed = true

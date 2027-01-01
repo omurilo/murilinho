@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,7 +119,7 @@ func TestBackupAndRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(dailyCopies(dir)) != backupKeep || !exists(other) {
+	if len(dailyCopies(dir)) != backupKeep || !base.Exists(other) {
 		t.Fatal("rodízio", dailyCopies(dir))
 	}
 	if _, err = backupCommand(ctx, db, []string{"dir", filepath.Join(root, "nao-existe")}); err == nil {
@@ -131,7 +132,7 @@ func TestBackupAndRetention(t *testing.T) {
 	if err = os.Remove(disk); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.upkeep(ctx, now.AddDate(1, 0, 0)); err == nil || exists(disk) {
+	if err = r.upkeep(ctx, now.AddDate(1, 0, 0)); err == nil || base.Exists(disk) {
 		t.Fatal("disco ausente deve falhar", err)
 	}
 }

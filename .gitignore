@@ -21,7 +21,7 @@
 !/internal/**/
 !/internal/**/*.go
 !/internal/app/assets/*
-!/internal/app/web/*.html
+!/internal/*/web/*.html
 migration_test.go
 
 !/scripts/

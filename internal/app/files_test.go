@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"murilinho/internal/base"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -42,7 +43,7 @@ func TestDownloadFiles(t *testing.T) {
 	outside := 0
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { outside++ }))
 	defer elsewhere.Close()
-	base := fileServer(t, func(w http.ResponseWriter, r *http.Request) {
+	site := fileServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer segredo-do-bot" { // ggignore
 			t.Error("credential")
 		}
@@ -60,14 +61,14 @@ func TestDownloadFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := Event{"files": []any{
-		Event{"id": "F1", "name": "../nota.txt", "mimetype": "text/plain", "size": 8, "url_private_download": base + "/ok"},
-		Event{"id": "F2", "name": "b.pdf", "mimetype": "application/pdf", "url_private": base + "/login"},
-		Event{"id": "F3", "name": "c", "url_private": base + "/redirect"},
+		Event{"id": "F1", "name": "../nota.txt", "mimetype": "text/plain", "size": 8, "url_private_download": site + "/ok"},
+		Event{"id": "F2", "name": "b.pdf", "mimetype": "application/pdf", "url_private": site + "/login"},
+		Event{"id": "F3", "name": "c", "url_private": site + "/redirect"},
 		Event{"id": "F4", "name": "d", "url_private": elsewhere.URL + "/x"},
-		Event{"id": "F5", "name": "e", "size": float64(maxDownload + 1), "url_private": base + "/ok"},
+		Event{"id": "F5", "name": "e", "size": float64(maxDownload + 1), "url_private": site + "/ok"},
 		Event{"id": "F6", "file_access": "check_file_info"},
 		"so-o-nome.txt",
-	}, "attachments": []any{Event{"files": []any{Event{"id": "F7", "name": "encaminhado", "url_private": base + "/ok"}}}}}
+	}, "attachments": []any{Event{"files": []any{Event{"id": "F7", "name": "encaminhado", "url_private": site + "/ok"}}}}}
 	files := collectFiles(e, []Event{{"files": []any{Event{"id": "F1"}, Event{"id": "F8", "name": "antigo", "mode": "tombstone"}}}})
 	if len(files) != 8 {
 		t.Fatal(files)
@@ -76,7 +77,7 @@ func TestDownloadFiles(t *testing.T) {
 		if who != "bot_token" || method != "files.info" || p["file"] != "F6" {
 			t.Error(who, method)
 		}
-		return Event{"file": Event{"id": "F6", "name": "completo", "url_private": base + "/ok"}}, nil
+		return Event{"file": Event{"id": "F6", "name": "completo", "url_private": site + "/ok"}}, nil
 	}
 	got, err := Slack{Root: root}.downloadFiles(context.Background(), api, 7, files)
 	if err != nil {
@@ -104,13 +105,13 @@ func TestDownloadFiles(t *testing.T) {
 }
 
 func TestDownloadLimit(t *testing.T) {
-	base := fileServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "123456789") })
+	site := fileServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "123456789") })
 	root := t.TempDir()
 	if err := saveCredential(root, "bot_token", []byte("x")); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "f")
-	if _, err := (Slack{Root: root}).fetchFile(context.Background(), base+"/f", "", path, 8); err == nil || exists(path) {
+	if _, err := (Slack{Root: root}).fetchFile(context.Background(), site+"/f", "", path, 8); err == nil || base.Exists(path) {
 		t.Fatal("kept a truncated file", err)
 	}
 }
@@ -172,7 +173,7 @@ func TestOutbox(t *testing.T) {
 func TestSendFiles(t *testing.T) {
 	useWork(t, "")
 	uploaded := ""
-	base := fileServer(t, func(w http.ResponseWriter, r *http.Request) {
+	site := fileServer(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
 			t.Error("credential sent to upload address")
 		}
@@ -212,7 +213,7 @@ func TestSendFiles(t *testing.T) {
 		}
 		switch method {
 		case "files.getUploadURLExternal":
-			return Event{"upload_url": base + "/up", "file_id": "F9"}, nil
+			return Event{"upload_url": site + "/up", "file_id": "F9"}, nil
 		case "files.completeUploadExternal":
 			if p["channel_id"] != botDM || p["thread_ts"] != "5.1" || slackItems(p["files"])[0].str("id") != "F9" {
 				t.Error(p)
@@ -279,14 +280,14 @@ func TestCleanFiles(t *testing.T) {
 	if _, err := db.Exec("UPDATE jobs SET status='done'"); err != nil {
 		t.Fatal(err)
 	}
-	base := filepath.Join(root, "files")
+	kept := filepath.Join(root, "files")
 	old := time.Now().Add(-8 * 24 * time.Hour)
 	for _, d := range []string{"1", "2", "notas"} {
-		if err := os.MkdirAll(filepath.Join(base, d), 0700); err != nil {
+		if err := os.MkdirAll(filepath.Join(kept, d), 0700); err != nil {
 			t.Fatal(err)
 		}
 		if d != "2" {
-			if err := os.Chtimes(filepath.Join(base, d), old, old); err != nil {
+			if err := os.Chtimes(filepath.Join(kept, d), old, old); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -294,7 +295,7 @@ func TestCleanFiles(t *testing.T) {
 	if err := (Runtime{Root: root, DB: db}).cleanFiles(time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if exists(filepath.Join(base, "1")) || !exists(filepath.Join(base, "2")) || !exists(filepath.Join(base, "notas")) {
+	if base.Exists(filepath.Join(kept, "1")) || !base.Exists(filepath.Join(kept, "2")) || !base.Exists(filepath.Join(kept, "notas")) {
 		t.Fatal("wrong folder")
 	}
 }

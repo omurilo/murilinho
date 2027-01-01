@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"regexp"
@@ -136,7 +137,7 @@ func addModel(list []engineModel, id, name, detail string) []engineModel {
 	if name == "" {
 		name = id
 	}
-	return append(list, engineModel{id, safeText(name, 60), safeText(detail, 120)})
+	return append(list, engineModel{id, base.SafeText(name, 60), base.SafeText(detail, 120)})
 }
 
 // claudeModels asks only for the session description. No message is sent.

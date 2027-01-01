@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"murilinho/internal/base"
 	"sort"
 	"strings"
 	"sync"
@@ -297,7 +298,7 @@ func reminderWords(text string, limit int) (string, error) {
 		return "", panelError("Escreva o que fazer na hora.")
 	case utf8.RuneCountInString(text) > limit:
 		return "", panelError(fmt.Sprintf("O texto passa de %d caracteres. Resuma.", limit))
-	case sensitiveText.MatchString(text) || credentialShape.MatchString(text):
+	case base.Sensitive.MatchString(text) || credentialShape.MatchString(text):
 		return "", panelError("O texto parece conter uma credencial. Nada foi gravado.")
 	}
 	return text, nil

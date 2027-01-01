@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"murilinho/internal/base"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -275,7 +276,7 @@ func TestPanelMissingJob(t *testing.T) {
 
 func TestCustomAuthHeaderIsPrivate(t *testing.T) {
 	for _, line := range []string{"X-Workspace-Auth: example", "x-team-2-auth=example"} {
-		if !panelUnsafe(line) || safeText(line, 100) == line {
+		if !panelUnsafe(line) || base.SafeText(line, 100) == line {
 			t.Fatal("custom header was not filtered")
 		}
 	}

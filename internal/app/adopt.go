@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"murilinho/internal/base"
 	"path/filepath"
 	"strings"
 )
@@ -25,7 +26,7 @@ func legacyOwner(db *sql.DB, job, run string) (string, string, error) {
 	return uid, dm, nil
 }
 func enrollLegacy(ctx context.Context, root string, args []string) error {
-	if len(args) != 2 || !exists(filepath.Join(root, "engine.enabled")) || exists(filepath.Join(root, "go.enabled")) || exists(filepath.Join(root, "identity.json")) {
+	if len(args) != 2 || !base.Exists(filepath.Join(root, "engine.enabled")) || base.Exists(filepath.Join(root, "go.enabled")) || base.Exists(filepath.Join(root, "identity.json")) {
 		return errors.New("perfil não elegível para migração")
 	}
 	db, err := openReadOnly(filepath.Join(root, "engine.sqlite3"))

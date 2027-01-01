@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"murilinho/internal/base"
 	"strings"
 	"time"
 )
@@ -61,7 +62,7 @@ func askedVerdict(raw []byte) (bool, error) {
 // messages belong to other people and stay out.
 func (g *commandGate) ownWords(events []Event, conversation string) (said []string, previous string) {
 	add := func(e Event) {
-		if s := strings.TrimSpace(safeText(e.str("text"), 4000)); s != "" && slackOwnerRequest(e) {
+		if s := strings.TrimSpace(base.SafeText(e.str("text"), 4000)); s != "" && slackOwnerRequest(e) {
 			said = append(said, s)
 		}
 	}
@@ -79,7 +80,7 @@ func (g *commandGate) ownWords(events []Event, conversation string) (said []stri
 		}
 	}
 	_ = g.db.QueryRow("SELECT response FROM jobs WHERE conversation=? AND id<? AND kind='request' AND status='done' AND coalesce(response,'')!='' ORDER BY id DESC LIMIT 1", conversation, g.job).Scan(&previous)
-	return said, safeText(previous, 6000)
+	return said, base.SafeText(previous, 6000)
 }
 
 func (g *commandGate) note(verdict, detail string, start time.Time) {

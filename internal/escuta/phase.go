@@ -1,4 +1,7 @@
-package app
+// Package escuta transcribes calls on the owner's computer. On the Mac it only
+// installs the app of escuta/mac. On Linux it records, keeps the encrypted
+// sessions and serves the window of escuta/linux.
+package escuta
 
 import (
 	"io"
@@ -8,8 +11,8 @@ import (
 )
 
 // Only the local panel can read this short-lived signal. Never return file contents.
-func escutaPhase(now time.Time) string {
-	folder, err := escutaFolder()
+func Phase(now time.Time) string {
+	folder, err := dataFolder()
 	if err != nil {
 		return "unknown"
 	}
@@ -36,3 +39,8 @@ func escutaPhase(now time.Time) string {
 	}
 	return "unknown"
 }
+
+// object is a JSON object of the window.
+type object map[string]any
+
+func (o object) str(k string) string { v, _ := o[k].(string); return v }
