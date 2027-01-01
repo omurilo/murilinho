@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 func TestDMHelpAndQuota(t *testing.T) {
@@ -38,7 +39,7 @@ func TestDMHelpAndQuota(t *testing.T) {
 	must(runtime.intake())
 	ctx := context.Background()
 	sent := 0
-	send := func(ctx context.Context, p SlackPost) (Receipt, error) {
+	send := func(ctx context.Context, p slack.Post) (slack.Receipt, error) {
 		if p.Channel != botDM || p.Thread != "1" {
 			t.Fatal("wrong destination")
 		}
@@ -59,7 +60,7 @@ func TestDMHelpAndQuota(t *testing.T) {
 			t.Fatal("quota")
 		}
 		sent++
-		return Receipt{OK: true, TS: "12"}, nil
+		return slack.Receipt{OK: true, TS: "12"}, nil
 	}
 	deliver := func() {
 		ok, err := deliverOne(ctx, db, send, time.Now)
@@ -135,9 +136,12 @@ func TestDMMenuClick(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	var menu SlackPost
+	var menu slack.Post
 	const ts = "1777000000.123456"
-	sent, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) { menu = p; return Receipt{OK: true, TS: ts}, nil }, time.Now)
+	sent, err := deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
+		menu = p
+		return slack.Receipt{OK: true, TS: ts}, nil
+	}, time.Now)
 	if err != nil || !sent || len(menu.Blocks) > 50 {
 		t.Fatal("invalid menu", err)
 	}
@@ -151,7 +155,7 @@ func TestDMMenuClick(t *testing.T) {
 				t.Fatal("invalid confirmation", cmd)
 			}
 			b["block_id"] = row["block_id"]
-			b["action_ts"] = slackStamp(time.Now())
+			b["action_ts"] = slack.Stamp(time.Now())
 			payload := Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM}, "message": Event{"ts": ts, "user": botUser}, "container": Event{"type": "message", "channel_id": botDM, "message_ts": ts}, "actions": []Event{b}}
 			if click := menuClick(ctx, db, payload); click.Str("text") != cmd || eventThread(click) != eventThread(e) || click.Str("channel") != botDM {
 				t.Fatal("unroutable", cmd)
@@ -195,11 +199,11 @@ func TestDMMenuClick(t *testing.T) {
 	if err = db.QueryRow("SELECT count(*) FROM jobs WHERE id!=1").Scan(&count); err != nil || count != 1 {
 		t.Fatal("duplicate", count, err)
 	}
-	sent, err = deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
+	sent, err = deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 		if p.Channel != botDM || p.Thread != eventThread(e) || !strings.Contains(p.Text, "fila status") || !strings.Contains(p.Text, "Em execução") {
 			t.Fatal("wrong reply")
 		}
-		return Receipt{OK: true, TS: "2"}, nil
+		return slack.Receipt{OK: true, TS: "2"}, nil
 	}, time.Now)
 	if err != nil || !sent {
 		t.Fatal("local command missing", err)

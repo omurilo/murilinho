@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"murilinho/internal/slack"
 )
 
 func checkLogin(ctx context.Context, client *http.Client, address string) bool {
@@ -66,7 +68,7 @@ func tunnelRequest(e Event) (string, bool) {
 
 // Credentials only flow between the local socket and the verified owner's
 // ephemeral post. Never pass them to the durable outbox, logs or the model.
-func ephemeralAccess(ctx context.Context, s Slack, call func(context.Context, string, map[string]any) (Event, error), rpc func(string, Event) (Event, error)) bool {
+func ephemeralAccess(ctx context.Context, s slack.Client, call func(context.Context, string, map[string]any) (Event, error), rpc func(string, Event) (Event, error)) bool {
 	bot, err := call(ctx, "auth.test", nil)
 	if err != nil || bot.Str("user_id") != botUser || slackTeam == "" || bot.Str("team_id") != slackTeam {
 		return false
@@ -116,7 +118,7 @@ func controlTunnel(ctx context.Context, root, op string) string {
 	if op == "status" {
 		return "Túnel ligado. Use túnel abrir para receber o acesso privado."
 	}
-	s := Slack{Root: root}
+	s := slack.Client{Root: root}
 	if ephemeralAccess(ctx, s, s.Call, remoteRPC) {
 		return "Túnel ligado. O Slack aceitou o acesso em duas mensagens efêmeras na sua DM."
 	}
@@ -135,7 +137,7 @@ func (r Runtime) handleTunnel(ctx context.Context, fn func(context.Context, stri
 	}
 	body := "Comando antigo ou inválido. Envie um novo comando de túnel na DM do bot."
 	if e, ok := parseEvent([]byte(raw)); ok {
-		age := float64(time.Now().Unix()) - slackTime(e.Str("ts"))
+		age := float64(time.Now().Unix()) - slack.Time(e.Str("ts"))
 		if op, auth := tunnelRequest(e); auth && age >= -30 && age <= 300 {
 			body = fn(ctx, r.Root, op)
 		}

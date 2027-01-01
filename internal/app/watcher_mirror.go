@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 func (w *slackWatcher) mirrorSave() error {
-	return watchSave(filepath.Join(w.root, "mirror_threads.json"), w.mirror)
+	return base.Save(filepath.Join(w.root, "mirror_threads.json"), w.mirror)
 }
 func (w *slackWatcher) addIM(c Event) {
 	ims := base.Map(w.mirror["ims"])
@@ -20,8 +21,8 @@ func (w *slackWatcher) addIM(c Event) {
 		return
 	}
 	since := w.mirror.Str("floor")
-	if created := slackTime(c["created"]) - 1; created > slackTime(since) {
-		since = slackStamp(time.Unix(int64(created), 0))
+	if created := slack.Time(c["created"]) - 1; created > slack.Time(since) {
+		since = slack.Stamp(time.Unix(int64(created), 0))
 	}
 	ims[ch] = Event{"user": uid, "last": since, "base": since, "act": time.Now().Unix(), "th": Event{}}
 }
@@ -48,7 +49,7 @@ func (w *slackWatcher) discoverIM(ctx context.Context) error {
 	for _, c := range list {
 		w.addIM(c)
 	}
-	w.mirror["disc"] = slackStamp(time.Now())
+	w.mirror["disc"] = slack.Stamp(time.Now())
 	return w.mirrorSave()
 }
 func (w *slackWatcher) mirrorName(ctx context.Context, uid string) string {
@@ -76,11 +77,11 @@ func (w *slackWatcher) mirrorPost(ctx context.Context, key, body, thread string)
 	if pending[key] != nil {
 		return "", nil
 	}
-	pending[key] = slackStamp(time.Now())
+	pending[key] = slack.Stamp(time.Now())
 	if err := w.mirrorSave(); err != nil {
 		return "", err
 	}
-	p := Event{"channel": botDM, "text": slackClip(body, 3900), "metadata": Event{"event_type": "dm_mirror", "event_payload": Event{"src": "watch_all"}}, "unfurl_links": false, "unfurl_media": false, "client_msg_id": clientMessageID("mirror:" + key)}
+	p := Event{"channel": botDM, "text": base.Clip(body, 3900), "metadata": Event{"event_type": "dm_mirror", "event_payload": Event{"src": "watch_all"}}, "unfurl_links": false, "unfurl_media": false, "client_msg_id": slack.MessageID("mirror:" + key)}
 	if thread != "" {
 		p["thread_ts"] = thread
 	}
@@ -171,7 +172,7 @@ func (w *slackWatcher) mirrors(ctx context.Context, cycle int) error {
 		if item == nil || ch == botDM || item.Str("user") == owner || item.Str("user") == "" {
 			continue
 		}
-		if cycle%12 != 0 && slackTime(item["act"]) < float64(time.Now().Add(-2*time.Hour).Unix()) {
+		if cycle%12 != 0 && slack.Time(item["act"]) < float64(time.Now().Add(-2*time.Hour).Unix()) {
 			continue
 		}
 		th := base.Map(item["th"])
@@ -187,7 +188,7 @@ func (w *slackWatcher) mirrors(ctx context.Context, cycle int) error {
 			continue
 		}
 		slackSort(parents)
-		if len(parents) > 0 && slackTime(parents[0]["ts"]) > slackTime(item["last"]) && len(parents) >= 100 {
+		if len(parents) > 0 && slack.Time(parents[0]["ts"]) > slack.Time(item["last"]) && len(parents) >= 100 {
 			parents, err = w.messages(ctx, "bot_token", ch, "", item.Str("last"))
 			if err != nil {
 				if watchTransient(err) != nil {
@@ -201,28 +202,28 @@ func (w *slackWatcher) mirrors(ctx context.Context, cycle int) error {
 			if ts == "" {
 				continue
 			}
-			if slackTime(ts) > slackTime(item["last"]) {
+			if slack.Time(ts) > slack.Time(item["last"]) {
 				if err = w.mirrorOne(ctx, ch, item, m, ""); err != nil {
 					return err
 				}
 				item["last"] = ts
-				item["act"] = max(slackTime(item["act"]), slackTime(ts))
+				item["act"] = max(slack.Time(item["act"]), slack.Time(ts))
 				if err = w.mirrorSave(); err != nil {
 					return err
 				}
 			}
-			latest := slackTime(m["latest_reply"])
+			latest := slack.Time(m["latest_reply"])
 			if latest < cutoff {
 				continue
 			}
 			last := th.Str(ts)
 			if last == "" {
 				last = ts
-				if slackTime(item["base"]) > slackTime(ts) {
+				if slack.Time(item["base"]) > slack.Time(ts) {
 					last = item.Str("base")
 				}
 			}
-			if latest <= slackTime(last) {
+			if latest <= slack.Time(last) {
 				continue
 			}
 			msgs, err := w.messages(ctx, "bot_token", ch, ts, last)
@@ -237,7 +238,7 @@ func (w *slackWatcher) mirrors(ctx context.Context, cycle int) error {
 					return err
 				}
 				th[ts] = reply.Str("ts")
-				item["act"] = max(slackTime(item["act"]), slackTime(reply["ts"]))
+				item["act"] = max(slack.Time(item["act"]), slack.Time(reply["ts"]))
 				if err = w.mirrorSave(); err != nil {
 					return err
 				}

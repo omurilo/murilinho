@@ -137,7 +137,7 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 	}
 	for from, to := range map[string]string{"passos": "steps", "duvidas": "questions", "sem_volta": "irreversible"} {
 		var list []string
-		for _, s := range stringList(w.plan[from]) {
+		for _, s := range base.Strings(w.plan[from]) {
 			list = append(list, panelText(s, 700))
 		}
 		if len(list) > 0 {

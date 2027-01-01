@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 // Never advance a watermark past an unread page, even when a response is newest-first.
@@ -23,7 +24,7 @@ func (w *slackWatcher) pages(ctx context.Context, identity, method, key string, 
 		}
 		page := base.Items(r[key])
 		rows = append(rows, page...)
-		next := slackNext(r)
+		next := slack.Next(r)
 		if next == "" {
 			if !r.Has("has_more") || key != "messages" {
 				return rows, nil
@@ -34,13 +35,13 @@ func (w *slackWatcher) pages(ctx context.Context, identity, method, key string, 
 			slackSort(page)
 			if method == "conversations.replies" {
 				latest := page[len(page)-1].Str("ts")
-				if slackTime(latest) <= slackTime(p["oldest"]) {
+				if slack.Time(latest) <= slack.Time(p["oldest"]) {
 					break
 				}
 				p["oldest"] = latest
 			} else {
 				earliest := page[0].Str("ts")
-				if p.Has("latest") && slackTime(earliest) >= slackTime(p["latest"]) {
+				if p.Has("latest") && slack.Time(earliest) >= slack.Time(p["latest"]) {
 					break
 				}
 				p["latest"] = earliest
@@ -53,7 +54,7 @@ func (w *slackWatcher) pages(ctx context.Context, identity, method, key string, 
 		}
 		p["cursor"] = next
 	}
-	return nil, &slackProblem{Code: "incomplete_history"}
+	return nil, &slack.Problem{Code: "incomplete_history"}
 }
 func (w *slackWatcher) messages(ctx context.Context, identity, ch, thread, since string) ([]Event, error) {
 	p := Event{"channel": ch, "oldest": since, "inclusive": false, "limit": 100}
@@ -67,10 +68,10 @@ func (w *slackWatcher) messages(ctx context.Context, identity, ch, thread, since
 		return nil, err
 	}
 	slackSort(rows)
-	return slices.DeleteFunc(rows, func(m Event) bool { return m.Str("ts") == thread || slackTime(m["ts"]) <= slackTime(since) }), nil
+	return slices.DeleteFunc(rows, func(m Event) bool { return m.Str("ts") == thread || slack.Time(m["ts"]) <= slack.Time(since) }), nil
 }
 func watchTransient(err error) error {
-	var problem *slackProblem
+	var problem *slack.Problem
 	if errors.As(err, &problem) && problem.Delay > 0 {
 		return err
 	}
@@ -103,8 +104,8 @@ func (w *slackWatcher) parents(ctx context.Context, ch string, deep bool) ([]Eve
 		}
 		msgs := base.Items(r["messages"])
 		rows = append(rows, msgs...)
-		next := slackNext(r)
-		if !deep || len(msgs) == 0 || next == "" || next == p.Str("cursor") || slackTime(msgs[len(msgs)-1]["ts"]) < cutoff {
+		next := slack.Next(r)
+		if !deep || len(msgs) == 0 || next == "" || next == p.Str("cursor") || slack.Time(msgs[len(msgs)-1]["ts"]) < cutoff {
 			break
 		}
 		p["cursor"] = next
@@ -119,18 +120,18 @@ func (w *slackWatcher) replies(ctx context.Context, ch string, deep bool, since 
 	cutoff := float64(time.Now().Add(-48 * time.Hour).Unix())
 	for _, parent := range parents {
 		ts := parent.Str("ts")
-		latest := slackTime(parent["latest_reply"])
+		latest := slack.Time(parent["latest_reply"])
 		if latest < cutoff {
 			continue
 		}
 		last := bt.Str(ts)
 		if last == "" {
 			last = since
-			if slackTime(ts) > slackTime(last) {
+			if slack.Time(ts) > slack.Time(last) {
 				last = ts
 			}
 		}
-		if latest <= slackTime(last) {
+		if latest <= slack.Time(last) {
 			continue
 		}
 		msgs, err := w.messages(ctx, "bot_token", ch, ts, last)
@@ -148,7 +149,7 @@ func (w *slackWatcher) replies(ctx context.Context, ch string, deep bool, since 
 		}
 	}
 	for ts, last := range bt {
-		if slackTime(ts) < cutoff && slackTime(last) < cutoff {
+		if slack.Time(ts) < cutoff && slack.Time(last) < cutoff {
 			delete(bt, ts)
 		}
 	}
@@ -162,14 +163,14 @@ func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
 	mt := base.Map(w.state["mt"])
 	var keys []string
 	for k, v := range mt {
-		if slackTime(base.Map(v)["act"]) < cutoff {
+		if slack.Time(base.Map(v)["act"]) < cutoff {
 			delete(mt, k)
 			continue
 		}
 		keys = append(keys, k)
 	}
 	sort.Slice(keys, func(i, j int) bool {
-		return slackTime(base.Map(mt[keys[i]])["act"]) > slackTime(base.Map(mt[keys[j]])["act"])
+		return slack.Time(base.Map(mt[keys[i]])["act"]) > slack.Time(base.Map(mt[keys[j]])["act"])
 	})
 	for _, key := range keys[:min(len(keys), 6)] {
 		ch, ts, ok := strings.Cut(key, ":")
@@ -193,7 +194,7 @@ func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
 				}
 			}
 			item["last"] = m.Str("ts")
-			item["act"] = slackTime(m["ts"])
+			item["act"] = slack.Time(m["ts"])
 		}
 	}
 	return nil
@@ -226,13 +227,13 @@ func (w *slackWatcher) search(ctx context.Context, target string) error {
 			if target == botUser {
 				key = "bot:" + key
 			}
-			if slices.Contains(seen, key) || slackTime(m["ts"]) <= slackTime(w.state["start"]) {
+			if slices.Contains(seen, key) || slack.Time(m["ts"]) <= slack.Time(w.state["start"]) {
 				reached = true
 				continue
 			}
 			matches = append(matches, m)
 		}
-		if reached || len(items) < 50 || slackTime(base.Map(result["paging"])["pages"]) <= float64(page) {
+		if reached || len(items) < 50 || slack.Time(base.Map(result["paging"])["pages"]) <= float64(page) {
 			break
 		}
 	}
@@ -245,11 +246,11 @@ func (w *slackWatcher) search(ctx context.Context, target string) error {
 		var e Event
 		if target == botUser {
 			key = "bot:" + key
-			if m.Str("user") == owner || slackTime(m["ts"]) > slackTime(w.state["bm_since"]) {
+			if m.Str("user") == owner || slack.Time(m["ts"]) > slack.Time(w.state["bm_since"]) {
 				e = watchMention(m, ch, personal)
 			}
 			if e != nil && e.Str("kind") == "request" && mt[eventConversation(e)] == nil {
-				mt[eventConversation(e)] = Event{"last": m.Str("ts"), "act": slackTime(m["ts"])}
+				mt[eventConversation(e)] = Event{"last": m.Str("ts"), "act": slack.Time(m["ts"])}
 			}
 		} else if !personal && m.Str("user") != owner {
 			e = watchEvent(m, ch, "", "mention")
@@ -274,8 +275,8 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 		return nil
 	}
 	// Search indexes with some delay, hence the overlap. The queue tells what is known.
-	floor := max(slackTime(w.state["own"])-600, slackTime(w.baseline), slackTime(w.state["start"]))
-	last := slackTime(w.state["own"])
+	floor := max(slack.Time(w.state["own"])-600, slack.Time(w.baseline), slack.Time(w.state["start"]))
+	last := slack.Time(w.state["own"])
 	threads := map[string]float64{}
 	for page := 1; page <= 10; page++ {
 		r, err := w.api(ctx, "token", "search.messages", Event{"query": "from:<@" + owner + ">", "sort": "timestamp", "sort_dir": "desc", "count": 100, "page": page})
@@ -286,7 +287,7 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 		items := base.Items(result["matches"])
 		reached := false
 		for _, m := range items {
-			at := slackTime(m["ts"])
+			at := slack.Time(m["ts"])
 			if at <= floor {
 				reached = true
 				break
@@ -305,7 +306,7 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 				threads[key] = at
 			}
 		}
-		if reached || len(items) < 100 || slackTime(base.Map(result["paging"])["pages"]) <= float64(page) {
+		if reached || len(items) < 100 || slack.Time(base.Map(result["paging"])["pages"]) <= float64(page) {
 			break
 		}
 	}
@@ -315,9 +316,9 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 		since := floor
 		if ch == workChannel() {
 			// Messages sent before the owner chose the channel are not requests.
-			since = max(since, slackTime(base.Map(w.state["work"])["since"]))
+			since = max(since, slack.Time(base.Map(w.state["work"])["since"]))
 		}
-		rows, err := w.messages(ctx, "bot_token", ch, thread, slackStamp(time.UnixMicro(int64(max(since, first-1)*1e6))))
+		rows, err := w.messages(ctx, "bot_token", ch, thread, slack.Stamp(time.UnixMicro(int64(max(since, first-1)*1e6))))
 		if err != nil {
 			return err
 		}
@@ -341,7 +342,7 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 			return err
 		}
 	}
-	w.state["own"] = slackStamp(time.UnixMicro(int64(last * 1e6)))
+	w.state["own"] = slack.Stamp(time.UnixMicro(int64(last * 1e6)))
 	return nil
 }
 
@@ -363,7 +364,7 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 					ids = append(ids, c.Str("id"))
 				}
 			}
-			if err = watchSave(filepath.Join(w.root, "dm_ids.txt"), strings.Join(ids, " ")); err != nil {
+			if err = base.Save(filepath.Join(w.root, "dm_ids.txt"), strings.Join(ids, " ")); err != nil {
 				return err
 			}
 			w.ids = ids
@@ -376,21 +377,21 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 		if cid == botDM || cid == selfDM {
 			continue
 		}
-		if slackTime(base.Map(ch[cid])["act"]) > cutoff {
+		if slack.Time(base.Map(ch[cid])["act"]) > cutoff {
 			hot = append(hot, cid)
 		} else {
 			cold = append(cold, cid)
 		}
 	}
 	sort.Slice(hot, func(i, j int) bool {
-		return slackTime(base.Map(ch[hot[i]])["act"]) > slackTime(base.Map(ch[hot[j]])["act"])
+		return slack.Time(base.Map(ch[hot[i]])["act"]) > slack.Time(base.Map(ch[hot[j]])["act"])
 	})
 	if len(hot) > 12 {
 		cold = append(cold, hot[12:]...)
 		hot = hot[:12]
 	}
 	if len(cold) > 0 {
-		start := int(slackTime(w.state["rr"])) % len(cold)
+		start := int(slack.Time(w.state["rr"])) % len(cold)
 		for i := 0; i < min(len(cold), 8); i++ {
 			hot = append(hot, cold[(start+i)%len(cold)])
 		}
@@ -426,7 +427,7 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 				return err
 			}
 			item["last"] = m.Str("ts")
-			item["act"] = slackTime(m["ts"])
+			item["act"] = slack.Time(m["ts"])
 		}
 	}
 	return nil

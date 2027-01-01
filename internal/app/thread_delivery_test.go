@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/slack"
 )
 
 func TestIndependentReplyBeforeOriginal(t *testing.T) {
@@ -22,10 +24,10 @@ func TestIndependentReplyBeforeOriginal(t *testing.T) {
 		t.Fatal(quick, err)
 	}
 	ctx := context.Background()
-	var posts []SlackPost
-	send := func(_ context.Context, p SlackPost) (Receipt, error) {
+	var posts []slack.Post
+	send := func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 		posts = append(posts, p)
-		return Receipt{OK: true, TS: "900.123"}, nil
+		return slack.Receipt{OK: true, TS: "900.123"}, nil
 	}
 	for _, j := range []*Job{quick, original} {
 		if err = d.work(ctx, *j); err != nil {

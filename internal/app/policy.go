@@ -8,6 +8,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 // role is who a request acts for and what the engine may receive. It is set
@@ -209,7 +210,7 @@ func (a *attempt) serveTools(ctx context.Context, req *engine.Request, m messeng
 		return func() {}
 	}
 	req.Messages, req.MessageWait = messageCommand(bin, r.Root, a.run, m.onlyWork), messageWait
-	m.db, m.api, m.root, m.job, m.run, m.origin, m.works = r.DB, (Slack{Root: r.Root}).request, r.Root, a.j.ID, a.run, a.e, a.works
+	m.db, m.api, m.root, m.job, m.run, m.origin, m.works = r.DB, (slack.Client{Root: r.Root}).Do, r.Root, a.j.ID, a.run, a.e, a.works
 	serving, stop := context.WithCancel(ctx)
 	m.approve = func(p Event) bool { return approve(serving, p) }
 	served := make(chan struct{})

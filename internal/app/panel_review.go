@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 func guardAudit(tx *sql.Tx, id int64, action, evidence string) error {
@@ -210,8 +211,8 @@ func panelValidate(ctx context.Context, db *sql.DB, root string, id int64, p Eve
 		return nil, panelError("Evento inválido.")
 	}
 	e["_review_resume"] = true
-	s := Slack{Root: root}
-	msgs, err := s.History(ctx, e, "")
+	s := slack.Client{Root: root}
+	msgs, err := history(ctx, s, e, "")
 	if err != nil {
 		return nil, panelError("Falha ao validar contexto no Slack.")
 	}
@@ -270,7 +271,7 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 	var err error
 	var preview Event
 	if action == "authorization_propose" {
-		if err = verifyPanelOwner(ctx, db, id, Slack{Root: root}.Call); err != nil {
+		if err = verifyPanelOwner(ctx, db, id, slack.Client{Root: root}.Call); err != nil {
 			return nil, err
 		}
 	}

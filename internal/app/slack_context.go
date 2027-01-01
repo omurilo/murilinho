@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 func slackOwnerRequest(e Event) bool {
@@ -22,7 +23,7 @@ func slackPersonal(e Event) bool {
 // slackOwnerDM reports a DM of the owner whose context is read with the owner's
 // token after confirming the owner is part of it.
 func slackOwnerDM(e Event) bool { return slackPersonal(e) || ownerPresent(e) }
-func slackVerifyDM(ctx context.Context, api slackRequest, ch string) bool {
+func slackVerifyDM(ctx context.Context, api slack.Request, ch string) bool {
 	info, err := api(ctx, "token", "conversations.info", Event{"channel": ch})
 	c := base.Map(info["channel"])
 	if err != nil || c.Str("id") != ch || (c["is_im"] != true && c["is_mpim"] != true) {
@@ -40,7 +41,7 @@ func slackVerifyDM(ctx context.Context, api slackRequest, ch string) bool {
 				return true
 			}
 		}
-		next := slackNext(r)
+		next := slack.Next(r)
 		if next == "" || next == params["cursor"] {
 			break
 		}
@@ -50,7 +51,7 @@ func slackVerifyDM(ctx context.Context, api slackRequest, ch string) bool {
 }
 
 type slackReader struct {
-	api    slackRequest
+	api    slack.Request
 	asUser bool
 }
 
@@ -67,15 +68,15 @@ func (r *slackReader) read(ctx context.Context, e Event, method string, params E
 	return out, err
 }
 func slackSort(rows []Event) {
-	sort.SliceStable(rows, func(i, j int) bool { return slackTime(rows[i]["ts"]) < slackTime(rows[j]["ts"]) })
+	sort.SliceStable(rows, func(i, j int) bool { return slack.Time(rows[i]["ts"]) < slack.Time(rows[j]["ts"]) })
 }
 func slackBound(rows []Event) []Event {
 	var out []Event
 	total := 0
 	for i := len(rows) - 1; i >= 0; i-- {
-		m := slackCopy(rows[i], "user", "bot_id", "ts", "thread_ts", "text", "attachments", "files")
+		m := base.Pick(rows[i], "user", "bot_id", "ts", "thread_ts", "text", "attachments", "files")
 		if m.Has("text") {
-			m["text"] = slackClip(m.Str("text"), 4000)
+			m["text"] = base.Clip(m.Str("text"), 4000)
 		} else if rows[i].Has("blocks") {
 			m["blocks"] = rows[i]["blocks"]
 		}
@@ -107,7 +108,7 @@ func (r *slackReader) dm(ctx context.Context, e Event, exact bool, cursor, bound
 		return nil, errors.New("slack:personal_dm_request_required")
 	}
 	requestTS := e.Str("ts")
-	if !slackDecimal.MatchString(requestTS) || len(cursor) > 4096 || boundary != "" && (!slackDecimal.MatchString(boundary) || slackTime(boundary) >= slackTime(requestTS)) {
+	if !slackDecimal.MatchString(requestTS) || len(cursor) > 4096 || boundary != "" && (!slackDecimal.MatchString(boundary) || slack.Time(boundary) >= slack.Time(requestTS)) {
 		return nil, errors.New("slack:invalid_page")
 	}
 	flat := eventThread(e) == requestTS
@@ -156,10 +157,10 @@ func (r *slackReader) dm(ctx context.Context, e Event, exact bool, cursor, bound
 	var edge string
 	for _, m := range rows {
 		ts := m.Str("ts")
-		if ts == "" || slackTime(ts) >= slackTime(requestTS) {
+		if ts == "" || slack.Time(ts) >= slack.Time(requestTS) {
 			continue
 		}
-		if boundary != "" && ((flat && slackTime(ts) >= slackTime(boundary)) || (!flat && slackTime(ts) <= slackTime(boundary))) {
+		if boundary != "" && ((flat && slack.Time(ts) >= slack.Time(boundary)) || (!flat && slack.Time(ts) <= slack.Time(boundary))) {
 			continue
 		}
 		if edge == "" || !flat {
@@ -170,30 +171,35 @@ func (r *slackReader) dm(ctx context.Context, e Event, exact bool, cursor, bound
 		}
 	}
 	var next any
-	if n := slackNext(result); n != "" && n != cursor {
+	if n := slack.Next(result); n != "" && n != cursor {
 		next = Event{"cursor": n, "boundary": boundary}
 	} else if n == "" && result["has_more"] == true && edge != "" && edge != boundary {
 		next = Event{"boundary": edge}
 	}
 	return Event{"messages": slackBound(visible), "next_page": next, "access": e.Str("_context_access")}, nil
 }
-func (s Slack) DMPage(ctx context.Context, e Event, cursor, boundary string) (Event, error) {
+func dmPage(ctx context.Context, s slack.Client, e Event, cursor, boundary string) (Event, error) {
 	e["_context_access"] = "bot"
-	r := slackReader{api: s.request}
+	r := slackReader{api: s.Do}
 	return r.dm(ctx, e, false, cursor, boundary)
 }
-func (s Slack) History(ctx context.Context, e Event, since string) ([]Event, error) {
-	if slackOwnerRequest(e) && e.Str("channel") == botDM && e.Has("_menu_click") && (e.Has("_selected") || slackTime(eventThread(e)) > slackTime(e["ts"])) {
-		return selectedHistory(ctx, s.request, e)
+
+// readHistory gives the reader of the messages around a request.
+func readHistory(s slack.Client) func(context.Context, Event, string) ([]Event, error) {
+	return func(ctx context.Context, e Event, since string) ([]Event, error) { return history(ctx, s, e, since) }
+}
+func history(ctx context.Context, s slack.Client, e Event, since string) ([]Event, error) {
+	if slackOwnerRequest(e) && e.Str("channel") == botDM && e.Has("_menu_click") && (e.Has("_selected") || slack.Time(eventThread(e)) > slack.Time(e["ts"])) {
+		return selectedHistory(ctx, s.Do, e)
 	}
-	history, err := slackHistory(ctx, s.request, e, since)
+	before, err := slackHistory(ctx, s.Do, e, since)
 	if err != nil {
 		return nil, err
 	}
-	selected, err := selectedHistory(ctx, s.request, e)
-	return append(history, selected...), err
+	selected, err := selectedHistory(ctx, s.Do, e)
+	return append(before, selected...), err
 }
-func slackHistory(ctx context.Context, api slackRequest, e Event, since string) ([]Event, error) {
+func slackHistory(ctx context.Context, api slack.Request, e Event, since string) ([]Event, error) {
 	if e.Str("kind") == "incoming" || e.Str("kind") == "mention" {
 		return nil, errors.New("slack:personal_event_ignored")
 	}
@@ -213,7 +219,7 @@ func slackHistory(ctx context.Context, api slackRequest, e Event, since string) 
 	}
 	until := e.Str("ts")
 	if e.Has("_review_resume") || e.Has("_reminder") {
-		until = slackStamp(time.Now())
+		until = slack.Stamp(time.Now())
 	}
 	p := Event{"channel": e.Str("channel"), "ts": eventThread(e), "latest": until, "inclusive": true, "limit": 100}
 	if since != "" {
@@ -233,12 +239,12 @@ func slackHistory(ctx context.Context, api slackRequest, e Event, since string) 
 				slackAttach(e, m)
 				continue
 			}
-			if ts == "" || !guest && m.Str("user") == botUser || slackTime(ts) <= slackTime(since) {
+			if ts == "" || !guest && m.Str("user") == botUser || slack.Time(ts) <= slack.Time(since) {
 				continue
 			}
 			messages = append(messages, m)
 		}
-		n := slackNext(resp)
+		n := slack.Next(resp)
 		if n == "" {
 			slackSort(messages)
 			if len(messages) > 0 {
@@ -268,9 +274,9 @@ func slackHistory(ctx context.Context, api slackRequest, e Event, since string) 
 // slackEarlier reads what came before in a DM with the bot. Slack opens a new
 // thread for each message typed in the main box, so an answer to something the
 // bot sent often arrives in a thread that holds nothing else.
-func slackEarlier(ctx context.Context, api slackRequest, e Event, until string) ([]Event, error) {
+func slackEarlier(ctx context.Context, api slack.Request, e Event, until string) ([]Event, error) {
 	ch := e.Str("channel")
-	oldest := slackStamp(time.Unix(int64(slackTime(until)), 0).Add(-7 * 24 * time.Hour))
+	oldest := slack.Stamp(time.Unix(int64(slack.Time(until)), 0).Add(-7 * 24 * time.Hour))
 	resp, err := api(ctx, "bot_token", "conversations.history", Event{"channel": ch, "latest": until, "oldest": oldest, "inclusive": false, "limit": 12})
 	if err != nil {
 		return nil, err
@@ -280,7 +286,7 @@ func slackEarlier(ctx context.Context, api slackRequest, e Event, until string) 
 	var thread string
 	var latest float64
 	for _, m := range rows {
-		if at := slackTime(m["latest_reply"]); at > latest && m.Str("ts") != eventThread(e) {
+		if at := slack.Time(m["latest_reply"]); at > latest && m.Str("ts") != eventThread(e) {
 			thread, latest = m.Str("ts"), at
 		}
 	}
@@ -314,4 +320,20 @@ func slackSpoken(rows []Event) []Event {
 		}
 	}
 	return rows
+}
+
+func slackReaction(ctx context.Context, api slack.Request, e Event, name string) error {
+	if e.Str("channel") == selfDM {
+		return nil
+	}
+	op := "reactions.add"
+	if strings.HasPrefix(name, "-") {
+		op = "reactions.remove"
+		name = strings.TrimPrefix(name, "-")
+	}
+	r, err := api(ctx, "bot_token", op, Event{"channel": e.Str("channel"), "timestamp": e.Str("ts"), "name": name})
+	if r.Str("error") == "already_reacted" || r.Str("error") == "no_reaction" {
+		return nil
+	}
+	return err
 }

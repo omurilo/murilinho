@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 func panelFixture(t *testing.T) (*sql.DB, string, Event) {
@@ -320,7 +321,7 @@ func TestConfigNotice(t *testing.T) {
 			}
 			sent := 0
 			for i := 0; i < 3; i++ {
-				_, err = deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
+				_, err = deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 					sent++
 					if p.Channel != botDM || p.Thread != "" || strings.Contains(base.JSON(p), proposal) || !strings.Contains(p.Text, "Válida até") || len(p.Blocks) != 3 {
 						t.Fatal("aviso inesperado")
@@ -332,7 +333,7 @@ func TestConfigNotice(t *testing.T) {
 							t.Fatal("comando incorreto")
 						}
 					}
-					return Receipt{OK: true, TS: "1.2"}, nil
+					return slack.Receipt{OK: true, TS: "1.2"}, nil
 				}, time.Now)
 				if err != nil {
 					t.Fatal(err)

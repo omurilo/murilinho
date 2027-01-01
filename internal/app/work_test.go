@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/slack"
 )
 
 const workTest = "C0TRABALHO1"
@@ -97,9 +99,9 @@ func TestWorkCommand(t *testing.T) {
 func TestWorkPolling(t *testing.T) {
 	useWork(t, "")
 	db, root, _ := panelFixture(t)
-	reply := slackStamp(time.Now().Add(3 * time.Second))
-	msg := slackStamp(time.Now().Add(2 * time.Second))
-	old := slackStamp(time.Now().Add(-time.Hour))
+	reply := slack.Stamp(time.Now().Add(3 * time.Second))
+	msg := slack.Stamp(time.Now().Add(2 * time.Second))
+	old := slack.Stamp(time.Now().Add(-time.Hour))
 	api := func(_ context.Context, who, method string, p map[string]any) (Event, error) {
 		if p["channel"] != workTest || who != "bot_token" {
 			t.Fatal(who, p)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 func watchHuman(m Event) bool {
@@ -58,7 +59,7 @@ func watchEvent(m Event, ch, thread, kind string) Event {
 	if kind == "bot_dm" && (ch == botDM || m.Str("user") == owner) {
 		return nil
 	}
-	e := slackCopy(m, "ts", "user", "subtype", "attachments", "permalink")
+	e := base.Pick(m, "ts", "user", "subtype", "attachments", "permalink")
 	e["channel"] = ch
 	e["kind"] = kind
 	e["text"] = m.Str("text")
@@ -126,33 +127,6 @@ func watchSocketEvent(payload Event) Event {
 	}
 	return e
 }
-func watchSave(path string, v any) error {
-	var data []byte
-	var err error
-	if str, ok := v.(string); ok {
-		data = []byte(str)
-	} else {
-		data, err = json.Marshal(v)
-		if err != nil {
-			return err
-		}
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".watch-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(data); err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
-}
 func watchLoad(path string, init Event) (Event, error) {
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -176,7 +150,7 @@ func watchCursor(root, name, def string) (string, error) {
 	path := filepath.Join(root, name)
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return def, watchSave(path, def)
+		return def, base.Save(path, def)
 	}
 	if err != nil {
 		return "", err
@@ -193,7 +167,7 @@ type slackWatcher struct {
 	db                          *sql.DB
 	clicks                      sync.WaitGroup
 	root                        string
-	api                         slackRequest
+	api                         slack.Request
 	state, mirror               Event
 	selfLast, botLast, baseline string
 	ids                         []string
@@ -203,9 +177,9 @@ type slackWatcher struct {
 	connected, publishing       atomic.Bool
 }
 
-func newSlackWatcher(root string, api slackRequest, now time.Time) (*slackWatcher, error) {
-	stamp := slackStamp(now)
-	w := &slackWatcher{root: root, api: api, baseline: slackStamp(now.Add(-48 * time.Hour)), ack: make(chan Event, 128)}
+func newSlackWatcher(root string, api slack.Request, now time.Time) (*slackWatcher, error) {
+	stamp := slack.Stamp(now)
+	w := &slackWatcher{root: root, api: api, baseline: slack.Stamp(now.Add(-48 * time.Hour)), ack: make(chan Event, 128)}
 	var err error
 	if w.selfLast, err = watchCursor(root, "last_ts", stamp); err != nil {
 		return nil, err
@@ -217,7 +191,7 @@ func newSlackWatcher(root string, api slackRequest, now time.Time) (*slackWatche
 		return nil, err
 	}
 	// A newly installed profile must not execute replies sent before enrollment.
-	if slackTime(w.state["start"]) > slackTime(w.baseline) {
+	if slack.Time(w.state["start"]) > slack.Time(w.baseline) {
 		w.baseline = w.state.Str("start")
 	}
 	if w.mirror, err = watchLoad(filepath.Join(root, "mirror_threads.json"), Event{"ims": Event{}, "threads": Event{}, "names": Event{}, "pending": Event{}}); err != nil {
@@ -249,7 +223,7 @@ func (w *slackWatcher) save() error {
 		name  string
 		value any
 	}{{"last_ts", w.selfLast}, {"bot_last_ts", w.botLast}, {"all_state.json", w.state}, {"mirror_threads.json", w.mirror}} {
-		if err := watchSave(filepath.Join(w.root, item.name), item.value); err != nil {
+		if err := base.Save(filepath.Join(w.root, item.name), item.value); err != nil {
 			return err
 		}
 	}
@@ -329,7 +303,9 @@ func (w *slackWatcher) ackLoop(ctx context.Context) {
 		}
 	}
 }
-func (s Slack) Watch(ctx context.Context, db *sql.DB) error {
+
+// watchSlack listens until the context ends. Only one runs in each profile.
+func watchSlack(ctx context.Context, s slack.Client, db *sql.DB) error {
 	if owner == "" || botDM == "" || botUser == "" {
 		return errors.New("perfil Slack incompleto")
 	}
@@ -341,7 +317,7 @@ func (s Slack) Watch(ctx context.Context, db *sql.DB) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return errors.New("watcher já ativo")
 	}
-	w, err := newSlackWatcher(s.Root, s.request, time.Now())
+	w, err := newSlackWatcher(s.Root, s.Do, time.Now())
 	if err != nil {
 		return err
 	}
@@ -375,7 +351,7 @@ func (s Slack) Watch(ctx context.Context, db *sql.DB) error {
 				wait = 5 * time.Second
 			}
 		}
-		var problem *slackProblem
+		var problem *slack.Problem
 		if err != nil {
 			if !errors.As(err, &problem) {
 				return err

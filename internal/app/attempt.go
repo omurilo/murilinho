@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 // attempt is one execution of a request: open, load, ask the engine and save.
@@ -122,7 +123,7 @@ func (a *attempt) load(ctx context.Context) ([]Event, error) {
 	history, err := a.r.History(ctx, a.e, a.j.Since)
 	if err != nil {
 		a.cause = "context:unavailable"
-		var slackErr *slackProblem
+		var slackErr *slack.Problem
 		if errors.As(err, &slackErr) {
 			a.cause = "context:" + slackErr.Code
 		}
@@ -195,8 +196,8 @@ func (a *attempt) instructions(ctx context.Context, history []Event) string {
 		if len(found) > 0 {
 			_, _ = r.DB.Exec("UPDATE job_runs SET stage='Baixando anexos' WHERE id=?", a.run)
 		}
-		s := Slack{Root: r.Root}
-		files, err := s.downloadFiles(ctx, s.request, j.ID, found)
+		s := slack.Client{Root: r.Root}
+		files, err := downloadFiles(ctx, s, s.Do, j.ID, found)
 		if err != nil {
 			files = []Event{{"error": "não foi possível preparar a pasta de anexos"}}
 		}

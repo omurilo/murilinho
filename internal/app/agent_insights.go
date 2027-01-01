@@ -13,7 +13,7 @@ func recordProject(tx *sql.Tx, e Event, id int64, h Event) error {
 	if !slackOwnerRequest(e) || e.Str("channel") != botDM || ref.Str("kind") != "memória" || h.Str("outcome") != "completed" {
 		return nil
 	}
-	facts := slackCopy(h, "summary", "decisions", "references", "pending", "completed")
+	facts := base.Pick(h, "summary", "decisions", "references", "pending", "completed")
 	_, err := tx.Exec(`INSERT OR REPLACE INTO agent_project_history
  SELECT ?,name,source,? FROM agent_notes WHERE kind='memória' AND name=? AND source=? AND body<>''`, id, base.JSON(facts), ref.Str("name"), panelNum(ref["source"]))
 	return err
@@ -38,7 +38,7 @@ func projectFacts(tx *sql.Tx, name string, origin int64) ([]Event, error) {
 func recap(state string, h Event) string {
 	var lines []string
 	for _, field := range [][2]string{{"decisions", "Decisão"}, {"pending", "Próximo passo"}, {"references", "Referência"}} {
-		for _, item := range stringList(h[field[0]]) {
+		for _, item := range base.Strings(h[field[0]]) {
 			if item != "" {
 				lines = append(lines, field[1]+" · "+base.SafeText(item, 160))
 				break
@@ -138,10 +138,10 @@ func feedbackHint(tx *sql.Tx, id int64, rate string) string {
 	if rate == "agent_down" {
 		return "preferência revisao = explicite premissas e destaque o que ainda precisa ser confirmado"
 	}
-	if len(stringList(h["references"])) > 0 {
+	if len(base.Strings(h["references"])) > 0 {
 		return "preferência fontes = inclua os links que sustentam a resposta"
 	}
-	if len(stringList(h["pending"])) > 0 {
+	if len(base.Strings(h["pending"])) > 0 {
 		return "preferência proximos-passos = termine com os próximos passos"
 	}
 	return "preferência resumo = comece com o resultado em uma frase"

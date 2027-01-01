@@ -18,7 +18,7 @@ kit=Murilinho-Instalador
 src=Murilinho-Go
 mkdir "$stage/$kit" "$stage/$src"
 # O pacote para instalar leva só o que a pessoa usa.
-cp LICENSE NOTICE README.md install/Instalar.command install/instalar.sh internal/app/assets/slack-manifest.json "$stage/$kit/"
+cp LICENSE NOTICE README.md install/Instalar.command install/instalar.sh internal/slack/slack-manifest.json "$stage/$kit/"
 mkdir "$stage/$kit/docs"
 cp docs/*.md "$stage/$kit/docs/"
 [[ -x "$stage/$kit/Instalar.command" && -x "$stage/$kit/instalar.sh" ]] || exit 1

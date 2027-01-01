@@ -6,6 +6,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"murilinho/internal/slack"
 )
 
 func deliveryDB(t *testing.T, channel string) *sql.DB {
@@ -33,8 +35,8 @@ func TestSlackDelivery(t *testing.T) {
 	db := deliveryDB(t, "Dpersonal")
 	now := time.Unix(300, 0)
 	clock := func() time.Time { return now }
-	var posts []SlackPost
-	send := func(ctx context.Context, p SlackPost) (Receipt, error) {
+	var posts []slack.Post
+	send := func(ctx context.Context, p slack.Post) (slack.Receipt, error) {
 		posts = append(posts, p)
 		var state string
 		if err := db.QueryRow("SELECT status FROM jobs WHERE id=1").Scan(&state); err != nil || state != "sending" {
@@ -44,9 +46,9 @@ func TestSlackDelivery(t *testing.T) {
 			t.Fatal("resposta destinada à DM errada")
 		}
 		if len(posts) == 1 {
-			return Receipt{RateLimited: true, RetryAfter: 5 * time.Second}, nil
+			return slack.Receipt{RateLimited: true, RetryAfter: 5 * time.Second}, nil
 		}
-		return Receipt{OK: true, TS: "900.1"}, nil
+		return slack.Receipt{OK: true, TS: "900.1"}, nil
 	}
 	for _, want := range []bool{true, false, true, false} {
 		sent, err := deliverOne(context.Background(), db, send, clock)
@@ -66,9 +68,9 @@ func TestSlackDelivery(t *testing.T) {
 func TestLostSlackReceipt(t *testing.T) {
 	db := deliveryDB(t, botDM)
 	calls := 0
-	send := func(ctx context.Context, p SlackPost) (Receipt, error) {
+	send := func(ctx context.Context, p slack.Post) (slack.Receipt, error) {
 		calls++
-		return Receipt{}, errors.New("conexão encerrada após envio")
+		return slack.Receipt{}, errors.New("conexão encerrada após envio")
 	}
 	for i := 0; i < 2; i++ {
 		if _, err := deliverOne(context.Background(), db, send, time.Now); err != nil {

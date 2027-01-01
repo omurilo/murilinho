@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 func TestNarrator(t *testing.T) {
@@ -96,14 +97,14 @@ func TestSettleApprovals(t *testing.T) {
 			ts := Event(p).Str("ts")
 			if ts == "9.1" && fail {
 				fail = false
-				return nil, &slackProblem{Code: "ratelimited"}
+				return nil, &slack.Problem{Code: "ratelimited"}
 			}
 			if got[ts] != "" {
 				t.Fatal("twice", ts)
 			}
 			got[ts] = method + " " + Event(p).Str("text")
 			if ts == "9.2" {
-				return nil, &slackProblem{Code: "message_not_found"}
+				return nil, &slack.Problem{Code: "message_not_found"}
 			}
 			return Event{"ok": true}, nil
 		}); err != nil {

@@ -23,9 +23,10 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 | `cmd/murilinho` | O começo do programa, só uma chamada |
 | `internal/app` | O controlador em Go, com os testes ao lado de cada arquivo |
 | `internal/app/web` | A tela do painel |
-| `internal/app/assets` | O que vai dentro do executável: banco, especialistas, persona e manifesto do Slack |
+| `internal/app/assets` | O que vai dentro do executável: banco, especialistas e persona |
 | `internal/escuta` | O Escuta: gravação, sessões cifradas, Google Drive e a tela do Linux |
 | `internal/engine` | Os motores: protocolo do Codex e do Claude Code, subagentes, cota e lista de modelos. Não conhece Slack, fila nem banco |
+| `internal/slack` | A API do Slack: chamadas, mensagens, arquivos e o app com o manifesto. Não decide o que uma mensagem significa |
 | `internal/release` | Versões publicadas: qual é a mais nova, download e assinatura |
 | `internal/base` | O objeto JSON que circula entre as áreas (`base.Object`) e utilidades pequenas, sem regra de negócio |
 | `escuta/mac`, `escuta/linux` | O app de transcrição de cada sistema |
@@ -44,7 +45,7 @@ Cada área vai para um pacote próprio em `internal`, uma por vez. `internal/app
 | Serviço e rotinas | `service.go`, `automation.go` |
 | Eventos e fila | `event.go`, `queue.go`, `scheduler.go`, `commands.go`, `menu.go` |
 | Execução nos motores | `worker.go`, `attempt.go`, `policy.go`, `quota_status.go` e `internal/engine`: `engine.go`, `codex.go`, `codex_agents.go`, `claude.go`, `approval.go`, `quota.go`, `models.go` |
-| Slack | `slack.go`, `slack_app.go`, `slack_context.go`, `watcher.go`, `watcher_poll.go`, `watcher_socket.go`, `watcher_mirror.go`, `delivery.go` |
+| Slack | `internal/slack`: `client.go`, `send.go`, `files.go`, `app.go`. No programa: `slack_context.go`, `watcher.go`, `watcher_poll.go`, `watcher_socket.go`, `watcher_mirror.go`, `delivery.go` |
 | Permissões e aprovações | `permission.go`, `approval.go`, `native.go`, `native_slack.go`, `notice.go`, `access.go` |
 | Mensagens e arquivos | `message.go`, `files.go`, `work.go` |
 | Trabalhos e especialistas | `assets/especialistas.md`, `specialist.go`, `specialist_work.go`, `specialist_run.go` |

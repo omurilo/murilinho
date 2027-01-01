@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 // Reads that used to interrupt the owner, one approval each.
@@ -187,16 +188,16 @@ func TestApprovalCard(t *testing.T) {
 func TestApprovalLayoutFallback(t *testing.T) {
 	for code, want := range map[string]int{"invalid_blocks": 2, "channel_not_found": 1} {
 		calls := 0
-		r, err := slackSend(context.Background(), func(_ context.Context, _, _ string, p map[string]any) (Event, error) {
+		r, err := slack.Send(context.Background(), func(_ context.Context, _, _ string, p map[string]any) (Event, error) {
 			calls++
 			if calls == 1 {
-				return Event{"ok": false}, &slackProblem{Code: code}
+				return Event{"ok": false}, &slack.Problem{Code: code}
 			}
 			if p["blocks"].([]Event)[0].Str("type") != "section" {
 				t.Error("not the simple version")
 			}
 			return Event{"ok": true, "ts": "1.1"}, nil
-		}, SlackPost{Channel: "D1", Text: "x", Blocks: []Event{{"type": "rich_text"}}, Plain: []Event{{"type": "section"}}})
+		}, slack.Post{Channel: "D1", Text: "x", Blocks: []Event{{"type": "rich_text"}}, Plain: []Event{{"type": "section"}}})
 		if calls != want || r.OK != (want == 2) || (err == nil) != (want == 2) {
 			t.Fatal(code, calls, r, err)
 		}
@@ -206,15 +207,15 @@ func TestApprovalLayoutFallback(t *testing.T) {
 // Even with both layouts refused, the approval arrives as inert text.
 func TestApprovalTextFallback(t *testing.T) {
 	calls := 0
-	r, err := slackSend(context.Background(), func(_ context.Context, _, _ string, p map[string]any) (Event, error) {
+	r, err := slack.Send(context.Background(), func(_ context.Context, _, _ string, p map[string]any) (Event, error) {
 		if calls++; calls < 3 {
-			return Event{"ok": false}, &slackProblem{Code: "invalid_blocks"}
+			return Event{"ok": false}, &slack.Problem{Code: "invalid_blocks"}
 		}
 		if _, ok := p["blocks"]; ok || p["mrkdwn"] != false || p["text"] != "echo &lt;!channel&gt; &amp;&amp; autorizar #1 #2" {
 			t.Error(p)
 		}
 		return Event{"ok": true, "ts": "1.1"}, nil
-	}, SlackPost{Channel: "D1", Text: "echo <!channel> && autorizar #1 #2", Blocks: []Event{{"type": "rich_text"}}, Plain: []Event{{"type": "section"}}})
+	}, slack.Post{Channel: "D1", Text: "echo <!channel> && autorizar #1 #2", Blocks: []Event{{"type": "rich_text"}}, Plain: []Event{{"type": "section"}}})
 	if err != nil || !r.OK || calls != 3 {
 		t.Fatal(calls, r, err)
 	}
@@ -300,10 +301,10 @@ func TestApprovalNamesDestinationOnce(t *testing.T) {
 	if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES('notice:approval:9',?,'ready',?,1,1,'system:x','system_notice')", base.JSON(event), viewText(view)); err != nil {
 		t.Fatal(err)
 	}
-	var post SlackPost
-	if sent, err := deliverOne(context.Background(), db, func(_ context.Context, p SlackPost) (Receipt, error) {
+	var post slack.Post
+	if sent, err := deliverOne(context.Background(), db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 		post = p
-		return Receipt{OK: true, TS: "1.1"}, nil
+		return slack.Receipt{OK: true, TS: "1.1"}, nil
 	}, time.Now); err != nil || !sent {
 		t.Fatal(sent, err)
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 // An approval nobody answered is not a refusal. The request stops with its own
@@ -89,7 +90,7 @@ func noticeCut(s string, n int) string {
 
 // lapse replaces one expired approval message at a time. It waits for the run
 // to finish, because only then is it known whether the request can continue.
-func (r Runtime) lapse(ctx context.Context, api slackRequest) error {
+func (r Runtime) lapse(ctx context.Context, api slack.Request) error {
 	var notice, aid, job int64
 	var raw, body string
 	err := r.DB.QueryRow(`SELECT n.id,n.event,n.response,a.id,a.job_id FROM task_authorizations a
@@ -132,7 +133,7 @@ func (r Runtime) lapse(ctx context.Context, api slackRequest) error {
 	if _, err = api(call, "bot_token", "chat.update", update); err == nil {
 		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._lapsed',1) WHERE id=?", notice)
 		if why == "" && r.Root != "" {
-			r.mark(ctx, Slack{Root: r.Root}, origin, true)
+			r.mark(ctx, slack.Client{Root: r.Root}, origin, true)
 		}
 		return err
 	}
@@ -141,8 +142,8 @@ func (r Runtime) lapse(ctx context.Context, api slackRequest) error {
 	}
 	// Repeating the same change is harmless, so only an answer from Slack counts
 	// as a try. With the Mac asleep or offline it waits for the connection.
-	if slackUnanswered(err) {
-		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._lapse_after',?) WHERE id=?", panelNow()+slackRetry(err), notice)
+	if slack.Unanswered(err) {
+		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._lapse_after',?) WHERE id=?", panelNow()+slack.Retry(err), notice)
 		return err
 	}
 	tries := panelNum(e["_lapse_tries"]) + 1

@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 func (r Runtime) observe(job, run int64, v Event) error {
@@ -167,7 +168,7 @@ var legacyRefusal = regexp.MustCompile(`(?i)^\s*[*]*(?:não (?:posso|vou|consigo
 // notify sends one review notice at a time. A notice without confirmation is
 // looked up in the conversation first and repeated only if it is not there. A
 // late notice is dropped once the request moved on or has a newer one.
-func (r Runtime) notify(ctx context.Context, s Slack) error {
+func (r Runtime) notify(ctx context.Context, s slack.Client) error {
 	var key, reason, msg, raw, state, ts string
 	var id int64
 	var created float64
@@ -230,8 +231,8 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 		}
 		found, err := noticePosted(ctx, s.Call, ch, thread, id, created)
 		switch {
-		case slackUnanswered(err):
-			return save(state, slackRetry(err))
+		case slack.Unanswered(err):
+			return save(state, slack.Retry(err))
 		case err != nil:
 			return save("unconfirmed", 0)
 		case found != "":
@@ -241,21 +242,21 @@ func (r Runtime) notify(ctx context.Context, s Slack) error {
 	if _, err = r.DB.Exec("UPDATE review_notifications SET status='sending' WHERE key=?", key); err != nil {
 		return err
 	}
-	var receipt Receipt
+	var receipt slack.Receipt
 	if state == "update_pending" && ts != "" {
 		_, err = s.Call(ctx, "chat.update", Event{"channel": ch, "ts": ts, "text": body})
-		receipt = Receipt{OK: err == nil, TS: ts}
+		receipt = slack.Receipt{OK: err == nil, TS: ts}
 	} else {
-		receipt, err = reviewNotice(ctx, s.Call, s.Send, e, SlackPost{Channel: ch, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: blocks})
+		receipt, err = reviewNotice(ctx, s.Call, s.Send, e, slack.Post{Channel: ch, Thread: thread, Text: body, ClientID: slack.MessageID(key), Blocks: blocks})
 	}
 	switch {
 	case receipt.RateLimited:
 		return save(state, max(1, receipt.RetryAfter.Seconds()))
 	case err == nil && receipt.OK:
 		return finish("done", receipt.TS)
-	case errors.Is(err, errSlackOffline), slackUnanswered(err) && state == "update_pending":
-		return save(state, slackRetry(err))
-	case slackUnanswered(err):
+	case errors.Is(err, slack.ErrOffline), slack.Unanswered(err) && state == "update_pending":
+		return save(state, slack.Retry(err))
+	case slack.Unanswered(err):
 		return save("uncertain", 30)
 	}
 	return finish("unconfirmed", receipt.TS)
@@ -277,11 +278,11 @@ func noticePosted(ctx context.Context, call func(context.Context, string, map[st
 		}
 		for _, m := range base.Items(page["messages"]) {
 			text := m.Str("text")
-			if m.Str("user") == botUser && slackTime(m["ts"]) >= since && (strings.Contains(text, fmt.Sprintf("Pedido #%d em revisão", id)) || strings.Contains(text, fmt.Sprintf("Pedido #%d parou pelo tempo", id))) {
+			if m.Str("user") == botUser && slack.Time(m["ts"]) >= since && (strings.Contains(text, fmt.Sprintf("Pedido #%d em revisão", id)) || strings.Contains(text, fmt.Sprintf("Pedido #%d parou pelo tempo", id))) {
 				return m.Str("ts"), nil
 			}
 		}
-		next := slackNext(page)
+		next := slack.Next(page)
 		if next == "" {
 			return "", nil
 		}
@@ -293,7 +294,7 @@ func noticePosted(ctx context.Context, call func(context.Context, string, map[st
 // Outside the bot DM and the work channel other people read the thread, so the
 // notice is shown to the owner alone. If Slack refuses it, usually because the
 // owner is not in that conversation, nothing was posted and it goes to the bot DM.
-func reviewNotice(ctx context.Context, call func(context.Context, string, map[string]any) (Event, error), send Sender, e Event, p SlackPost) (Receipt, error) {
+func reviewNotice(ctx context.Context, call func(context.Context, string, map[string]any) (Event, error), send slack.Sender, e Event, p slack.Post) (slack.Receipt, error) {
 	if ownerHome(p.Channel) || owner == "" {
 		return send(ctx, p)
 	}
@@ -302,12 +303,12 @@ func reviewNotice(ctx context.Context, call func(context.Context, string, map[st
 		params["thread_ts"] = p.Thread
 	}
 	r, err := call(ctx, "chat.postEphemeral", params)
-	var problem *slackProblem
+	var problem *slack.Problem
 	if !errors.As(err, &problem) {
-		return Receipt{OK: err == nil && r["ok"] == true}, err
+		return slack.Receipt{OK: err == nil && r["ok"] == true}, err
 	}
 	if problem.Code == "ratelimited" {
-		return Receipt{RateLimited: true, RetryAfter: problem.Delay}, nil
+		return slack.Receipt{RateLimited: true, RetryAfter: problem.Delay}, nil
 	}
 	if strings.HasPrefix(p.Channel, "C") || strings.HasPrefix(p.Channel, "G") {
 		p.Text += "\nOrigem: <#" + p.Channel + ">"
@@ -316,7 +317,7 @@ func reviewNotice(ctx context.Context, call func(context.Context, string, map[st
 	p.Channel, p.Thread = botDM, e.Str("mirror_thread_ts")
 	return send(ctx, p)
 }
-func (r Runtime) mark(ctx context.Context, s Slack, e Event, warning bool) {
+func (r Runtime) mark(ctx context.Context, s slack.Client, e Event, warning bool) {
 	if e.Str("kind") == "system_notice" || e.Has("_menu_click") {
 		return
 	}
@@ -331,6 +332,6 @@ func (r Runtime) mark(ctx context.Context, s Slack, e Event, warning bool) {
 			_, _ = s.Call(ctx, "reactions.remove", Event{"channel": e.Str("channel"), "timestamp": e.Str("ts"), "name": prev})
 		}
 	}
-	_ = s.React(ctx, e, name)
+	_ = slackReaction(ctx, s.Do, e, name)
 	_, _ = s.Call(ctx, "assistant.threads.setStatus", Event{"channel_id": e.Str("channel"), "thread_ts": eventThread(e), "status": ""})
 }

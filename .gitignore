@@ -21,6 +21,7 @@
 !/internal/**/
 !/internal/**/*.go
 !/internal/app/assets/*
+!/internal/slack/slack-manifest.json
 !/internal/*/web/*.html
 migration_test.go
 

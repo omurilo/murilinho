@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"murilinho/internal/slack"
 )
 
 const third = `{"channel":"DBOTDM","kind":"request","user":"UOWNER","ts":"3","thread_ts":"1","text":"mais um"}`
@@ -132,7 +134,7 @@ func TestParallelQuestionClosed(t *testing.T) {
 	writeLog(t, db, first+"\n"+second+"\n", true)
 	r := Runtime{DB: db}
 	refuse := func(context.Context, string, map[string]any) (Event, error) {
-		return nil, &slackProblem{Code: "user_not_in_channel"}
+		return nil, &slack.Problem{Code: "user_not_in_channel"}
 	}
 	if err := r.offer(ctx, refuse); err != nil || parallelState(t, db, 2) != "closed" {
 		t.Fatal("recusa do Slack deve só manter a espera", err)

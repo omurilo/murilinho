@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 // Slack refuses the whole message when a confirmation passes 300 characters.
@@ -64,7 +65,7 @@ func slackButton(p Event) (Event, string) {
 		return nil, ""
 	}
 	a := actions[0]
-	age := panelNow() - slackTime(a["action_ts"])
+	age := panelNow() - slack.Time(a["action_ts"])
 	if !(age >= -30 && age <= 120) {
 		return nil, ""
 	}

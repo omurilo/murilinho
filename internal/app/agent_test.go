@@ -13,6 +13,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 func TestAgentQuota(t *testing.T) {
@@ -68,7 +69,7 @@ func TestAgentPersonalNotes(t *testing.T) {
 func TestAgentStopScope(t *testing.T) {
 	db, _, e := panelFixture(t)
 	now := time.Now()
-	ts := slackStamp(now.Add(-10 * time.Second))
+	ts := slack.Stamp(now.Add(-10 * time.Second))
 	e["ts"] = ts
 	if _, err := db.Exec("UPDATE jobs SET status='running',conversation=?,event=? WHERE id=1", eventConversation(e), base.JSON(e)); err != nil {
 		t.Fatal(err)
@@ -80,7 +81,7 @@ func TestAgentStopScope(t *testing.T) {
 	prevTeam, prevApp := slackTeam, botAppID
 	slackTeam, botAppID = "TTEST", "ATEST"
 	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
-	m := Event{"type": "agent_session_stopped", "channel": botDM, "thread_ts": ts, "event_ts": slackStamp(now), "user": "UOTHER"}
+	m := Event{"type": "agent_session_stopped", "channel": botDM, "thread_ts": ts, "event_ts": slack.Stamp(now), "user": "UOTHER"}
 	p := Event{"event": m, "team_id": slackTeam, "api_app_id": botAppID}
 	check := func(want int) {
 		t.Helper()
@@ -94,7 +95,7 @@ func TestAgentStopScope(t *testing.T) {
 	m["user"] = owner
 	m["event_ts"] = ts
 	check(0)
-	m["event_ts"] = slackStamp(now)
+	m["event_ts"] = slack.Stamp(now)
 	check(1)
 	check(1)
 }
@@ -216,7 +217,7 @@ func TestAgentActionScope(t *testing.T) {
 	prevTeam, prevApp := slackTeam, botAppID
 	slackTeam, botAppID = "TTEST", "ATEST"
 	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
-	ts := slackStamp(time.Now())
+	ts := slack.Stamp(time.Now())
 	e["delivery_ts"] = ts
 	if _, err := db.Exec("UPDATE jobs SET event=?,status='done' WHERE id=1", base.JSON(e)); err != nil {
 		t.Fatal(err)
@@ -377,7 +378,7 @@ func TestHomeDecisionBoundToNotice(t *testing.T) {
 			t.Fatal(actions)
 		}
 		button = actions[0]
-		button["action_ts"] = slackStamp(time.Now())
+		button["action_ts"] = slack.Stamp(time.Now())
 		return nil
 	})
 	w := slackWatcher{db: db}
@@ -476,7 +477,7 @@ func TestSocketMessageShortcut(t *testing.T) {
 	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
 	ctx := context.Background()
 	posted := make(chan string, 3)
-	ts := slackStamp(time.Now())
+	ts := slack.Stamp(time.Now())
 	w := slackWatcher{root: root, db: db, api: func(_ context.Context, identity, method string, p map[string]any) (Event, error) {
 		posted <- identity + ":" + method + ":" + fmt.Sprint(p["channel"])
 		return Event{"ts": ts}, nil

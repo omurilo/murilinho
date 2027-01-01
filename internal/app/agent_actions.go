@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 func plain(s string) Event { return Event{"type": "plain_text", "text": s} }
@@ -74,7 +75,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 			if trigger == "" {
 				return false
 			}
-			actionKey = "shortcut:" + clientMessageID(trigger)
+			actionKey = "shortcut:" + slack.MessageID(trigger)
 		}
 		m := obj(p["message"])
 		ch := obj(p["channel"]).Str("id")
@@ -121,7 +122,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 			}
 			thread = eventThread(original)
 			if key == "agent_up" || key == "agent_down" {
-				res, err := w.db.ExecContext(ctx, "INSERT INTO agent_feedback VALUES(?,?,?) ON CONFLICT(job) DO UPDATE SET rating=excluded.rating,stamp=excluded.stamp WHERE excluded.stamp>stamp", id, key, slackTime(ts))
+				res, err := w.db.ExecContext(ctx, "INSERT INTO agent_feedback VALUES(?,?,?) ON CONFLICT(job) DO UPDATE SET rating=excluded.rating,stamp=excluded.stamp WHERE excluded.stamp>stamp", id, key, slack.Time(ts))
 				if err == nil {
 					if n, _ := res.RowsAffected(); n == 1 {
 						hint := "Avaliação registrada. Para salvar uma preferência de estilo, envie preferência NOME = texto na DM."
@@ -147,7 +148,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 		}
 	}
 	if actionKey == "" {
-		if !menuStamp.MatchString(ts) || unixNow()-slackTime(ts) > 120 || slackTime(ts) > unixNow()+30 {
+		if !menuStamp.MatchString(ts) || unixNow()-slack.Time(ts) > 120 || slack.Time(ts) > unixNow()+30 {
 			return false
 		}
 		actionKey = ts
@@ -164,7 +165,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 	}
 	go func() {
 		if thread == "" {
-			msg, err := w.api(ctx, "bot_token", "chat.postMessage", Event{"channel": botDM, "text": text, "client_msg_id": clientMessageID("agent:" + actionKey)})
+			msg, err := w.api(ctx, "bot_token", "chat.postMessage", Event{"channel": botDM, "text": text, "client_msg_id": slack.MessageID("agent:" + actionKey)})
 			if err != nil || !menuStamp.MatchString(msg.Str("ts")) {
 				log.Print("Slack: não foi possível confirmar abertura da DM do agente")
 				return
@@ -188,7 +189,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 	return true
 }
 
-func selectedHistory(ctx context.Context, api slackRequest, e Event) ([]Event, error) {
+func selectedHistory(ctx context.Context, api slack.Request, e Event) ([]Event, error) {
 	if !slackOwnerRequest(e) || e.Str("channel") != botDM {
 		return nil, nil
 	}
@@ -207,9 +208,9 @@ func selectedHistory(ctx context.Context, api slackRequest, e Event) ([]Event, e
 				}
 				var items []Event
 				for _, row := range base.Items(page["items"]) {
-					items = append(items, slackCopy(row, "id", "fields", "updated_timestamp"))
+					items = append(items, base.Pick(row, "id", "fields", "updated_timestamp"))
 				}
-				return []Event{{"lista_externa": doc, "itens": safeList(items), "mais": slackNext(page) != ""}}, nil
+				return []Event{{"lista_externa": doc, "itens": safeList(items), "mais": slack.Next(page) != ""}}, nil
 			}
 			page, err := api(ctx, "bot_token", "files.info", Event{"file": doc})
 			if err != nil {

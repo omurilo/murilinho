@@ -12,13 +12,14 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 // The panel edits what the chat commands already edit, with the same rules.
 // Any program of this Mac can reach the panel, the engine included. So what
 // gives someone power, or speaks for the owner, needs the panel password.
 // Taking away, cancelling and postponing do not.
-var panelSlack = func(root string) slackRequest { return Slack{Root: root}.request }
+var panelSlack = func(root string) slack.Request { return slack.Client{Root: root}.Do }
 
 func panelPassword(root string, p Event) error {
 	pass := p.Str("approval_password")
@@ -93,7 +94,7 @@ func (p *directory) search(ctx context.Context, root, text string) ([]Event, err
 				}
 				list = append(list, Event{"id": u.Str("id"), "name": personName(u), "title": base.Map(u["profile"]).Str("title"), "find": plainText(strings.ToLower(u.Str("name") + " " + personName(u) + " " + base.Map(u["profile"]).Str("display_name")))})
 			}
-			next := slackNext(r)
+			next := slack.Next(r)
 			if next == "" || next == params.Str("cursor") {
 				break
 			}

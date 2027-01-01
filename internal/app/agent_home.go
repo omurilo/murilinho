@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 func agentButton(id, label, value string) Event {
@@ -253,7 +254,7 @@ func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
 	if a.Str("type") != "button" || !menuStamp.MatchString(a.Str("action_ts")) {
 		return
 	}
-	age := unixNow() - slackTime(a["action_ts"])
+	age := unixNow() - slack.Time(a["action_ts"])
 	if age > 120 || age < -30 {
 		return
 	}

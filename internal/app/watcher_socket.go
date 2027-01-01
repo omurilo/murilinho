@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 
 	"github.com/gorilla/websocket"
 )
@@ -20,7 +21,7 @@ func (w *slackWatcher) sockets(ctx context.Context, failures chan<- error) {
 		return
 	}
 	started := time.Now().Add(-30 * time.Second)
-	floor := max(slackTime(w.baseline), float64(started.Unix()))
+	floor := max(slack.Time(w.baseline), float64(started.Unix()))
 	wait := socketRetry
 	for ctx.Err() == nil {
 		r, err := w.api(ctx, "app_token", "apps.connections.open", nil)
@@ -98,7 +99,7 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 		if envelope.Str("type") == "events_api" {
 			w.agentEvent(ctx, base.Map(envelope["payload"]))
 			e := watchSocketEvent(base.Map(envelope["payload"]))
-			if e != nil && slackTime(e["ts"]) >= floor {
+			if e != nil && slack.Time(e["ts"]) >= floor {
 				if err := w.emit(e); err != nil {
 					return err
 				}

@@ -1,6 +1,6 @@
 # Conectar um perfil ao Slack
 
-Use uma pasta privada por pessoa e por instalação. Distribua o executável, o [manifesto de exemplo](../internal/app/assets/slack-manifest.json) e o guia. Cada instalação cria seu próprio perfil. Uma pasta em uso contém credenciais, mensagens, sessões, aprovações e histórico locais.
+Use uma pasta privada por pessoa e por instalação. Distribua o executável, o [manifesto de exemplo](../internal/slack/slack-manifest.json) e o guia. Cada instalação cria seu próprio perfil. Uma pasta em uso contém credenciais, mensagens, sessões, aprovações e histórico locais.
 
 ## Criar o app
 

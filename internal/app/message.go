@@ -20,6 +20,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/release"
+	"murilinho/internal/slack"
 )
 
 // The message tool must outlive the longest approval, or a late yes would send
@@ -201,7 +202,7 @@ func (h *held) sum() time.Duration {
 
 type messenger struct {
 	db       *sql.DB
-	api      slackRequest
+	api      slack.Request
 	job, run int64
 	origin   Event
 	root     string // profile folder, where the request's outbox lives
@@ -339,12 +340,12 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 		err = errors.New("slack:request")
 	}
 	if err == nil {
-		if e := putFile(send, slot.Str("upload_url"), data); e != nil {
+		if e := slack.PutFile(send, slot.Str("upload_url"), data); e != nil {
 			return "", errors.New("Não consegui subir o arquivo: " + e.Error() + ". Nada foi enviado.")
 		}
 	}
 	if err != nil {
-		var known *slackProblem
+		var known *slack.Problem
 		if errors.As(err, &known) {
 			return "", messageProblem(err)
 		}
@@ -359,7 +360,7 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 		params["thread_ts"] = ts
 	}
 	if _, err = m.api(send, "bot_token", "files.completeUploadExternal", params); err != nil {
-		var known *slackProblem
+		var known *slack.Problem
 		if !errors.As(err, &known) {
 			return "", errors.New(out + " O Slack não confirmou o arquivo " + attached.name + ". Ele pode ter saído. Não repita o envio. Peça para o proprietário conferir.")
 		}
@@ -453,7 +454,7 @@ func (m messenger) allowed(p Event) bool {
 }
 
 func messageProblem(err error) error {
-	var p *slackProblem
+	var p *slack.Problem
 	if err != nil && base.In(err.Error(), "slack:credential_unavailable", "slack:invalid_parameter", "slack:invalid_scope", "slack:request") {
 		return errors.New("Não consegui preparar o envio. Confira as credenciais do perfil. Nada foi enviado.")
 	}
@@ -540,7 +541,7 @@ func (m messenger) deliver(ctx context.Context, id int64, identity string, p Eve
 	if strings.ContainsAny(channel[:1], "UW") {
 		r, err := m.api(ctx, identity, "conversations.open", Event{"users": channel})
 		if err != nil {
-			var known *slackProblem
+			var known *slack.Problem
 			if errors.As(err, &known) {
 				return "", "", messageProblem(err)
 			}
@@ -556,7 +557,7 @@ func (m messenger) deliver(ctx context.Context, id int64, identity string, p Eve
 		method, done = "chat.update", "Mensagem editada"
 		params["ts"] = p.Str("thread")
 	} else {
-		params["client_msg_id"] = clientMessageID(fmt.Sprintf("outgoing:%d", id))
+		params["client_msg_id"] = slack.MessageID(fmt.Sprintf("outgoing:%d", id))
 		params["unfurl_links"] = false
 		if p.Str("thread") != "" {
 			params["thread_ts"] = p.Str("thread")
@@ -614,7 +615,7 @@ func (m messenger) find(ctx context.Context, name string) (string, error) {
 					out = append(out, v)
 				}
 			}
-			next := slackNext(r)
+			next := slack.Next(r)
 			if next == "" || next == params.Str("cursor") {
 				return
 			}
@@ -681,7 +682,7 @@ func messageNotice(p Event) (label, body string) {
 		body += "\nNa thread: " + p.Str("thread")
 	}
 	if p.Has("file") {
-		body += fmt.Sprintf("\nAnexo: %s (%s)", p.Str("file"), fileSize(int64(slackTime(p["size"]))))
+		body += fmt.Sprintf("\nAnexo: %s (%s)", p.Str("file"), fileSize(int64(slack.Time(p["size"]))))
 	}
 	return label, body + "\n\n" + p.Str("text")
 }

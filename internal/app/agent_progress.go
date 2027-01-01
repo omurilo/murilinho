@@ -6,11 +6,12 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 func (w *slackWatcher) stopAgent(m Event) {
 	ts := m.Str("thread_ts")
-	stamp := slackTime(m["event_ts"])
+	stamp := slack.Time(m["event_ts"])
 	if !menuStamp.MatchString(ts) || stamp < unixNow()-120 || stamp > unixNow()+30 {
 		return
 	}
@@ -95,7 +96,7 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 		call := func(method string, params Event) Event {
 			c, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer stop()
-			out, _ := (Slack{Root: r.Root}).Call(c, method, params)
+			out, _ := (slack.Client{Root: r.Root}).Call(c, method, params)
 			return out
 		}
 		session["status"] = "processing"

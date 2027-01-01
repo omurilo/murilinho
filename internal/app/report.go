@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func operatorReport(ctx context.Context, root string, live bool) error {
@@ -39,7 +41,7 @@ func operatorReport(ctx context.Context, root string, live bool) error {
 			fmt.Fprintf(&out, "- #%d · %s · %s\n", panelNum(r["id"]), panelClean(r.Str("motor"), 24), panelClean(r.Str("status"), 40))
 		}
 		if !live {
-			return watchSave(filepath.Join(root, "STATUS.md"), out.String())
+			return base.Save(filepath.Join(root, "STATUS.md"), out.String())
 		}
 		fmt.Println(out.String())
 		select {

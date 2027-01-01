@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 type renewCase struct {
@@ -69,8 +70,8 @@ func (c *renewCase) expire(t *testing.T, delivered bool) {
 	for range 300 {
 		var aid int64
 		if c.db.QueryRow("SELECT id FROM task_authorizations WHERE status='pending'").Scan(&aid) == nil {
-			_, err := deliverOne(context.Background(), c.db, func(_ context.Context, p SlackPost) (Receipt, error) {
-				return Receipt{OK: delivered, TS: renewTS}, nil
+			_, err := deliverOne(context.Background(), c.db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
+				return slack.Receipt{OK: delivered, TS: renewTS}, nil
 			}, time.Now)
 			if err == nil {
 				_, err = c.db.Exec("UPDATE task_authorizations SET expires_at=?", panelNow()-1)

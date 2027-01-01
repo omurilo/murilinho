@@ -386,7 +386,7 @@ func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engine.Mode
 
 func modelBlocks(job int64, body string, items []Event) []Event {
 	plain := func(s string) Event { return Event{"type": "plain_text", "text": s, "emoji": false} }
-	blocks := []Event{{"type": "section", "text": plain(slackClip(body, 2900))}}
+	blocks := []Event{{"type": "section", "text": plain(base.Clip(body, 2900))}}
 	scope, command := "", "modelo"
 	for _, v := range items {
 		if v.Str("scope") != "" {
@@ -405,7 +405,7 @@ func modelBlocks(job int64, body string, items []Event) []Event {
 			blocks = append(blocks, Event{"type": "actions", "block_id": fmt.Sprintf("models:%d:%d", job, n/5), "elements": []Event{}})
 		}
 		row := blocks[len(blocks)-1]
-		row["elements"] = append(row["elements"].([]Event), Event{"type": "button", "text": plain(slackClip(v.Str("name"), 70)), "action_id": fmt.Sprintf("model_%d", n), "value": command + " " + strings.ToLower(v.Str("id")) + " " + scope})
+		row["elements"] = append(row["elements"].([]Event), Event{"type": "button", "text": plain(base.Clip(v.Str("name"), 70)), "action_id": fmt.Sprintf("model_%d", n), "value": command + " " + strings.ToLower(v.Str("id")) + " " + scope})
 		n++
 	}
 	return blocks
