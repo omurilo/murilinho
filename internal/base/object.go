@@ -104,3 +104,29 @@ func Amount(v any) (float64, bool) {
 	}
 	return n, n >= 0 && !math.IsNaN(n) && !math.IsInf(n, 0)
 }
+
+// Pick copies only these fields.
+func Pick(e Object, keys ...string) Object {
+	m := Object{}
+	for _, k := range keys {
+		if v, ok := e[k]; ok {
+			m[k] = v
+		}
+	}
+	return m
+}
+
+// Strings reads a value as a list of texts.
+func Strings(v any) (out []string) {
+	switch x := v.(type) {
+	case []string:
+		return x
+	case []any:
+		for _, item := range x {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	return
+}

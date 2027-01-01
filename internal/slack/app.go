@@ -1,4 +1,4 @@
-package app
+package slack
 
 import (
 	"bufio"
@@ -25,17 +25,17 @@ import (
 	"golang.org/x/term"
 )
 
-//go:embed assets/slack-manifest.json
-var slackManifest []byte
+//go:embed slack-manifest.json
+var manifest []byte
 
-var slackAPI = "https://slack.com/api/"
-var slackAppID = regexp.MustCompile("^A[A-Z0-9]{5,}$")
+var API = "https://slack.com/api/"
+var appID = regexp.MustCompile("^A[A-Z0-9]{5,}$")
 
-const slackApps = "https://api.slack.com/apps"
+const appsPage = "https://api.slack.com/apps"
 
 func appManifest(name string) (Event, error) {
 	var m Event
-	if err := json.Unmarshal(slackManifest, &m); err != nil {
+	if err := json.Unmarshal(manifest, &m); err != nil {
 		return nil, err
 	}
 	name = strings.Join(strings.Fields(name), " ")
@@ -52,21 +52,21 @@ func appManifest(name string) (Event, error) {
 // configCall uses the short-lived configuration token. It is typed by the
 // owner, kept only in memory and never reaches the profile, logs or argv.
 func configCall(ctx context.Context, credential []byte, method string, params url.Values) (Event, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, slackAPI+method, strings.NewReader(params.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, API+method, strings.NewReader(params.Encode()))
 	if err != nil {
 		return nil, errors.New("slack:request")
 	}
 	req.Header.Set("Authorization", "Bearer "+string(bytes.TrimSpace(credential)))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := slackHTTP.Do(req)
+	resp, err := HTTP.Do(req)
 	if err != nil {
 		return nil, errors.New("slack:network")
 	}
 	defer resp.Body.Close()
-	return decodeSlack(resp)
+	return decode(resp)
 }
 
-func saveCredential(root, name string, value []byte) error {
+func SaveCredential(root, name string, value []byte) error {
 	f, err := os.OpenFile(filepath.Join(root, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
@@ -93,11 +93,11 @@ func createApp(ctx context.Context, root, name string, credential []byte) (strin
 		return "", false, manifestProblem(r, err)
 	}
 	id := r.Str("app_id")
-	if !slackAppID.MatchString(id) {
-		return "", false, errors.New("o Slack não confirmou o app. Confira em " + slackApps)
+	if !appID.MatchString(id) {
+		return "", false, errors.New("o Slack não confirmou o app. Confira em " + appsPage)
 	}
 	// Record the ID first: a later failure must not lead to a second app.
-	if err = watchSave(filepath.Join(root, "slack-app.json"), Event{"app_id": id}); err != nil {
+	if err = base.Save(filepath.Join(root, "slack-app.json"), Event{"app_id": id}); err != nil {
 		return id, false, err
 	}
 	issued := []byte(r.Str("app_token"))
@@ -105,7 +105,7 @@ func createApp(ctx context.Context, root, name string, credential []byte) (strin
 	if !bytes.HasPrefix(issued, []byte("xapp-")) {
 		return id, false, nil
 	}
-	return id, true, saveCredential(root, "app_token", issued)
+	return id, true, SaveCredential(root, "app_token", issued)
 }
 
 func manifestProblem(r Event, err error) error {
@@ -122,19 +122,6 @@ func manifestProblem(r Event, err error) error {
 	return errors.New(hint)
 }
 
-func stringList(v any) (out []string) {
-	switch x := v.(type) {
-	case []string:
-		return x
-	case []any:
-		for _, item := range x {
-			if s, ok := item.(string); ok {
-				out = append(out, s)
-			}
-		}
-	}
-	return
-}
 func childMap(e Event, key string) Event {
 	child := base.Map(e[key])
 	if child == nil {
@@ -153,8 +140,8 @@ func mergeManifest(current Event) ([]string, error) {
 	}
 	var added []string
 	union := func(have, need Event, key, label string) {
-		list := stringList(have[key])
-		for _, v := range stringList(need[key]) {
+		list := base.Strings(have[key])
+		for _, v := range base.Strings(need[key]) {
 			if !slices.Contains(list, v) {
 				list = append(list, v)
 				added = append(added, label+" "+v)
@@ -168,7 +155,7 @@ func mergeManifest(current Event) ([]string, error) {
 		added = append(added, "aba Home")
 	}
 	shortcuts := base.Items(features["shortcuts"])
-	for _, item := range base.Items(obj(want["features"])["shortcuts"]) {
+	for _, item := range base.Items(base.Map(want["features"])["shortcuts"]) {
 		if len(shortcuts) < 5 && !slices.ContainsFunc(shortcuts, func(e Event) bool { return e.Str("callback_id") == item.Str("callback_id") }) {
 			shortcuts = append(shortcuts, item)
 			added = append(added, "atalho "+item.Str("name"))
@@ -192,7 +179,7 @@ func mergeManifest(current Event) ([]string, error) {
 }
 
 func updateApp(ctx context.Context, id string, credential []byte, confirm func([]string) bool) (bool, error) {
-	if !slackAppID.MatchString(id) {
+	if !appID.MatchString(id) {
 		return false, errors.New("app do perfil não identificado")
 	}
 	r, err := configCall(ctx, credential, "apps.manifest.export", url.Values{"app_id": {id}})
@@ -226,23 +213,23 @@ func missingScopes(ctx context.Context, root string) ([]string, error) {
 		if err != nil {
 			return nil, errors.New("credencial ausente: " + item.file)
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, slackAPI+"auth.test", nil)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, API+"auth.test", nil)
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Authorization", "Bearer "+string(bytes.TrimSpace(data)))
 		clear(data)
-		resp, err := slackHTTP.Do(req)
+		resp, err := HTTP.Do(req)
 		if err != nil {
 			return nil, errors.New("slack:network")
 		}
-		_, err = decodeSlack(resp)
+		_, err = decode(resp)
 		resp.Body.Close()
 		if err != nil {
 			return nil, err
 		}
 		have := strings.Split(strings.ReplaceAll(resp.Header.Get("X-OAuth-Scopes"), " ", ""), ",")
-		for _, v := range stringList(need[item.key]) {
+		for _, v := range base.Strings(need[item.key]) {
 			if !slices.Contains(have, v) {
 				out = append(out, item.label+" "+v)
 			}
@@ -259,7 +246,7 @@ func openPage(address string) {
 	}
 }
 func manifestLink(m Event) string {
-	return slackApps + "?" + url.Values{"new_app": {"1"}, "manifest_json": {base.JSON(m)}}.Encode()
+	return appsPage + "?" + url.Values{"new_app": {"1"}, "manifest_json": {base.JSON(m)}}.Encode()
 }
 func askLine(r *bufio.Reader, label string) (string, error) {
 	fmt.Fprint(os.Stderr, label, " > ")
@@ -271,7 +258,7 @@ func askLine(r *bufio.Reader, label string) (string, error) {
 }
 func askConfigToken() ([]byte, error) {
 	fmt.Fprintln(os.Stderr, "\nEm Your App Configuration Tokens, gere um token para o seu workspace e copie o Access Token.\nEle vale 12 horas, fica só na memória e não é salvo.")
-	openPage(slackApps)
+	openPage(appsPage)
 	fmt.Fprint(os.Stderr, "Token de configuração (Enter para criar pelo navegador) > ")
 	b, err := term.ReadPassword(int(os.Stdin.Fd()))
 	fmt.Fprintln(os.Stderr)
@@ -282,8 +269,8 @@ func askConfigToken() ([]byte, error) {
 }
 
 func installGuide(id string) {
-	page := slackApps
-	if slackAppID.MatchString(id) {
+	page := appsPage
+	if appID.MatchString(id) {
 		page += "/" + id + "/install-on-team"
 	}
 	fmt.Fprintln(os.Stderr, "\nFalta instalar. Na página do app, use Install to Workspace e autorize com a sua conta.\nDepois, copie os dois tokens de OAuth & Permissions.")
@@ -291,7 +278,7 @@ func installGuide(id string) {
 }
 
 // guideApp runs before the credential prompts of a new interactive profile.
-func guideApp(ctx context.Context, root string) error {
+func GuideApp(ctx context.Context, root string) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || base.Exists(filepath.Join(root, "bot_token")) {
 		return nil
 	}
@@ -340,7 +327,7 @@ func guideApp(ctx context.Context, root string) error {
 	return nil
 }
 
-func appCommand(ctx context.Context, root, action string) error {
+func AppCommand(ctx context.Context, root, action string) error {
 	switch action {
 	case "status":
 		missing, err := missingScopes(ctx, root)
@@ -361,7 +348,7 @@ func appCommand(ctx context.Context, root, action string) error {
 		if err != nil {
 			return errors.New("execute setup neste perfil")
 		}
-		var id identity
+		var id struct{ App string }
 		if json.Unmarshal(data, &id) != nil {
 			return errors.New("perfil inválido")
 		}

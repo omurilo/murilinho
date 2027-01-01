@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 type fixtureAccount struct{ user, team string }
@@ -111,11 +112,11 @@ func TestIndependentProfileLifecycle(t *testing.T) {
 	_, err = r.perform(ctx, *j)
 	must(err)
 	for range 2 {
-		ok, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
+		ok, err := deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 			if p.Channel != botDM || p.Thread != "1" {
 				t.Fatal("destination")
 			}
-			return Receipt{OK: true, TS: "4"}, nil
+			return slack.Receipt{OK: true, TS: "4"}, nil
 		}, time.Now)
 		must(err)
 		if !ok {

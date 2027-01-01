@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 func TestCloudflareZones(t *testing.T) {
@@ -56,7 +57,7 @@ func TestTunnelCommand(t *testing.T) {
 	}
 	var log strings.Builder
 	for i, text := range []string{"Túnel abrir", "tunel status", "tunnel fechar"} {
-		e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": slackStamp(time.Now().Add(time.Duration(i) * time.Second)), "text": text}
+		e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": slack.Stamp(time.Now().Add(time.Duration(i) * time.Second)), "text": text}
 		for k, v := range (Event{"attachments": true, "files": true, "channel": "COTHER", "user": "UOTHER", "bot_id": "BOTHER", "edited": true, "subtype": "file_share", "_review_resume": true}) {
 			original := e[k]
 			e[k] = v
@@ -90,7 +91,7 @@ func TestEphemeralOwnerOnly(t *testing.T) {
 	defer func() { slackTeam = prev }()
 	for _, mode := range []string{"success", "wrongDM", "wrongBot", "rejected"} {
 		posts, reads := 0, 0
-		ok := ephemeralAccess(context.Background(), Slack{}, func(_ context.Context, method string, p map[string]any) (Event, error) {
+		ok := ephemeralAccess(context.Background(), slack.Client{}, func(_ context.Context, method string, p map[string]any) (Event, error) {
 			switch method {
 			case "auth.test":
 				if mode == "wrongBot" {

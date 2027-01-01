@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 // A run grant ends with its execution and is recorded in the same audit trail.
@@ -249,7 +250,7 @@ func (r Runtime) waiting(ctx context.Context, e Event, job int64, n *narrator, a
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if where != "aqui" && slackOwnerRequest(e) {
-		go r.point(ctx, (Slack{Root: r.Root}).request, e, job, panelNow())
+		go r.point(ctx, (slack.Client{Root: r.Root}).Do, e, job, panelNow())
 	}
 	return ask()
 }
@@ -281,7 +282,7 @@ func (r Runtime) follow(ctx context.Context, j Job, run int64, released func() b
 
 // point leaves, in a thread other people can read, a note only the owner sees
 // with the link to the approval.
-func (r Runtime) point(ctx context.Context, api slackRequest, e Event, job int64, since float64) {
+func (r Runtime) point(ctx context.Context, api slack.Request, e Event, job int64, since float64) {
 	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
 	for range 60 {
@@ -304,7 +305,7 @@ func (r Runtime) point(ctx context.Context, api slackRequest, e Event, job int64
 
 // settle tidies the thread after a decision, however it was made: a run grant
 // stays in the audit trail. Only refusal and conversation warnings stay in Slack.
-func (r Runtime) settle(ctx context.Context, api slackRequest) error {
+func (r Runtime) settle(ctx context.Context, api slack.Request) error {
 	var notice, aid, job, tries int64
 	var raw, status, source string
 	err := r.DB.QueryRow(`SELECT n.id,n.event,a.id,a.job_id,a.status,a.source,coalesce(json_extract(n.event,'$._settle_tries'),0) FROM task_authorizations a
@@ -326,11 +327,11 @@ func (r Runtime) settle(ctx context.Context, api slackRequest) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	if slackUnanswered(err) {
-		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._settle_after',?) WHERE id=?", panelNow()+slackRetry(err), notice)
+	if slack.Unanswered(err) {
+		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._settle_after',?) WHERE id=?", panelNow()+slack.Retry(err), notice)
 		return err
 	}
-	var problem *slackProblem
+	var problem *slack.Problem
 	gone := errors.As(err, &problem) && problem.Code == "message_not_found"
 	if err == nil || gone || tries+1 >= lapseTries {
 		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._tidy',0) WHERE id=?", notice)

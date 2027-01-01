@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/release"
+	"murilinho/internal/slack"
 )
 
 // TestDemoPanel serves the panel of an invented profile, for the pictures of
@@ -33,7 +34,7 @@ func TestDemoPanel(t *testing.T) {
 	release.Version = "v1.3.0"
 	defer func() { release.Version = prev }()
 	names := map[string]string{"UANA0001": "Ana Prado", "UCAIO001": "Caio Nunes", "ULIA0001": "Lia Torres"}
-	panelSlack = func(string) slackRequest {
+	panelSlack = func(string) slack.Request {
 		return func(_ context.Context, _, method string, p map[string]any) (Event, error) {
 			if name := names[fmt.Sprint(p["user"])]; method == "users.info" && name != "" {
 				return Event{"user": Event{"real_name": name}}, nil

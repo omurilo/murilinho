@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"crypto/sha1"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,40 +10,13 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
-
-// Same UUIDv5 URL namespace as the existing Slack sender. This is a message
-// identifier, never evidence that Slack accepted an interrupted request.
-func clientMessageID(key string) string {
-	ns := []byte{0x6b, 0xa7, 0xb8, 0x11, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8}
-	id := sha1.Sum(append(ns, []byte(key)...))
-	id[6] = id[6]&15 | 80
-	id[8] = id[8]&63 | 128
-	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:16])
-}
-
-type SlackPost struct {
-	jobID    int64
-	Channel  string  `json:"channel"`
-	Thread   string  `json:"thread_ts,omitempty"`
-	Text     string  `json:"text"`
-	Blocks   []Event `json:"blocks"`
-	ClientID string  `json:"client_msg_id"`
-	Unfurl   bool    `json:"unfurl_links"`
-	Plain    []Event `json:"-"` // simpler blocks, used only if Slack rejects the first ones
-}
-type Receipt struct {
-	OK          bool
-	TS          string
-	RateLimited bool
-	RetryAfter  time.Duration
-}
-type Sender func(context.Context, SlackPost) (Receipt, error)
 
 // A network call never holds a SQLite write lock. Only an explicit rate-limit
 // rejection, or a request that never left this Mac, may put the same message
 // back in the outbox.
-func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.Time) (sent bool, err error) {
+func deliverOne(ctx context.Context, db *sql.DB, send slack.Sender, clock func() time.Time) (sent bool, err error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -110,7 +82,7 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	if chars := []rune(body); len(chars) > 11900 {
 		body = string(chars[:11900])
 	}
-	post := SlackPost{jobID: id, Channel: channel, Thread: thread, Text: body, ClientID: clientMessageID(key), Blocks: []Event{{"type": "markdown", "text": body}}}
+	post := slack.Post{Job: id, Channel: channel, Thread: thread, Text: body, ClientID: slack.MessageID(key), Blocks: []Event{{"type": "markdown", "text": body}}}
 	if configNotice {
 		post.Blocks = nil
 		for _, line := range strings.Split(body, "\n\n") {
@@ -183,7 +155,7 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 	now := clock()
 	next := "delivery_uncertain"
 	var cause any = "slack:unconfirmed"
-	var refused *slackProblem
+	var refused *slack.Problem
 	if errors.As(sendErr, &refused) {
 		cause = "slack:" + refused.Code
 	}
@@ -200,10 +172,10 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		if private {
 			_, err = finish.Exec("INSERT OR IGNORE INTO thread_routes(conversation,thread_ts) VALUES(?,?)", eventConversation(event), receipt.TS)
 		}
-	case errors.Is(sendErr, errSlackOffline):
+	case errors.Is(sendErr, slack.ErrOffline):
 		next = state
 		cause = nil
-		_, err = finish.Exec("INSERT OR REPLACE INTO config(key,value) VALUES('delivery_after',?)", float64(now.UnixNano())/1e9+slackRetry(sendErr))
+		_, err = finish.Exec("INSERT OR REPLACE INTO config(key,value) VALUES('delivery_after',?)", float64(now.UnixNano())/1e9+slack.Retry(sendErr))
 	case sendErr == nil && !receipt.OK && receipt.RateLimited:
 		delay := receipt.RetryAfter
 		if delay <= 0 {

@@ -1,16 +1,12 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,6 +16,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 const (
@@ -29,14 +26,6 @@ const (
 	maxUpload     = 50 << 20
 	filesLifetime = 7 * 24 * time.Hour
 )
-
-// Slack serves and receives file contents only here. The bot credential must
-// never follow a link chosen by whoever sent the message.
-var slackFileURL = func(raw string) bool {
-	u, err := url.Parse(raw)
-	return err == nil && u.Scheme == "https" && u.Host == "files.slack.com" && u.User == nil
-}
-var slackTransfer = &http.Client{Timeout: 3 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 func jobFiles(root string, job int64) (in, out string) {
 	jobDir := filepath.Join(engine.Dir(root), "files", fmt.Sprint(job))
@@ -84,55 +73,8 @@ func collectFiles(e Event, history []Event) (out []Event) {
 	return
 }
 
-func (s Slack) fetchFile(ctx context.Context, address, mimetype, path string, limit int64) (int64, error) {
-	if !slackFileURL(address) {
-		return 0, errors.New("arquivo hospedado fora do Slack")
-	}
-	info, err := os.Lstat(filepath.Join(s.Root, "bot_token"))
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return 0, errors.New("credencial indisponível")
-	}
-	data, err := os.ReadFile(filepath.Join(s.Root, "bot_token"))
-	if err != nil {
-		return 0, errors.New("credencial indisponível")
-	}
-	defer clear(data)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return 0, errors.New("endereço inválido")
-	}
-	req.Header.Set("Authorization", "Bearer "+string(bytes.TrimSpace(data)))
-	resp, err := slackTransfer.Do(req)
-	if err != nil {
-		return 0, errors.New("falha de rede")
-	}
-	defer resp.Body.Close()
-	// Without access Slack answers with a sign-in page or a redirect to it.
-	if resp.StatusCode != http.StatusOK || strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") && !strings.Contains(mimetype, "html") {
-		return 0, errors.New("o bot não tem acesso ao arquivo")
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return 0, errors.New("falha ao gravar")
-	}
-	n, err := io.Copy(f, io.LimitReader(resp.Body, limit+1))
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil && n > limit {
-		err = errors.New("arquivo acima do limite")
-	} else if err != nil {
-		err = errors.New("download interrompido")
-	}
-	if err != nil {
-		os.Remove(path)
-		return 0, err
-	}
-	return n, nil
-}
-
 // downloadFiles never fails the request. The engine is told what is missing.
-func (s Slack) downloadFiles(ctx context.Context, api slackRequest, job int64, files []Event) ([]Event, error) {
+func downloadFiles(ctx context.Context, s slack.Client, api slack.Request, job int64, files []Event) ([]Event, error) {
 	in, out := jobFiles(s.Root, job)
 	// A resumed request reads its attachments again.
 	if err := os.RemoveAll(in); err != nil {
@@ -166,12 +108,12 @@ func (s Slack) downloadFiles(ctx context.Context, api slackRequest, job int64, f
 		case f.Str("mode") == "tombstone" || f.Has("is_tombstoned") || f.Has("is_deleted"):
 			item["error"] = "arquivo apagado"
 			continue
-		case slackTime(f["size"]) > maxDownload || total >= maxDownloads:
+		case slack.Time(f["size"]) > maxDownload || total >= maxDownloads:
 			item["error"] = "arquivo acima do limite"
 			continue
 		}
 		path := filepath.Join(in, fmt.Sprintf("%02d-%s", i+1, name))
-		n, err := s.fetchFile(ctx, address, f.Str("mimetype"), path, min(maxDownload, maxDownloads-total))
+		n, err := s.FetchFile(ctx, address, f.Str("mimetype"), path, min(maxDownload, maxDownloads-total))
 		if err != nil {
 			item["error"] = err.Error()
 			continue
@@ -277,30 +219,9 @@ func queueFiles(tx *sql.Tx, job int64, files []outgoing) error {
 	return nil
 }
 
-func putFile(ctx context.Context, address string, data []byte) error {
-	if !slackFileURL(address) {
-		return errors.New("destino de upload inesperado")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, address, bytes.NewReader(data))
-	if err != nil {
-		return errors.New("destino de upload inválido")
-	}
-	req.Header.Set("Content-Type", "application/octet-stream")
-	resp, err := slackTransfer.Do(req)
-	if err != nil {
-		return errors.New("falha de rede")
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode != http.StatusOK {
-		return errors.New("o Slack recusou o arquivo")
-	}
-	return nil
-}
-
 // sendFiles publishes one file after the answer it belongs to. An interrupted
 // publication is never repeated on its own.
-func (r Runtime) sendFiles(ctx context.Context, api slackRequest) error {
+func (r Runtime) sendFiles(ctx context.Context, api slack.Request) error {
 	var id, job, size int64
 	var path, name, digest, raw string
 	err := r.DB.QueryRow(`SELECT f.id,f.job_id,f.path,f.name,f.size,f.digest,j.event FROM job_files f JOIN jobs j ON j.id=f.job_id
@@ -327,7 +248,7 @@ func (r Runtime) sendFiles(ctx context.Context, api slackRequest) error {
 		}
 	}
 	fail := func(err error) error {
-		var problem *slackProblem
+		var problem *slack.Problem
 		if errors.As(err, &problem) && problem.Delay > 0 {
 			return save("pending", problem.Code, "", problem.Delay)
 		}
@@ -355,7 +276,7 @@ func (r Runtime) sendFiles(ctx context.Context, api slackRequest) error {
 	if err != nil {
 		return fail(err)
 	}
-	if err = putFile(ctx, slot.Str("upload_url"), data); err != nil {
+	if err = slack.PutFile(ctx, slot.Str("upload_url"), data); err != nil {
 		return fail(err)
 	}
 	params := Event{"files": []Event{{"id": slot.Str("file_id"), "title": name}}, "channel_id": ch}
@@ -363,7 +284,7 @@ func (r Runtime) sendFiles(ctx context.Context, api slackRequest) error {
 		params["thread_ts"] = thread
 	}
 	if _, err = api(ctx, "bot_token", "files.completeUploadExternal", params); err != nil {
-		var problem *slackProblem
+		var problem *slack.Problem
 		if !errors.As(err, &problem) {
 			// The file may have been published before the connection failed.
 			return save("uncertain", err.Error(), slot.Str("file_id"), 0)

@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 // Check every connection, including the ones opened after the initial Ping.
@@ -192,12 +193,12 @@ func exerciseWorkers(t *testing.T, root string, limit, rounds int) {
 			t.Fatal("timeout", len(sent))
 		default:
 		}
-		ok, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
-			if p.jobID <= before || sent[p.jobID] || p.Text != "ok" {
+		ok, err := deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
+			if p.Job <= before || sent[p.Job] || p.Text != "ok" {
 				t.Fatal("unexpected delivery")
 			}
-			sent[p.jobID] = true
-			return Receipt{OK: true, TS: fmt.Sprint(p.jobID)}, nil
+			sent[p.Job] = true
+			return slack.Receipt{OK: true, TS: fmt.Sprint(p.Job)}, nil
 		}, time.Now)
 		must(err)
 		if !ok {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 var watchPR = regexp.MustCompile(`(?i)^acompanhar pr <?(https://github\.com/[a-z0-9_.-]+/[a-z0-9_.-]+/pull/[1-9][0-9]*)/?(?:\|[^>]+)?>?$`)
@@ -120,7 +121,7 @@ func (r Runtime) checkPR(ctx context.Context, read func(context.Context, string)
 		if n, _ := res.RowsAffected(); n == 0 || state == last {
 			return nil
 		}
-		event := Event{"channel": botDM, "kind": "system_notice", "ts": slackStamp(time.Now()), "thread_ts": thread}
+		event := Event{"channel": botDM, "kind": "system_notice", "ts": slack.Stamp(time.Now()), "thread_ts": thread}
 		key := fmt.Sprintf("notice:watch:%d:%d", job, rev)
 		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, base.JSON(event), fmt.Sprintf("#%d · %s\n%s", job, state, url), now, now, key)
 		return err
@@ -137,7 +138,7 @@ func watchSelected(tx *sql.Tx, id int64, e Event) (string, error) {
 	}
 	return registerConversation(tx, id, e, source.Str("channel"), source.Str("thread_ts"))
 }
-func (r Runtime) checkConversation(ctx context.Context, api slackRequest) error {
+func (r Runtime) checkConversation(ctx context.Context, api slack.Request) error {
 	var job, rev int64
 	var ch, root, dest, seen string
 	var expires float64
@@ -189,7 +190,7 @@ func (r Runtime) checkConversation(ctx context.Context, api slackRequest) error 
 			return nil
 		}
 		key := fmt.Sprintf("notice:thread-watch:%d:%d", job, rev)
-		event := Event{"channel": botDM, "kind": "system_notice", "ts": slackStamp(time.Now()), "thread_ts": dest}
+		event := Event{"channel": botDM, "kind": "system_notice", "ts": slack.Stamp(time.Now()), "thread_ts": dest}
 		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, base.JSON(event), fmt.Sprintf("#%d · %s", job, body), now, now, key)
 		return err
 	})

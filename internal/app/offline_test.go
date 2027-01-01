@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"murilinho/internal/slack"
 )
 
 // slackFake answers as Slack. Closed, it behaves like a Mac without network.
@@ -25,7 +27,7 @@ func (f *slackFake) serve(t *testing.T, root string) *httptest.Server {
 	if err := os.WriteFile(filepath.Join(root, "bot_token"), []byte("test"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	old := slackAPI
+	old := slack.API
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		reply := Event{"ok": true, "ts": "9.9"}
 		switch filepath.Base(q.URL.Path) {
@@ -34,7 +36,7 @@ func (f *slackFake) serve(t *testing.T, root string) *httptest.Server {
 			if f.refuse != "" {
 				reply = Event{"ok": false, "error": f.refuse}
 			} else {
-				f.history = append(f.history, Event{"user": botUser, "ts": slackStamp(time.Now()), "text": q.FormValue("text")})
+				f.history = append(f.history, Event{"user": botUser, "ts": slack.Stamp(time.Now()), "text": q.FormValue("text")})
 			}
 			if f.drop {
 				w.WriteHeader(http.StatusBadGateway)
@@ -45,15 +47,15 @@ func (f *slackFake) serve(t *testing.T, root string) *httptest.Server {
 		}
 		_ = json.NewEncoder(w).Encode(reply)
 	}))
-	slackAPI = srv.URL + "/"
-	t.Cleanup(func() { slackAPI = old; srv.Close() })
+	slack.API = srv.URL + "/"
+	t.Cleanup(func() { slack.API = old; srv.Close() })
 	return srv
 }
 
-func noticeCase(t *testing.T) (*renewCase, Slack, func() string) {
+func noticeCase(t *testing.T) (*renewCase, slack.Client, func() string) {
 	t.Helper()
 	c := renewFixture(t, false)
-	s := Slack{Root: c.r.Root}
+	s := slack.Client{Root: c.r.Root}
 	return c, s, func() string {
 		t.Helper()
 		if _, err := c.db.Exec("UPDATE review_notifications SET not_before=min(not_before,1)"); err != nil {
@@ -74,7 +76,7 @@ func TestNoticeWaitsForNetwork(t *testing.T) {
 	c, s, step := noticeCase(t)
 	f := &slackFake{}
 	f.serve(t, c.r.Root).Close()
-	if _, err := s.Call(context.Background(), "auth.test", nil); !errors.Is(err, errSlackOffline) {
+	if _, err := s.Call(context.Background(), "auth.test", nil); !errors.Is(err, slack.ErrOffline) {
 		t.Fatal(err)
 	}
 	for range 10 {
@@ -143,7 +145,7 @@ func TestLapseWaitsForNetwork(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, c.fail = range []error{errSlackOffline, errors.New("slack:network"), &slackProblem{Code: "ratelimited", Delay: time.Minute}} {
+	for _, c.fail = range []error{slack.ErrOffline, errors.New("slack:network"), &slack.Problem{Code: "ratelimited", Delay: time.Minute}} {
 		for range lapseTries + 2 {
 			try()
 		}
@@ -168,16 +170,18 @@ func TestDeliveryWaitsForNetwork(t *testing.T) {
 		}
 		fail, want := errors.New("slack:network"), "delivery_uncertain"
 		if offline {
-			fail, want = errSlackOffline, "ready"
+			fail, want = slack.ErrOffline, "ready"
 		}
 		now := time.Now()
-		if _, err := deliverOne(context.Background(), c.db, func(context.Context, SlackPost) (Receipt, error) { return Receipt{}, fail }, func() time.Time { return now }); err != nil {
+		if _, err := deliverOne(context.Background(), c.db, func(context.Context, slack.Post) (slack.Receipt, error) { return slack.Receipt{}, fail }, func() time.Time { return now }); err != nil {
 			t.Fatal(err)
 		}
 		if got, _ := c.job(t); got != want {
 			t.Fatal(offline, got)
 		}
-		sent, err := deliverOne(context.Background(), c.db, func(context.Context, SlackPost) (Receipt, error) { return Receipt{OK: true, TS: "1.1"}, nil }, func() time.Time { return now.Add(time.Minute) })
+		sent, err := deliverOne(context.Background(), c.db, func(context.Context, slack.Post) (slack.Receipt, error) {
+			return slack.Receipt{OK: true, TS: "1.1"}, nil
+		}, func() time.Time { return now.Add(time.Minute) })
 		if err != nil || sent != offline {
 			t.Fatal(offline, sent, err)
 		}

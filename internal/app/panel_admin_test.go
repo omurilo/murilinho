@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 type adminCase struct {
@@ -35,7 +36,7 @@ func adminFixture(t *testing.T) *adminCase {
 	panelVerify = func(_ string, e Event) (Event, error) {
 		return Event{"verified": e.Str("candidate") == "certa", "approval_verification": true}, nil
 	}
-	panelSlack = func(string) slackRequest {
+	panelSlack = func(string) slack.Request {
 		return func(_ context.Context, who, method string, p map[string]any) (Event, error) {
 			if c.fail {
 				return nil, errors.New("fora do ar")

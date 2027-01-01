@@ -400,9 +400,9 @@ func planReason(tx *sql.Tx, requester string, in, plan Event) (reason string, ca
 	switch {
 	case in["quer_ver"] == true:
 		return "quem pediu quer ver o plano antes", false, nil
-	case len(stringList(plan["duvidas"])) > 0:
+	case len(base.Strings(plan["duvidas"])) > 0:
 		return "há uma decisão que é de quem pediu", false, nil
-	case len(stringList(plan["sem_volta"])) > 0:
+	case len(base.Strings(plan["sem_volta"])) > 0:
 		return "o plano tem um efeito que não pode ser desfeito", false, nil
 	case strings.TrimSpace(in.Str("incerteza")) != "":
 		habit, err := planHabit(tx, requester, unixNow())

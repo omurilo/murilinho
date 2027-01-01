@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/slack"
 )
 
 func TestRoutineSurvivesFailures(t *testing.T) {
@@ -70,7 +72,9 @@ func TestBadRecordsLeaveTheQueue(t *testing.T) {
 	add(1, "isto não é JSON", "ready", "resposta")
 	add(2, good, "ready", nil)
 	add(3, good, "ready", "resposta")
-	send := func(context.Context, SlackPost) (Receipt, error) { return Receipt{OK: true, TS: "9.1"}, nil }
+	send := func(context.Context, slack.Post) (slack.Receipt, error) {
+		return slack.Receipt{OK: true, TS: "9.1"}, nil
+	}
 	for range 3 {
 		if _, err := deliverOne(context.Background(), db, send, time.Now); err != nil {
 			t.Fatal(err)
@@ -103,7 +107,7 @@ func TestBadRecordsLeaveTheQueue(t *testing.T) {
 	}
 	// A panic while the post is under way may have published it.
 	add(7, good, "ready", "resposta")
-	if _, err := deliverOne(context.Background(), db, func(context.Context, SlackPost) (Receipt, error) { panic("x") }, time.Now); err != nil || state(7) != "delivery_uncertain delivery:invalid" {
+	if _, err := deliverOne(context.Background(), db, func(context.Context, slack.Post) (slack.Receipt, error) { panic("x") }, time.Now); err != nil || state(7) != "delivery_uncertain delivery:invalid" {
 		t.Fatal(state(7), err)
 	}
 }

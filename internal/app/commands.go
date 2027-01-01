@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 const maxWorkers = 1<<31 - 1
@@ -224,7 +225,7 @@ func steer(tx *sql.Tx, id int64, e Event, kind, model string) error {
 			return err
 		}
 	}
-	_, err = tx.Exec("INSERT INTO steering_messages VALUES(?,?,?,?,?,'pending',?,?)", clientMessageID(eventKey(e)), parent, id, kind, model, now, now)
+	_, err = tx.Exec("INSERT INTO steering_messages VALUES(?,?,?,?,?,'pending',?,?)", slack.MessageID(eventKey(e)), parent, id, kind, model, now, now)
 	return err
 }
 func controls(db *sql.DB, parent int64) []Event {

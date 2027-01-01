@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 // The work channel behaves like the bot DM for its owner. Authority always
@@ -104,7 +105,7 @@ func (w *slackWatcher) work(ctx context.Context, deep bool) error {
 	st := base.Map(w.state["work"])
 	if st == nil || st.Str("id") != ch || base.Map(st["threads"]) == nil {
 		// Messages sent before the owner chose the channel are not requests.
-		now := slackStamp(time.Now())
+		now := slack.Stamp(time.Now())
 		st = Event{"id": ch, "last": now, "since": now, "threads": Event{}}
 		w.state["work"] = st
 	}
@@ -127,7 +128,7 @@ func (w *slackWatcher) work(ctx context.Context, deep bool) error {
 	}
 	state := "ok"
 	if err != nil {
-		var problem *slackProblem
+		var problem *slack.Problem
 		if !errors.As(err, &problem) || problem.Delay > 0 {
 			return err
 		}
@@ -155,12 +156,12 @@ func (w *slackWatcher) audience(ctx context.Context, ch string) error {
 		if err != nil {
 			return watchTransient(err)
 		}
-		for _, u := range stringList(r["members"]) {
+		for _, u := range base.Strings(r["members"]) {
 			if u != owner && u != botUser {
 				others++
 			}
 		}
-		next := slackNext(r)
+		next := slack.Next(r)
 		if next == "" || next == p.Str("cursor") {
 			break
 		}

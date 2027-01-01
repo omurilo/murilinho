@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
@@ -68,4 +69,42 @@ func In(s string, a ...string) bool {
 		}
 	}
 	return false
+}
+
+// Clip cuts a text to n letters.
+func Clip(t string, n int) string {
+	r := []rune(t)
+	if len(r) > n {
+		return string(r[:n])
+	}
+	return t
+}
+
+// Save replaces a file at once, so that nobody reads half of it.
+func Save(path string, v any) error {
+	var data []byte
+	var err error
+	if str, ok := v.(string); ok {
+		data = []byte(str)
+	} else {
+		data, err = json.Marshal(v)
+		if err != nil {
+			return err
+		}
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".watch-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }

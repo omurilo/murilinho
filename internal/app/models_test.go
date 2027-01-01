@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 var sampleCodex = []engine.Model{{ID: "gpt-9.2-astra", Name: "GPT-9.2-Astra", Detail: "Capaz"}, {ID: "gpt-9.1-astra", Name: "GPT-9.1-Astra"}, {ID: "gpt-9.1-sol", Name: "GPT-9.1-Sol", Detail: "Rápido"}, {ID: "gpt-9-sol", Name: "GPT-9-Sol"}, {ID: "gpt-9-luna", Name: "GPT-9-Luna"}}
@@ -120,10 +121,10 @@ func TestModelSelection(t *testing.T) {
 				if status != "ready" || reads != 1 {
 					t.Fatal(status, reads)
 				}
-				var post SlackPost
-				if _, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
+				var post slack.Post
+				if _, err := deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 					post = p
-					return Receipt{OK: true, TS: "1777000099.000001"}, nil
+					return slack.Receipt{OK: true, TS: "1777000099.000001"}, nil
 				}, time.Now); err != nil {
 					t.Fatal(err)
 				}

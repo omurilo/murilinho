@@ -1,4 +1,4 @@
-package app
+package slack
 
 import (
 	"context"
@@ -22,9 +22,9 @@ func fakeSlackAPI(t *testing.T, fn func(method string, r *http.Request) (Event, 
 		w.Header().Set("X-OAuth-Scopes", scopes)
 		_ = json.NewEncoder(w).Encode(body)
 	}))
-	old := slackAPI
-	slackAPI = srv.URL + "/"
-	t.Cleanup(func() { slackAPI = old; srv.Close() })
+	old := API
+	API = srv.URL + "/"
+	t.Cleanup(func() { API = old; srv.Close() })
 }
 
 func TestManifestCoversCode(t *testing.T) {
@@ -41,12 +41,12 @@ func TestManifestCoversCode(t *testing.T) {
 	}
 	scopes := base.Map(base.Map(m["oauth_config"])["scopes"])
 	for _, v := range []string{"channels:read", "groups:read", "users:read", "reactions:write", "chat:write"} {
-		if !slices.Contains(stringList(scopes["bot"]), v) {
+		if !slices.Contains(base.Strings(scopes["bot"]), v) {
 			t.Error("missing", v)
 		}
 	}
 	// The owner's credential only reads, apart from messages sent through message.go.
-	for _, v := range stringList(scopes["user"]) {
+	for _, v := range base.Strings(scopes["user"]) {
 		if strings.Contains(v, "write") && !base.In(v, "chat:write", "im:write") {
 			t.Error("write scope for the owner's credential", v)
 		}
@@ -131,10 +131,10 @@ func TestUpdateAppOnlyAdds(t *testing.T) {
 	}
 	features, oauth := base.Map(sent["features"]), base.Map(sent["oauth_config"])
 	scopes := base.Map(oauth["scopes"])
-	if base.Map(features["assistant_view"]).Str("assistant_description") != "antiga" || features.Has("agent_view") || !features.Has("shortcuts") || len(stringList(oauth["redirect_urls"])) != 1 || base.Map(sent["settings"])["org_deploy_enabled"] != true || base.Map(sent["display_information"]).Str("name") != "Existente" {
+	if base.Map(features["assistant_view"]).Str("assistant_description") != "antiga" || features.Has("agent_view") || !features.Has("shortcuts") || len(base.Strings(oauth["redirect_urls"])) != 1 || base.Map(sent["settings"])["org_deploy_enabled"] != true || base.Map(sent["display_information"]).Str("name") != "Existente" {
 		t.Fatal("lost configuration", sent)
 	}
-	if !slices.Contains(stringList(scopes["bot"]), "files:write") || !slices.Contains(stringList(scopes["user"]), "usergroups:read") {
+	if !slices.Contains(base.Strings(scopes["bot"]), "files:write") || !slices.Contains(base.Strings(scopes["user"]), "usergroups:read") {
 		t.Fatal("removed scope")
 	}
 	if again, err := mergeManifest(sent); err != nil || len(again) != 0 {
@@ -148,7 +148,7 @@ func TestUpdateAppOnlyAdds(t *testing.T) {
 func TestMissingScopes(t *testing.T) {
 	root := t.TempDir()
 	for name, v := range map[string]string{"bot_token": "bot", "token": "user"} {
-		if err := saveCredential(root, name, []byte(v)); err != nil {
+		if err := SaveCredential(root, name, []byte(v)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -156,9 +156,9 @@ func TestMissingScopes(t *testing.T) {
 	need := base.Map(base.Map(m["oauth_config"])["scopes"])
 	fakeSlackAPI(t, func(_ string, r *http.Request) (Event, string) {
 		if r.Header.Get("Authorization") == "Bearer bot" {
-			return Event{"ok": true}, strings.Join(stringList(need["bot"])[1:], ", ")
+			return Event{"ok": true}, strings.Join(base.Strings(need["bot"])[1:], ", ")
 		}
-		return Event{"ok": true}, strings.Join(stringList(need["user"]), ",")
+		return Event{"ok": true}, strings.Join(base.Strings(need["user"]), ",")
 	})
 	if got, err := missingScopes(context.Background(), root); err != nil || !slices.Equal(got, []string{"bot app_mentions:read"}) {
 		t.Fatal(got, err)

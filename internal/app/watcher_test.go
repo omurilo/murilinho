@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 func TestWatcherIdentity(t *testing.T) {
@@ -141,7 +142,7 @@ func TestWatcherOptionalScopeAndMissingSelf(t *testing.T) {
 			if method == "search.messages" {
 				searched = true
 			}
-			return nil, &slackProblem{Code: "missing_scope"}
+			return nil, &slack.Problem{Code: "missing_scope"}
 		}
 		switch method {
 		case "conversations.history":

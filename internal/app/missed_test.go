@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/slack"
 )
 
 // A reply sent to an old thread while the bot was down must reach the queue once.
@@ -97,7 +99,7 @@ func TestMissedKeepsCursorOnFailure(t *testing.T) {
 		if method == "search.messages" {
 			return Event{"messages": Event{"matches": []Event{{"channel": Event{"id": botDM}, "ts": "500120.000000", "user": owner, "permalink": "https://x.slack.com/p1?thread_ts=1000.000000"}}}}, nil
 		}
-		return nil, &slackProblem{Code: "internal_error"}
+		return nil, &slack.Problem{Code: "internal_error"}
 	}
 	w, err := newSlackWatcher(root, api, time.Unix(500100, 0))
 	if err != nil {

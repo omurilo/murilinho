@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 // narrator shows what the engine is doing as the thread status. The status is
@@ -36,7 +37,7 @@ func (r Runtime) narrate(e Event) *narrator {
 	return &narrator{open: slackOwnerRequest(e) && ownerHome(channel), every: 2 * time.Second, tail: func() string { return r.behind(conversation) }, set: func(status string) {
 		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
-		_, _ = (Slack{Root: r.Root}).Call(ctx, "assistant.threads.setStatus", Event{"channel_id": channel, "thread_ts": thread, "status": status})
+		_, _ = (slack.Client{Root: r.Root}).Call(ctx, "assistant.threads.setStatus", Event{"channel_id": channel, "thread_ts": thread, "status": status})
 	}}
 }
 

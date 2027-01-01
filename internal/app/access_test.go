@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 const reader, stranger = "UREADER", "USTRANGER"
@@ -157,14 +158,14 @@ func TestReaderApproval(t *testing.T) {
 				place, buttons = botDM, 3
 			}
 			var grant Event
-			ok, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
+			ok, err := deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 				if p.Channel != place || (place == room && p.Thread != "8.1") || len(p.Blocks) != 2 || len(base.Items(p.Blocks[1]["elements"])) != buttons || !strings.Contains(p.Text, cmd) || !strings.Contains(p.Text, "<@"+reader+">") {
 					t.Fatal("wrong approval notice", p.Channel, p.Thread, p.Text)
 				}
 				grant = base.Items(p.Blocks[1]["elements"])[0]
 				grant["block_id"] = p.Blocks[1]["block_id"]
 				grant["action_ts"] = fmt.Sprint(panelNow())
-				return Receipt{OK: true, TS: ts}, nil
+				return slack.Receipt{OK: true, TS: ts}, nil
 			}, time.Now)
 			if err != nil || !ok {
 				t.Fatal("delivery", err)

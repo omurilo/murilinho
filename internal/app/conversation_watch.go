@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 var watchConversation = regexp.MustCompile(`(?is)^acompanhar\s+(thread|dm)(?:\s+(.+))?$`)
@@ -119,7 +120,7 @@ func registerConversation(tx *sql.Tx, id int64, e Event, ch, root string) (strin
 
 // Read an entire interval before advancing the cursor. History is newest
 // first and replies oldest first. Keep only timestamps, never message text.
-func conversationBatch(ctx context.Context, api slackRequest, ch, root, seen string) (string, string, int, string) {
+func conversationBatch(ctx context.Context, api slack.Request, ch, root, seen string) (string, string, int, string) {
 	reader := slackReader{api: api}
 	e := Event{"channel": ch, "user": owner, "kind": "request"}
 	// An MPIM can have a C or G ID. User access still requires the
@@ -128,7 +129,7 @@ func conversationBatch(ctx context.Context, api slackRequest, ch, root, seen str
 		e["_personal_dm"] = true
 	}
 	method := "conversations.replies"
-	p := Event{"channel": ch, "ts": root, "oldest": seen, "latest": slackStamp(time.Now()), "inclusive": false, "limit": 100}
+	p := Event{"channel": ch, "ts": root, "oldest": seen, "latest": slack.Stamp(time.Now()), "inclusive": false, "limit": 100}
 	if root == "" {
 		var verifyErr error
 		verify := func(ctx context.Context, identity, method string, args map[string]any) (Event, error) {
@@ -137,7 +138,7 @@ func conversationBatch(ctx context.Context, api slackRequest, ch, root, seen str
 			return page, err
 		}
 		if !slackVerifyDM(ctx, verify, ch) {
-			if verifyErr != nil && (slackUnanswered(verifyErr) || errors.Is(verifyErr, errSlackOffline)) {
+			if verifyErr != nil && (slack.Unanswered(verifyErr) || errors.Is(verifyErr, slack.ErrOffline)) {
 				return seen, "", 0, "unavailable"
 			}
 			return seen, "", 0, "unverified_dm"
@@ -173,7 +174,7 @@ func conversationBatch(ctx context.Context, api slackRequest, ch, root, seen str
 				first = ts
 			}
 		}
-		cursor := slackNext(page)
+		cursor := slack.Next(page)
 		if cursor == "" && page["has_more"] != true {
 			return newest, first, len(unique), ""
 		}

@@ -5,10 +5,12 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"murilinho/internal/slack"
 )
 
 func TestReviewNoticeOwnerOnly(t *testing.T) {
-	post := SlackPost{Channel: "COTHER", Thread: "1.2", Text: "aviso"}
+	post := slack.Post{Channel: "COTHER", Thread: "1.2", Text: "aviso"}
 	for name, c := range map[string]struct {
 		channel, refusal, sentTo string
 		ephemeral, limited       bool
@@ -19,20 +21,20 @@ func TestReviewNoticeOwnerOnly(t *testing.T) {
 		"rate limit keeps the notice queued": {channel: "COTHER", refusal: "ratelimited", ephemeral: true, limited: true},
 	} {
 		var asked Event
-		var sent []SlackPost
+		var sent []slack.Post
 		call := func(_ context.Context, method string, p map[string]any) (Event, error) {
 			if method != "chat.postEphemeral" {
 				t.Fatal(name, method)
 			}
 			asked = p
 			if c.refusal != "" {
-				return nil, &slackProblem{Code: c.refusal}
+				return nil, &slack.Problem{Code: c.refusal}
 			}
 			return Event{"ok": true}, nil
 		}
-		send := func(_ context.Context, p SlackPost) (Receipt, error) {
+		send := func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 			sent = append(sent, p)
-			return Receipt{OK: true, TS: "9.9"}, nil
+			return slack.Receipt{OK: true, TS: "9.9"}, nil
 		}
 		p := post
 		p.Channel = c.channel
@@ -58,9 +60,9 @@ func TestReviewNoticeOwnerOnly(t *testing.T) {
 	}
 	// A failure Slack did not answer leaves the outcome uncertain: no second copy.
 	fail := func(context.Context, string, map[string]any) (Event, error) { return nil, errors.New("timeout") }
-	got, err := reviewNotice(context.Background(), fail, func(context.Context, SlackPost) (Receipt, error) {
+	got, err := reviewNotice(context.Background(), fail, func(context.Context, slack.Post) (slack.Receipt, error) {
 		t.Fatal("sent")
-		return Receipt{}, nil
+		return slack.Receipt{}, nil
 	}, Event{}, post)
 	if err == nil || got.OK {
 		t.Fatal(got, err)

@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/release"
+	"murilinho/internal/slack"
 )
 
 func updateStatus(tx *sql.Tx, root string) string {
@@ -53,7 +54,7 @@ func updateCommand(tx *sql.Tx, root, cmd string) (string, error) {
 func (r Runtime) updateNotice(ctx context.Context, msg string) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	_, _ = (Slack{Root: r.Root}).Call(ctx, "chat.postMessage", Event{"channel": botDM, "text": msg, "unfurl_links": false, "unfurl_media": false})
+	_, _ = (slack.Client{Root: r.Root}).Call(ctx, "chat.postMessage", Event{"channel": botDM, "text": msg, "unfurl_links": false, "unfurl_media": false})
 }
 
 type updatePlan struct{ action, channel, mode, last, previous, digest string }

@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 // A reminder brings one of the owner's requests back to the queue at a chosen
@@ -85,7 +86,7 @@ func (m messenger) remind(in Event, now time.Time) (string, error) {
 	case base.Sensitive.MatchString(note) || credentialShape.MatchString(note):
 		return "", errors.New("A anotação parece conter uma credencial. Nada foi agendado.")
 	}
-	chain := int(slackTime(obj(m.origin["_reminder"])["chain"])) + 1
+	chain := int(slack.Time(obj(m.origin["_reminder"])["chain"])) + 1
 	if chain > reminderChain {
 		return "", fmt.Errorf("Este pedido já voltou %d vezes. Pergunte ao proprietário se deve continuar.", reminderChain)
 	}

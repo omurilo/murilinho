@@ -14,24 +14,25 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 func fileServer(t *testing.T, h http.HandlerFunc) string {
 	t.Helper()
 	srv := httptest.NewServer(h)
-	old := slackFileURL
-	slackFileURL = func(raw string) bool { return strings.HasPrefix(raw, srv.URL+"/") }
-	t.Cleanup(func() { slackFileURL = old; srv.Close() })
+	old := slack.FileURL
+	slack.FileURL = func(raw string) bool { return strings.HasPrefix(raw, srv.URL+"/") }
+	t.Cleanup(func() { slack.FileURL = old; srv.Close() })
 	return srv.URL
 }
 
 func TestFileHost(t *testing.T) {
 	for _, u := range []string{"http://files.slack.com/x", "https://files.slack.com.evil.test/x", "https://evil.test/files.slack.com", "https://files.slack.com@intruso/x", "https://files.slack.com:8443/x", ""} {
-		if slackFileURL(u) {
+		if slack.FileURL(u) {
 			t.Error("credential would leave Slack", u)
 		}
 	}
-	if !slackFileURL("https://files.slack.com/files-pri/T-F/download/a.pdf") {
+	if !slack.FileURL("https://files.slack.com/files-pri/T-F/download/a.pdf") {
 		t.Fatal("Slack host refused")
 	}
 	for in, want := range map[string]string{"../../etc/passwd": "_.._etc_passwd", ".env": "env", "rela tório.pdf": "rela tório.pdf", "a/b\\c\n.txt": "a_b_c_.txt", "": "arquivo", "--x": "x"} {
@@ -59,7 +60,7 @@ func TestDownloadFiles(t *testing.T) {
 		_, _ = io.WriteString(w, "conteudo")
 	})
 	root := t.TempDir()
-	if err := saveCredential(root, "bot_token", []byte("segredo-do-bot")); err != nil { // ggignore
+	if err := slack.SaveCredential(root, "bot_token", []byte("segredo-do-bot")); err != nil { // ggignore
 		t.Fatal(err)
 	}
 	e := Event{"files": []any{
@@ -81,7 +82,7 @@ func TestDownloadFiles(t *testing.T) {
 		}
 		return Event{"file": Event{"id": "F6", "name": "completo", "url_private": site + "/ok"}}, nil
 	}
-	got, err := Slack{Root: root}.downloadFiles(context.Background(), api, 7, files)
+	got, err := downloadFiles(context.Background(), slack.Client{Root: root}, api, 7, files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,11 +110,11 @@ func TestDownloadFiles(t *testing.T) {
 func TestDownloadLimit(t *testing.T) {
 	site := fileServer(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "123456789") })
 	root := t.TempDir()
-	if err := saveCredential(root, "bot_token", []byte("x")); err != nil {
+	if err := slack.SaveCredential(root, "bot_token", []byte("x")); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(root, "f")
-	if _, err := (Slack{Root: root}).fetchFile(context.Background(), site+"/f", "", path, 8); err == nil || base.Exists(path) {
+	if _, err := (slack.Client{Root: root}).FetchFile(context.Background(), site+"/f", "", path, 8); err == nil || base.Exists(path) {
 		t.Fatal("kept a truncated file", err)
 	}
 }
@@ -249,7 +250,7 @@ func TestSendFiles(t *testing.T) {
 		t.Fatal("sent twice")
 	}
 	queue("c", "done")
-	complete = &slackProblem{Code: "ratelimited", Delay: time.Minute}
+	complete = &slack.Problem{Code: "ratelimited", Delay: time.Minute}
 	if run(); state() != "pending" {
 		t.Fatal(state())
 	}
@@ -264,7 +265,7 @@ func TestSendFiles(t *testing.T) {
 		t.Fatal("repeated an uncertain publication")
 	}
 	queue("d", "done")
-	complete = &slackProblem{Code: "not_in_channel"}
+	complete = &slack.Problem{Code: "not_in_channel"}
 	if run(); state() != "failed" || calls[len(calls)-1] != "chat.postMessage" {
 		t.Fatal(state(), calls)
 	}

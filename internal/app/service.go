@@ -20,6 +20,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
+	"murilinho/internal/slack"
 )
 
 func recoverJobs(db *sql.DB) error {
@@ -109,14 +110,14 @@ func (r Runtime) intake() error {
 		return nil
 	})
 }
-func (r Runtime) deliver(ctx context.Context, s Slack) error {
-	var post SlackPost
-	ok, err := deliverOne(ctx, r.DB, func(ctx context.Context, p SlackPost) (Receipt, error) { post = p; return s.Send(ctx, p) }, time.Now)
+func (r Runtime) deliver(ctx context.Context, s slack.Client) error {
+	var post slack.Post
+	ok, err := deliverOne(ctx, r.DB, func(ctx context.Context, p slack.Post) (slack.Receipt, error) { post = p; return s.Send(ctx, p) }, time.Now)
 	if err != nil || !ok {
 		return err
 	}
 	var state, outcome, raw, reply string
-	err = r.DB.QueryRow("SELECT j.status,coalesce(o.outcome,''),coalesce(j.input_events,json_array(json(j.event))),j.response FROM jobs j LEFT JOIN review_outcomes o ON o.job_id=j.id WHERE j.id=?", post.jobID).Scan(&state, &outcome, &raw, &reply)
+	err = r.DB.QueryRow("SELECT j.status,coalesce(o.outcome,''),coalesce(j.input_events,json_array(json(j.event))),j.response FROM jobs j LEFT JOIN review_outcomes o ON o.job_id=j.id WHERE j.id=?", post.Job).Scan(&state, &outcome, &raw, &reply)
 	if err != nil {
 		return err
 	}
@@ -202,7 +203,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		frontWG.Add(1)
 		go func() { defer frontWG.Done(); r.keep(front, name, delay, fn) }()
 	}
-	s := Slack{Root: r.Root}
+	s := slack.Client{Root: r.Root}
 	if _, err := keepCredentials(r.Root); err != nil {
 		fmt.Fprintf(os.Stderr, "%s pasta de credenciais: %s\n", time.Now().Format(time.RFC3339), base.SafeText(err.Error(), 200))
 	}
@@ -229,18 +230,18 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 	if _, err = r.DB.Exec("UPDATE job_files SET status='uncertain' WHERE status='sending'"); err != nil {
 		return err
 	}
-	routine("arquivos", time.Second, func() error { return r.sendFiles(ctx, s.request) })
+	routine("arquivos", time.Second, func() error { return r.sendFiles(ctx, s.Do) })
 	routine("limpeza", 6*time.Hour, func() error { return r.cleanFiles(time.Now()) })
 	routine("backup", 10*time.Minute, func() error { return r.upkeep(front, time.Now()) })
 	routine("avisos", time.Second, func() error { return r.notify(ctx, s) })
 	routine("paralelo", time.Second, func() error { return r.offer(ctx, s.Call) })
 	routine("espera", 20*time.Second, func() error { return r.showWaits(front, s.Call, unixNow()) })
-	routine("prazos", 2*time.Second, func() error { return r.lapse(ctx, s.request) })
-	routine("aprovacoes", time.Second, func() error { return r.settle(ctx, s.request) })
+	routine("prazos", 2*time.Second, func() error { return r.lapse(ctx, s.Do) })
+	routine("aprovacoes", time.Second, func() error { return r.settle(ctx, s.Do) })
 	routine("versao-anterior", 2*time.Second, r.reapRetired)
 	if watch {
-		routine("slack", time.Second, func() error { return s.Watch(front, r.DB) })
-		routine("conversas", 15*time.Second, func() error { return r.checkConversation(front, s.request) })
+		routine("slack", time.Second, func() error { return watchSlack(front, s, r.DB) })
+		routine("conversas", 15*time.Second, func() error { return r.checkConversation(front, s.Do) })
 		routine("prs", 10*time.Second, func() error { return r.checkPR(front, readPR) })
 		if runtime.GOOS == "linux" && installKind(r.Root) == "local" {
 			routine("escuta", time.Second, func() error {
@@ -316,7 +317,7 @@ func validateIdentity(ctx context.Context, root string, db *sql.DB) error {
 	if err := loadIdentity(root); err != nil {
 		return err
 	}
-	s := Slack{Root: root}
+	s := slack.Client{Root: root}
 	bot, err := s.Call(ctx, "auth.test", nil)
 	if err != nil {
 		return errors.New("bot Slack indisponível")
@@ -328,7 +329,7 @@ func validateIdentity(ctx context.Context, root string, db *sql.DB) error {
 	}
 	return nil
 }
-func dmContext(ctx context.Context, db *sql.DB, s Slack, args []string) error {
+func dmContext(ctx context.Context, db *sql.DB, s slack.Client, args []string) error {
 	if len(args) != 2 {
 		return errors.New("uso: dm-context PEDIDO PÁGINA")
 	}
@@ -340,7 +341,7 @@ func dmContext(ctx context.Context, db *sql.DB, s Slack, args []string) error {
 	if json.Unmarshal([]byte(raw), &e) != nil || json.Unmarshal([]byte(args[1]), &page) != nil || !slackPersonal(e) {
 		return errors.New("pedido de DM inválido")
 	}
-	result, err := s.DMPage(ctx, e, page.Str("cursor"), page.Str("boundary"))
+	result, err := dmPage(ctx, s, e, page.Str("cursor"), page.Str("boundary"))
 	if err != nil {
 		return err
 	}

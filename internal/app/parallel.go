@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 // A message that arrives after the steering window, while the same thread is
@@ -108,7 +109,7 @@ func parallelClick(ctx context.Context, db *sql.DB, p Event) (bool, string) {
 	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != v || a.Str("block_id") != "parallel_"+v || !run && a.Str("action_id") != "parallel_wait" {
 		return false, ""
 	}
-	if age := panelNow() - slackTime(a["action_ts"]); !(age >= -30 && age <= 120) {
+	if age := panelNow() - slack.Time(a["action_ts"]); !(age >= -30 && age <= 120) {
 		return false, ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
@@ -154,7 +155,7 @@ var dismissQuestion = func(ctx context.Context, link string) {
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if resp, err := slackHTTP.Do(req); err == nil {
+	if resp, err := slack.HTTP.Do(req); err == nil {
 		resp.Body.Close()
 	}
 }

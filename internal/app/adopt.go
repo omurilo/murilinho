@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 // Enroll the existing controller during the authorized run. No service is
@@ -39,7 +40,7 @@ func enrollLegacy(ctx context.Context, root string, args []string) error {
 	if err != nil {
 		return err
 	}
-	s := Slack{Root: root}
+	s := slack.Client{Root: root}
 	u, err := s.UserRead(ctx, "auth.test", nil)
 	if err != nil || u.Str("user_id") != uid {
 		return errors.New("proprietário incompatível")

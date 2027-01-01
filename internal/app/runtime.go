@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/slack"
 )
 
 //go:embed assets/schema.sql
@@ -119,7 +120,7 @@ type profileSlack interface {
 }
 
 func setup(ctx context.Context, root string) error {
-	return setupWith(ctx, root, Slack{Root: root})
+	return setupWith(ctx, root, slack.Client{Root: root})
 }
 func setupWith(ctx context.Context, root string, s profileSlack) error {
 	bot, err := s.Call(ctx, "auth.test", nil)
@@ -207,7 +208,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 			return err
 		}
 	}
-	if err = watchSave(path, id); err != nil {
+	if err = base.Save(path, id); err != nil {
 		return err
 	}
 	file, err := os.OpenFile(filepath.Join(root, "PERSONA.md"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)

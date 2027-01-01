@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 func TestNativeSlackButtons(t *testing.T) {
@@ -52,7 +53,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			}
 			const ts = "1777000000.000001"
 			var button Event
-			ok, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
+			ok, err := deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 				if p.Channel != place || (place != botDM && p.Thread != "8.1") || len(p.Blocks) != 2 || p.Blocks[0].Str("type") != "rich_text" || len(p.Plain) != 2 || !strings.Contains(p.Text, "echo private-action") {
 					t.Fatal("invalid DM")
 				}
@@ -68,7 +69,7 @@ func TestNativeSlackButtons(t *testing.T) {
 				button = base.Items(p.Blocks[1]["elements"])[index]
 				button["block_id"] = p.Blocks[1]["block_id"]
 				button["action_ts"] = fmt.Sprint(panelNow())
-				return Receipt{OK: true, TS: ts}, nil
+				return slack.Receipt{OK: true, TS: ts}, nil
 			}, time.Now)
 			if err != nil || !ok {
 				t.Fatal("delivery", err)

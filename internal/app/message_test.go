@@ -18,6 +18,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/slack"
 )
 
 type sentCall struct {
@@ -40,13 +41,13 @@ func messageFixture(t *testing.T, mode string) (*messenger, *[]sentCall, *[]Even
 			return Event{"user": Event{"real_name": "Maria Teste"}}, nil
 		case "conversations.info":
 			if p["channel"] == "DSEMDONO01" {
-				return nil, &slackProblem{Code: "channel_not_found"}
+				return nil, &slack.Problem{Code: "channel_not_found"}
 			}
 			return Event{"channel": Event{"name": "geral", "user": "UMARIA001"}}, nil
 		case "conversations.open":
 			return Event{"channel": Event{"id": "DABERTA01"}}, nil
 		case "chat.getPermalink":
-			return nil, &slackProblem{Code: "missing_scope"}
+			return nil, &slack.Problem{Code: "missing_scope"}
 		}
 		return Event{"ok": true, "ts": "1700000000.000001"}, nil
 	}
@@ -71,7 +72,7 @@ func TestMessageSend(t *testing.T) {
 		t.Fatal(out, err, len(*asked), sent)
 	}
 	p := sent[0].params
-	if sent[0].identity != "bot_token" || p["channel"] != "DABERTA01" || p["text"] != "oi" || p["thread_ts"] != "1700000000.000009" || p["client_msg_id"] != clientMessageID("outgoing:3") {
+	if sent[0].identity != "bot_token" || p["channel"] != "DABERTA01" || p["text"] != "oi" || p["thread_ts"] != "1700000000.000009" || p["client_msg_id"] != slack.MessageID("outgoing:3") {
 		t.Fatal(sent)
 	}
 	// The conversation is opened only after the approval.
@@ -148,19 +149,19 @@ func TestMessageRefusals(t *testing.T) {
 }
 
 func TestMessageProblem(t *testing.T) {
-	for _, err := range []error{errors.New("slack:network"), errors.New("slack:http_error"), &slackProblem{Code: "internal_error"}} {
+	for _, err := range []error{errors.New("slack:network"), errors.New("slack:http_error"), &slack.Problem{Code: "internal_error"}} {
 		if s := messageProblem(err).Error(); !strings.Contains(s, "pode ter saído") {
 			t.Error(err, s)
 		}
 	}
-	for _, err := range []error{errors.New("slack:credential_unavailable"), &slackProblem{Code: "not_in_channel"}} {
+	for _, err := range []error{errors.New("slack:credential_unavailable"), &slack.Problem{Code: "not_in_channel"}} {
 		if s := messageProblem(err).Error(); !strings.Contains(s, "Nada foi enviado") {
 			t.Error(err, s)
 		}
 	}
-	s := Slack{Root: t.TempDir()}
+	s := slack.Client{Root: t.TempDir()}
 	for _, method := range []string{"conversations.history", "chat.delete", "files.delete"} {
-		if _, err := s.request(context.Background(), "token_send", method, nil); err == nil || err.Error() != "slack:invalid_scope" {
+		if _, err := s.Do(context.Background(), "token_send", method, nil); err == nil || err.Error() != "slack:invalid_scope" {
 			t.Error(method, err)
 		}
 	}
@@ -194,7 +195,7 @@ func TestMessageFind(t *testing.T) {
 	m, _, _ := messageFixture(t, modeRisk)
 	m.api = func(_ context.Context, _, method string, p map[string]any) (Event, error) {
 		if method != "users.list" {
-			return nil, &slackProblem{Code: "missing_scope"}
+			return nil, &slack.Problem{Code: "missing_scope"}
 		}
 		if p["cursor"] == nil {
 			return Event{"members": []any{Event{"id": "UJOAO00001", "real_name": "João Teste"}, Event{"id": "UANTIGO001", "real_name": "João Antigo", "deleted": true}}, "response_metadata": Event{"next_cursor": "b"}}, nil
@@ -327,7 +328,7 @@ func TestMessageDelete(t *testing.T) {
 		case "conversations.replies":
 			return Event{"messages": []any{map[string]any{"ts": p["ts"], "text": "x"}}}, nil
 		case "chat.delete":
-			return nil, &slackProblem{Code: "cant_delete_message"}
+			return nil, &slack.Problem{Code: "cant_delete_message"}
 		}
 		return Event{"channel": Event{"name": "geral"}}, nil
 	}
@@ -418,7 +419,7 @@ func TestMessageFile(t *testing.T) {
 		case "files.getUploadURLExternal":
 			return Event{"ok": true, "file_id": "F1", "upload_url": server + "/up"}, nil
 		case "files.completeUploadExternal":
-			return nil, &slackProblem{Code: "not_in_channel"}
+			return nil, &slack.Problem{Code: "not_in_channel"}
 		}
 		return inner(ctx, identity, method, p)
 	}
