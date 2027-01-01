@@ -19,10 +19,12 @@ import (
 type ProviderRequest struct {
 	Root, Motor, Model, Session, Prompt string
 	ReadOnly                            bool
-	Reader                              bool   // delegated request: consult only, every action reaches the controller
-	Builder                             bool   // delegated request that may also change code; always with Reader
-	Subagents                           string // model of Claude's subagents, empty keeps the model of the request
-	Investigation                       bool   // context-only background task, no tools or durable session
+	Reader                              bool                       // delegated request: consult only, every action reaches the controller
+	Builder                             bool                       // delegated request that may also change code; always with Reader
+	Subagents                           string                     // model of Claude's subagents, empty keeps the model of the request
+	Agents                              string                     // definitions of Claude's own subagents, as JSON
+	Refuse                              func(string, Event) string // why an action is out of the way of working, without ending the run
+	Investigation                       bool                       // context-only background task, no tools or durable session
 	Permission                          string
 	Auto                                func(string, Event) bool // policy decision, before asking the owner
 	Observe                             func(Event) error
@@ -318,6 +320,9 @@ func providerArgs(r ProviderRequest) []string {
 			}
 			if len(r.Messages) > 0 {
 				args = append(args, "--mcp-config", jsonText(Event{"mcpServers": Event{messageServer: Event{"type": "stdio", "command": r.Messages[0], "args": r.Messages[1:], "timeout": messageWait.Milliseconds(), "alwaysLoad": true}}}))
+			}
+			if r.Agents != "" {
+				args = append(args, "--agents", r.Agents)
 			}
 			args = append(args, "--permission-prompts", "host", "--permission-prompt-tool", "stdio", "--settings", claudeAskSettings)
 		}

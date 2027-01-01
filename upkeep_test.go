@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,7 @@ func TestMigrate(t *testing.T) {
 	// A broken step leaves its number and its changes out.
 	bad := append(append([]string{}, migrations...), "ALTER TABLE jobs ADD COLUMN nova TEXT; SELECT * FROM inexistente")
 	time.Sleep(1100 * time.Millisecond) // the name of the copy has seconds
-	if err := migrate(db, bad); err == nil || !strings.Contains(err.Error(), "migração 3") {
+	if err := migrate(db, bad); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("migração %d", len(bad))) {
 		t.Fatal(err)
 	}
 	if v, _ := schemaVersion(db); v != len(migrations) || upkeepCount(t, db, "SELECT count(*) FROM pragma_table_info('jobs') WHERE name='nova'") != 0 || upkeepCount(t, db, "SELECT count(*) FROM jobs") != 1 {

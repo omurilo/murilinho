@@ -136,7 +136,14 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		}
 		return fmt.Sprintf("Steering %s · janela de %s segundos.", map[string]string{"1": "ligado", "0": "desligado"}[getConf(tx, "steering_enabled", "1")], getConf(tx, "steering_window_seconds", "30")), nil
 	}
-	if keyType == "model" || keyType == "submodel" {
+	if keyType == "specialist" {
+		root, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		return specialistCommand(tx, root, id, e, m[1])
+	}
+	if keyType == "model" || keyType == "submodel" || keyType == "planmodel" {
 		return modelRequest(tx, id, e, keyType, m)
 	}
 	return "", nil

@@ -166,6 +166,27 @@ Quando o Claude responde com subagentes ainda rodando, o pedido continua aberto:
 
 A execução para depois de 30 minutos sem nenhum evento do motor, ou de 3 horas no total. O tempo esperando aprovação do dono não conta. Consultas em paralelo têm limite total de 30 minutos. A causa é `run:time_limit`, que pode se repetir sem travar a retomada, e o aviso traz o botão **Continuar** (`timelimit.go`), que recoloca o pedido na fila sem conceder permissão.
 
+### Trabalhos e especialistas
+
+Um pedido é uma mensagem. Um trabalho é o que foi pedido como um todo e atravessa vários pedidos da mesma thread. Quem o conduz é um especialista: fases em ordem, o que fecha cada uma e um roteiro de como agir. Os cinco que vêm prontos estão em `especialistas.md`, e o perfil pode trocar ou acrescentar outros em `especialistas/NOME.md`, no mesmo formato.
+
+O motor abre o trabalho quando o pedido tem mais de uma etapa, e conduz pelas ferramentas `trabalho_abrir`, `trabalho_plano` e `trabalho_fase`. O estado fica no controlador (`specialist_work.go`), que confere o que dá para conferir:
+
+| Prova da fase | Como fecha |
+| --- | --- |
+| `texto` | Palavra do motor. O painel mostra como declarado |
+| `plano` | Plano registrado e, quando é o caso, aprovado |
+| `revisao` | O agente `revisor` rodou nesta fase. No Codex, que não tem esse agente, vale como declarado |
+| `pr` | PR aberta com CI verde, lida com `gh` |
+| `merge` | PR mergeada, lida com `gh` |
+| `dono` | Quem pediu respondeu depois que a fase começou |
+
+**Plano.** O modelo do pedido planeja, ou o agente `planejador`, quando `modelo planejamento` indica um mais forte. Os subagentes executam com o modelo deles. O plano segue sem pergunta, a menos que haja uma dúvida que só quem pediu resolve, um efeito sem volta ou um pedido para ver antes. O motor também pode mostrar por cautela. Nesse caso o controlador aprende: depois de cinco planos assim nos últimos 30 dias, com quatro aprovados sem mudança, ele para de mostrar por cautela.
+
+**Fim da resposta.** Se o motor responde com o trabalho pela metade e sem dizer o que espera, ele ganha mais um turno para continuar ou registrar a espera (`settle`, em `specialist_run.go`). É só um por pedido.
+
+**Permissões.** Trabalho, fase e plano aprovado não liberam nenhuma ação. Um especialista que só lê tem a edição de arquivos do projeto recusada no Claude. Cada pessoa tem os seus trabalhos na thread, e quem tem acesso delegado só usa os especialistas que o campo `delegado` permite. O operador é só do dono.
+
 ### O que leva a revisão
 
 O programa do motor é procurado no `PATH` e nas pastas conhecidas, inclusive dentro do app do ChatGPT (`engine_path.go`). O aviso de falha separa motor não encontrado, que não iniciou, que fechou no meio e execução interrompida.
@@ -195,6 +216,7 @@ SQLite em `engine.sqlite3`, modo WAL, driver `modernc.org/sqlite` (sem CGO). O e
 | Autorizações | `task_authorizations`, `authorization_versions`, `authorization_events`, `authorization_audit` |
 | Acessos delegados | `access_grants`, `access_audit` |
 | Saídas | `outgoing_messages`, `job_files` |
+| Trabalhos | `works`, `work_phases`, `work_events` |
 | Configuração | `config`, `panel_audit` |
 
 Chaves mais usadas de `config`: `motor`, `workers`, `permission_mode`, `approval_minutes`, `command_gate`, `steering_enabled`, `steering_window_seconds`, `work_channel`, `monitor_port`, `update_mode`, `update_channel`, `offset` e `go_identity`.

@@ -26,28 +26,41 @@ const (
 	codexFallback = "gpt-6.2-sol" // used only while the list was never read
 	pendingModels = "\x00models"  // answered in the background, see completeModels
 	modelsShown   = 20
-	subagents     = "claude:sub" // where the choice for Claude's subagents is kept
+	subagents     = "claude:sub"  // where the choice for Claude's subagents is kept
+	planners      = "claude:plan" // and the one for the plan of a work
 )
 
 // modelEngine tells which engine lists the models of a choice.
 func modelEngine(slot string) string {
-	if slot == subagents {
+	if helper(slot) {
 		return "claude"
 	}
 	return slot
 }
 
+// helper reports a choice for part of the work of a request, not for all of it.
+func helper(slot string) bool { return slot == subagents || slot == planners }
+
+// helperWords names a helper choice in a reply and in its command.
+func helperWords(slot string) (who, command string) {
+	if slot == planners {
+		return "do planejamento", "modelo planejamento"
+	}
+	return "dos subagentes", "modelo subagentes"
+}
+
 // modelTarget reads a model command. The groups follow modelCommand: name in 2
 // or 4, scope in 3.
 func modelTarget(key, motor string, m []string) (string, []string) {
-	if key != "submodel" {
+	slot := map[string]string{"submodel": subagents, "planmodel": planners}[key]
+	if slot == "" {
 		return motor, m
 	}
 	name, scope := m[1], m[2]
 	if scope == "" && (name == "aqui" || name == "sempre") {
 		name, scope = "", name
 	}
-	return subagents, []string{m[0], "", name, scope, ""}
+	return slot, []string{m[0], "", name, scope, ""}
 }
 
 // subagentModel is empty when nobody chose: subagents then use the model of
@@ -57,6 +70,14 @@ func subagentModel(q rowQuery, conversation, motor string) string {
 		return ""
 	}
 	return runModel(q, motor, topicModel(q, conversation, subagents))
+}
+
+// plannerModel is empty when nobody chose: the request then plans by itself.
+func plannerModel(q rowQuery, conversation, motor string) string {
+	if motor != "claude" {
+		return ""
+	}
+	return runModel(q, motor, topicModel(q, conversation, planners))
 }
 
 var modelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,99}$`)
@@ -245,7 +266,7 @@ func runModel(q rowQuery, motor, chosen string) string {
 func modelLabel(q rowQuery, slot, chosen string) string {
 	motor := modelEngine(slot)
 	id := runModel(q, motor, chosen)
-	if id == "" && slot == subagents {
+	if id == "" && helper(slot) {
 		return "o mesmo do pedido"
 	}
 	if id == "" {
@@ -263,12 +284,13 @@ func modelStatus(q rowQuery, conversation, motor string) string {
 	var general string
 	_ = q.QueryRow("SELECT value FROM config WHERE key=?", "model_"+motor).Scan(&general)
 	here, next := modelLabel(q, motor, topicModel(q, conversation, motor)), modelLabel(q, motor, general)
-	if motor == subagents {
-		return fmt.Sprintf("Subagentes do motor claude\nNesta conversa: %s\nPadrão geral: %s\nEnvie modelo subagentes para ver a lista.", here, next)
+	if helper(motor) {
+		who, command := helperWords(motor)
+		return fmt.Sprintf("Modelo %s no motor claude\nNesta conversa: %s\nPadrão geral: %s\nEnvie %s para ver a lista.", who, here, next, command)
 	}
 	out := fmt.Sprintf("Motor %s\nNesta conversa: %s\nNovos pedidos: %s", motor, here, next)
 	if motor == "claude" {
-		out += "\nSubagentes nesta conversa: " + modelLabel(q, subagents, topicModel(q, conversation, subagents))
+		out += "\nSubagentes nesta conversa: " + modelLabel(q, subagents, topicModel(q, conversation, subagents)) + "\nPlanejamento nesta conversa: " + modelLabel(q, planners, topicModel(q, conversation, planners))
 	}
 	return out + "\nEnvie modelos para ver a lista."
 }
@@ -286,8 +308,9 @@ func chooseModel(tx *sql.Tx, job int64, e Event, motor, id string, always bool) 
 		if err != nil {
 			return "", err
 		}
-		if motor == subagents {
-			return fmt.Sprintf("Modelo dos subagentes no motor claude: %s. Conversas com escolha própria não mudam. Um pedido em andamento termina com o modelo atual.", modelLabel(tx, motor, id)), nil
+		if helper(motor) {
+			who, _ := helperWords(motor)
+			return fmt.Sprintf("Modelo %s no motor claude: %s. Conversas com escolha própria não mudam. Um pedido em andamento termina com o modelo atual.", who, modelLabel(tx, motor, id)), nil
 		}
 		return fmt.Sprintf("Modelo dos novos pedidos no motor %s: %s. Conversas com escolha própria não mudam.", motor, modelLabel(tx, motor, id)), nil
 	}
@@ -305,8 +328,9 @@ func chooseModel(tx *sql.Tx, job int64, e Event, motor, id string, always bool) 
 		}
 	}
 	chosen := topicModel(tx, key, motor)
-	if motor == subagents {
-		return fmt.Sprintf("Modelo dos subagentes desta conversa no motor claude: %s. Um pedido em andamento termina com o modelo atual.", modelLabel(tx, motor, chosen)), nil
+	if helper(motor) {
+		who, _ := helperWords(motor)
+		return fmt.Sprintf("Modelo %s desta conversa no motor claude: %s. Um pedido em andamento termina com o modelo atual.", who, modelLabel(tx, motor, chosen)), nil
 	}
 	if _, err := tx.Exec("UPDATE jobs SET model=? WHERE conversation=? AND motor=? AND status IN ('pending','retry_wait','held_upgrade')", chosen, key, motor); err != nil {
 		return "", err
@@ -328,6 +352,8 @@ var modelCommand = regexp.MustCompile(`^(?:/?(modelos?)|/?modelo\s+([a-z0-9][a-z
 
 // The groups are: name and scope.
 var subagentCommand = regexp.MustCompile(`^/?modelo\s+(?:dos\s+)?subagentes?(?:\s+([a-z0-9][a-z0-9._:\[\]-]{0,99}|padr[aã]o))?(?:\s+(aqui|sempre))?$`)
+
+var plannerCommand = regexp.MustCompile(`^/?modelo\s+(?:d[oe]\s+)?(?:planejamento|plano)(?:\s+([a-z0-9][a-z0-9._:\[\]-]{0,99}|padr[aã]o))?(?:\s+(aqui|sempre))?$`)
 
 // A choice in the root of the DM has no conversation to apply to, so it means
 // the next requests. Inside a thread it means that thread.
@@ -356,9 +382,10 @@ func modelChoices(list []engineModel, motor, current string, always bool) (strin
 	}
 	command := "modelo"
 	out := fmt.Sprintf("Modelos do motor %s disponíveis na sua conta\nEm uso: %s\nToque para usar %s.", motor, current, where)
-	if motor == subagents {
-		command = "modelo subagentes"
-		out = fmt.Sprintf("Modelos para os subagentes do motor claude\nEm uso: %s\nToque para usar %s.", current, strings.Replace(where, "nos novos pedidos", "em todas as conversas", 1))
+	if helper(motor) {
+		var who string
+		who, command = helperWords(motor)
+		out = fmt.Sprintf("Modelos %s no motor claude\nEm uso: %s\nToque para usar %s.", who, current, strings.Replace(where, "nos novos pedidos", "em todas as conversas", 1))
 	}
 	var items []Event
 	for i, m := range list {
@@ -392,7 +419,7 @@ func (r Runtime) completeModels(ctx context.Context, read modelLister) error {
 	}
 	e, ok := parseEvent([]byte(raw))
 	if ok {
-		if key, _ := matchCommand(commandText(e)); key == "submodel" {
+		if key, _ := matchCommand(commandText(e)); key == "submodel" || key == "planmodel" {
 			motor = "claude" // even while Codex is the current engine
 		}
 	}
@@ -430,7 +457,7 @@ func commandText(e Event) string {
 
 func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engineModel) (string, []Event, error) {
 	key, m := matchCommand(commandText(e))
-	if key != "model" && key != "submodel" {
+	if key != "model" && key != "submodel" && key != "planmodel" {
 		return "Comando inválido.", nil, nil
 	}
 	slot, m := modelTarget(key, motor, m)
@@ -465,7 +492,7 @@ func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engineModel
 	for _, other := range []string{"codex", "claude"} {
 		if _, ok := findModel(knownModels(tx, other), name); ok && other != motor {
 			hint = " Ele é do motor " + other + ": envie motor " + other + " antes."
-			if slot == subagents {
+			if helper(slot) {
 				hint = " A escolha vale só para modelos do Claude."
 			}
 		}

@@ -22,6 +22,7 @@ type attempt struct {
 	cause                      string // why it stops for review, empty when it went well
 	voice                      *narrator
 	gate                       *commandGate
+	works                      *workDesk // nil when the request does not use works
 }
 
 type engineResult struct {
@@ -47,6 +48,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	if a.role.guest || a.role.peer {
 		a.j.Session, a.j.Since = "", ""
 	}
+	a.works = a.desk()
 	a.voice = r.narrate(e)
 	defer a.voice.start()()
 	a.gate = newCommandGate(r.DB, r.Root, j.Motor, j.ID, a.run)
@@ -197,12 +199,16 @@ func (a *attempt) instructions(ctx context.Context, history []Event) string {
 		}
 		prompt += filesPrompt(r.Root, j.ID, files)
 	}
-	return prompt
+	return prompt + a.workPrompt()
 }
 
 func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, err error) {
 	r, j := a.r, a.j
 	req := ProviderRequest{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: a.instructions(ctx, history)}
+	if a.works != nil && j.Motor == "claude" {
+		req.Agents = specialistAgents(req.Model, plannerModel(r.DB, j.Conversation, j.Motor))
+		req.Refuse = a.works.refuse
+	}
 	req.Observe = func(v Event) error { a.voice.hear(v); return r.observe(j.ID, a.run, v) }
 	req.Denied = func() string {
 		switch {
@@ -218,6 +224,9 @@ func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, e
 	stopMessages := a.permit(ctx, stopTurn, &req)
 	if _, err = r.DB.Exec("UPDATE job_runs SET stage='Executando IA',prompt_chars=? WHERE id=?", len([]rune(req.Prompt)), a.run); err == nil {
 		out.session, out.answer, out.usage, err = r.Execute(turn, req)
+		if err == nil {
+			out, err = a.settle(turn, req, out)
+		}
 	}
 	stopMessages()
 	if err != nil {

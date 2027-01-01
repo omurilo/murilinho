@@ -97,6 +97,15 @@ func claudeRequest(p Event) bool {
 	return p.str("tool_use_id") != "" && p.str("cwd") != "" && p.str("tool_name") != "" && providerObject(p["input"]) != nil && !panelIn(p.str("tool_name"), "AskUserQuestion", "ExitPlanMode", "EnterPlanMode")
 }
 
+// outOfWay asks the specialist in charge. After too many refusals the owner
+// decides, as with any other action.
+func (s *providerStream) outOfWay(p Event) string {
+	if s.request.Refuse == nil || s.refused >= maxRefusals {
+		return ""
+	}
+	return s.request.Refuse(claudeTool, p)
+}
+
 func (s *providerStream) claudeApproval(ev Event) error {
 	req := providerObject(ev["request"])
 	reply := Event{"subtype": "error", "request_id": ev["request_id"], "error": "Manual review required"}
@@ -109,7 +118,11 @@ func (s *providerStream) claudeApproval(ev Event) error {
 			p := Event{"tool_name": req["tool_name"], "input": req["input"], "tool_use_id": req["tool_use_id"], "blocked_path": req["blocked_path"], "cwd": s.request.Root}
 			// Neither the gate nor the owner spends the time of the request.
 			start := time.Now()
-			if claudeRequest(p) && safeProviderApproval(s.request.Auto, claudeTool, p) {
+			if why := s.outOfWay(p); why != "" {
+				refused = true
+				s.refused++
+				message = why
+			} else if claudeRequest(p) && safeProviderApproval(s.request.Auto, claudeTool, p) {
 				accepted = s.ctx.Err() == nil
 			} else if label, _ := nativeDetails(claudeTool, p); label != "" {
 				accepted = safeProviderApproval(s.request.Approve, claudeTool, p) && s.ctx.Err() == nil

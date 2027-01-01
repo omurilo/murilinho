@@ -46,12 +46,12 @@ var policyMatrix = map[string]string{
 	"terceiro na DM do dono / perguntar":     "----apcms perguntar | . . . . . . send .",
 	"terceiro na DM do dono / perigoso":      "----apcms perigoso | read safe . . . . send .",
 	"terceiro na DM do dono / admin":         "----apcms perigoso | read safe . . . . send .",
-	"leitura / perguntar":                    "--R-ap--- perguntar | read . . . . . . .",
-	"leitura / perigoso":                     "--R-ap--- perguntar | read . . . . . . .",
-	"leitura / admin":                        "--R-ap--- perguntar | read . . . . . . .",
-	"implementar / perguntar":                "--RBap--- perguntar | read . . . . . . .",
-	"implementar / perigoso":                 "--RBap--- perguntar | read safe write . . . . .",
-	"implementar / admin":                    "--RBap--- perguntar | read safe write . . . . .",
+	"leitura / perguntar":                    "--R-ap-m- perguntar | read . . . . . . .",
+	"leitura / perigoso":                     "--R-ap-m- perguntar | read . . . . . . .",
+	"leitura / admin":                        "--R-ap-m- perguntar | read . . . . . . .",
+	"implementar / perguntar":                "--RBap-m- perguntar | read . . . . . . .",
+	"implementar / perigoso":                 "--RBap-m- perguntar | read safe write . . . . .",
+	"implementar / admin":                    "--RBap-m- perguntar | read safe write . . . . .",
 }
 
 type policyCase struct {
