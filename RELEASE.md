@@ -29,7 +29,7 @@ O binário inclui a tag via GITHUB_REF_NAME. Para testar o empacotamento local u
 
 Os pacotes não têm notarização Apple. O instalador usa um script .command e um executável local. Para atualizar, siga o README e preserve o perfil.
 
-O GitHub também gera arquivos do código da tag. O histórico e toda a árvore versionada precisam estar livres de dados pessoais. Ao adicionar arquivos, atualize a lista de empacotamento em package.sh, a validação em check-release.sh e o .gitignore. A pasta `docs/` é versionada e verificada, mas fica fora dos três pacotes.
+O GitHub também gera arquivos do código da tag. O histórico e toda a árvore versionada precisam estar livres de dados pessoais. Ao adicionar arquivos, atualize a lista de empacotamento em package.sh, a validação em check-release.sh e o .gitignore. O guia `docs/escuta.md` acompanha o pacote de fontes.
 
 ## Licenciamento
 
@@ -40,3 +40,9 @@ Mantenha LICENSE e NOTICE nos três pacotes. Ao distribuir o instalador ou o exe
 O script usa `CGO_ENABLED=0` para os testes normais e a compilação. No Ubuntu ele executa o binário nativo de teste, compila para `darwin/arm64`, verifica o formato Mach-O e confere a plataforma e a ausência de CGO nos metadados do executável. O pacote traz as licenças do módulo SQLite fixado no go.mod. A etapa separada de `go test -race` exige CGO e um compilador C no Linux. Os binários distribuídos são os da etapa anterior.
 
 Para validar a execução do instalador no sistema de destino, teste o ZIP no macOS Apple Silicon. Nesse ambiente o script também executa o comando de ajuda do binário extraído.
+
+## Escuta no pacote oficial
+
+O build inclui o ZIP do Escuta no executável assinado do controlador. O pacote para instalação e o de atualização entregam o mesmo app. Os limites de 48 MiB para o ZIP de atualização e 96 MiB para o executável garantem compatibilidade com clientes anteriores.
+
+O `package.sh` baixa o app revisado da v1.2.0 e valida seu SHA-256 antes de compilar. Para usar uma cópia local idêntica, defina `ESCUTA_ZIP` com o caminho absoluto. Ao mudar o app ou modelos, revise e publique primeiro o novo artefato do Escuta e atualize a URL e a soma esperada no script. O instalador preserva cópias existentes, inclusive as manuais. Execute o teste em um Mac sem instalação global e com HOME temporário para conferir a extração e a assinatura. A compilação Go de desenvolvimento não instala apps.
