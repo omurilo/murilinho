@@ -21,6 +21,11 @@ for name in "${files[@]}" "${code[@]}" go.mod go.sum schema.sql monitor.html PER
   [[ -f "$name" && ! -L "$name" ]] || exit 1
   cp "$name" "$stage/$src/"
 done
+mkdir -p "$stage/$src/escuta" "$stage/$src/docs"
+for name in escuta/{Archive.swift,Audio.swift,Escuta.swift,Recognition.swift,Tests.swift,build.sh,Info.plist} docs/escuta.md; do
+  [[ -f "$name" && ! -L "$name" ]] || exit 1
+  cp "$name" "$stage/$src/$name"
+done
 mkdir -p "$stage/$src/.github/workflows" "$stage/$src/.githooks"
 cp .github/workflows/release.yml "$stage/$src/.github/workflows/"
 cp .githooks/pre-commit "$stage/$src/.githooks/"
