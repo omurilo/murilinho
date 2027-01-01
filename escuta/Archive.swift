@@ -47,10 +47,19 @@ struct Recording: Codable {
 
 enum Keyring {
     static func localKey(create: Bool) throws -> SymmetricKey {
+        try material("archive-v1", create: create)
+    }
+
+    static func signer() throws -> Curve25519.Signing.PrivateKey {
+        let seed = try material("signature-ed25519-v1", create: true)
+        return try Curve25519.Signing.PrivateKey(rawRepresentation: seed.withUnsafeBytes { Data($0) })
+    }
+
+    private static func material(_ account: String, create: Bool) throws -> SymmetricKey {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "dev.murilinho.escuta",
-            kSecAttrAccount as String: "archive-v1",
+            kSecAttrAccount as String: account,
         ]
         var lookup = query
         lookup[kSecReturnData as String] = true
@@ -105,12 +114,19 @@ struct Archive {
         try data.write(to: url.appendingPathComponent(name), options: .atomic)
     }
 
-    private func read(_ name: String) throws -> Data {
+    func authenticated(_ name: String) throws -> (sealed: Data, plain: Data) {
         let file = url.appendingPathComponent(name)
-        guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+        let info = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink != true,
+            (info.fileSize ?? 0) <= 64 * 1024 * 1024
         else { throw EscutaError("Parte da sessão indisponível.") }
-        let box = try AES.GCM.SealedBox(combined: Data(contentsOf: file))
-        return try AES.GCM.open(box, using: key, authenticating: aad(name))
+        let sealed = try Data(contentsOf: file)
+        let box = try AES.GCM.SealedBox(combined: sealed)
+        return (sealed, try AES.GCM.open(box, using: key, authenticating: aad(name)))
+    }
+
+    private func read(_ name: String) throws -> Data {
+        try authenticated(name).plain
     }
 
     func save(_ recording: Recording) throws { try write(JSONEncoder().encode(recording), "index.mes") }

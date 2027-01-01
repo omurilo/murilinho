@@ -34,6 +34,43 @@ import Foundation
         try store.save(rec)
         guard try store.load().revision == rec.revision, try store.load().transcript == restored.transcript
         else { throw EscutaError("Revisão alterou o original.") }
+        let signer = Curve25519.Signing.PrivateKey()
+        let pack = temp.appendingPathComponent("test.mespack")
+        try Data().write(to: pack)
+        let out = try FileHandle(forWritingTo: pack)
+        let snapshot = try Snapshot(store, output: out)
+        try out.close()
+        let sealed = try snapshot.signed(request: "Resuma", signer: signer)
+        let lines = sealed.split(separator: 10, maxSplits: 1)
+        let signature = Data(
+            base64Encoded: String(decoding: lines[0], as: UTF8.self).components(separatedBy: " · ")[1])!
+        let payload = Data(lines[1])
+        guard signer.publicKey.isValidSignature(signature, for: payload),
+            !signer.publicKey.isValidSignature(signature, for: payload + Data([1])),
+            !Curve25519.Signing.PrivateKey().publicKey.isValidSignature(signature, for: payload),
+            String(decoding: payload, as: UTF8.self).contains("Revisão humana"),
+            snapshot.digest == Data(SHA256.hash(data: try Data(contentsOf: pack)))
+        else { throw EscutaError("Selo inválido.") }
+        let dest = temp.appendingPathComponent("dest")
+        let source = try FileHandle(forReadingFrom: pack)
+        let imported = try Snapshot.restore(source, in: dest, key: key)
+        try source.close()
+        guard try Snapshot(imported).digest == snapshot.digest else {
+            throw EscutaError("Restauração divergente.")
+        }
+        let segment = imported.url.appendingPathComponent("0.mes")
+        var damaged = try Data(contentsOf: segment)
+        damaged[0] ^= 1
+        try damaged.write(to: segment)
+        guard (try? Snapshot(imported)) == nil else { throw EscutaError("Áudio adulterado aceito.") }
+        if CommandLine.arguments.count == 4 {
+            let dir = URL(fileURLWithPath: CommandLine.arguments[3])
+            try sealed.write(to: dir.appendingPathComponent("synthetic.txt"))
+            try signer.publicKey.rawRepresentation.base64EncodedData().write(
+                to: dir.appendingPathComponent("synthetic.pub"))
+            try FileManager.default.copyItem(at: pack, to: dir.appendingPathComponent("synthetic.mespack"))
+        }
+        print("OK · assinatura, adulteração, chave divergente, cópia e restauração")
         let other = try Archive(url: store.url, key: SymmetricKey(size: .bits256))
         guard (try? other.load()) == nil else { throw EscutaError("Chave inválida aceita.") }
         let index = store.url.appendingPathComponent("index.mes")
