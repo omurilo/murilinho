@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"murilinho/internal/base"
 	"strings"
 	"time"
 )
@@ -67,7 +68,7 @@ func homeView(ctx context.Context, db *sql.DB, root string, read limitReader) (E
 			if state == "running" && stage != "" {
 				label += " · " + agentStage(stage)
 			}
-			row := section(fmt.Sprintf("#%d · %s\n%s", id, label, safeText(e.str("text"), 96)))
+			row := section(fmt.Sprintf("#%d · %s\n%s", id, label, base.SafeText(e.str("text"), 96)))
 			row["accessory"] = Event{"type": "button", "action_id": fmt.Sprintf("thread_%d", id), "text": plain("Abrir"), "url": "https://slack.com/archives/" + botDM + "/p" + strings.ReplaceAll(e.thread(), ".", "")}
 			blocks = append(blocks, row)
 		}
@@ -232,7 +233,7 @@ func homeApprovals(tx *sql.Tx) ([]Event, error) {
 		row := section(fmt.Sprintf("#%d · aprovação %d", job, id))
 		row["accessory"] = Event{"type": "button", "action_id": fmt.Sprintf("open_%d", id), "text": plain("Ver pedido"), "url": "https://slack.com/archives/" + botDM + "/p" + strings.ReplaceAll(ts, ".", "")}
 		blocks = append(blocks, row)
-		if len([]rune(body)) > 2600 || body == "" || sensitiveText.MatchString(body) {
+		if len([]rune(body)) > 2600 || body == "" || base.Sensitive.MatchString(body) {
 			continue
 		}
 		choices := approvalBlocks(body, "", id, false, false)

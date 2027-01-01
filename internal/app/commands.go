@@ -3,6 +3,7 @@ package app
 import (
 	"database/sql"
 	"fmt"
+	"murilinho/internal/base"
 	"os"
 	"regexp"
 	"strconv"
@@ -242,9 +243,9 @@ func controls(db *sql.DB, parent int64) []Event {
 		if !ok {
 			continue
 		}
-		text := safeText(e.str("text"), 12000)
+		text := base.SafeText(e.str("text"), 12000)
 		if e.has("files") || e.has("attachments") {
-			text += "\nAnexos: " + safeText(jsonText([]any{e["files"], e["attachments"]}), 2500)
+			text += "\nAnexos: " + base.SafeText(jsonText([]any{e["files"], e["attachments"]}), 2500)
 		}
 		out = append(out, Event{"id": id, "kind": kind, "model": model, "text": text})
 	}

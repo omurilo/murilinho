@@ -1,4 +1,6 @@
-package app
+// Package release knows the published versions: which is the newest, how to
+// download a file and how to check who made it.
+package release
 
 import (
 	"archive/zip"
@@ -20,30 +22,28 @@ import (
 	"time"
 )
 
-var buildVersion = "dev"
+// Version is filled by scripts/package.sh.
+var Version = "dev"
 
-const releasePage = "https://github.com/omurilo/murilinho/releases/"
+const Page = "https://github.com/omurilo/murilinho/releases/"
 
-// releaseArchive is the package of this system. Each one has its own signature,
+// archiveName is the package of this system. Each one has its own signature,
 // and the signed text names the package, so one cannot pass for another.
-var releaseArchive = "murilinho-" + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
+var archiveName = "murilinho-" + runtime.GOOS + "-" + runtime.GOARCH + ".zip"
 
-// releasePlatforms are the systems each release has a package for.
-var releasePlatforms = []string{"darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64"}
+// Platforms are the systems each release has a package for.
+var Platforms = []string{"darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64"}
 
-// Bump when a profile migration would prevent switching back.
-const profileFormat = "profile-1"
+var Pattern = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-rc\.([1-9][0-9]{0,8}))?$`)
 
-var releasePattern = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})(?:-rc\.([1-9][0-9]{0,8}))?$`)
-
-type releaseInfo struct {
+type info struct {
 	Tag        string `json:"tag_name"`
 	Draft      bool
 	Prerelease bool
 }
 
-func releaseOrder(tag string) []int {
-	m := releasePattern.FindStringSubmatch(tag)
+func order(tag string) []int {
+	m := Pattern.FindStringSubmatch(tag)
 	if m == nil {
 		return nil
 	}
@@ -56,14 +56,14 @@ func releaseOrder(tag string) []int {
 	}
 	return n
 }
-func nextRelease(list []releaseInfo, current string, beta bool) string {
-	best := releaseOrder(current)
+func next(list []info, current string, beta bool) string {
+	best := order(current)
 	if best == nil {
 		return ""
 	}
 	var tag string
 	for _, r := range list {
-		n := releaseOrder(r.Tag)
+		n := order(r.Tag)
 		if r.Draft || n == nil || (!beta && (r.Prerelease || n[3] != 1000000000)) {
 			continue
 		}
@@ -73,13 +73,13 @@ func nextRelease(list []releaseInfo, current string, beta bool) string {
 	}
 	return tag
 }
-func releaseFetch(ctx context.Context, url string, limit int64) ([]byte, error) {
+func fetch(ctx context.Context, url string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
 	client := http.Client{Timeout: 90 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
-		if len(via) > 4 || r.URL.Scheme != "https" || !panelIn(r.URL.Host, "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "api.github.com") {
+		if len(via) > 4 || r.URL.Scheme != "https" || !slices.Contains([]string{"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "api.github.com"}, r.URL.Host) {
 			return errors.New("destino inválido")
 		}
 		return nil
@@ -92,28 +92,32 @@ func releaseFetch(ctx context.Context, url string, limit int64) ([]byte, error) 
 	if res.StatusCode != 200 {
 		return nil, fmt.Errorf("GitHub respondeu HTTP %d", res.StatusCode)
 	}
-	return boundedRead(res.Body, limit)
+	return ReadLimited(res.Body, limit)
 }
-func boundedRead(r io.Reader, limit int64) ([]byte, error) {
+
+// ReadLimited refuses more than limit bytes.
+func ReadLimited(r io.Reader, limit int64) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, limit+1))
 	if err != nil || int64(len(b)) > limit {
 		return nil, errors.New("arquivo incompleto ou grande demais")
 	}
 	return b, nil
 }
-func checkRelease(ctx context.Context, beta bool) (string, error) {
-	data, err := releaseFetch(ctx, "https://api.github.com/repos/omurilo/murilinho/releases?per_page=100", 8<<20)
+
+// Check returns the tag to update to, or nothing.
+func Check(ctx context.Context, beta bool) (string, error) {
+	data, err := fetch(ctx, "https://api.github.com/repos/omurilo/murilinho/releases?per_page=100", 8<<20)
 	if err != nil {
 		return "", err
 	}
-	var list []releaseInfo
+	var list []info
 	if json.Unmarshal(data, &list) != nil {
 		return "", errors.New("lista de releases inválida")
 	}
-	return nextRelease(list, buildVersion, beta), nil
+	return next(list, Version, beta), nil
 }
 func signingKey() (ed25519.PublicKey, error) {
-	der, err := base64.StdEncoding.DecodeString(releasePublicKey)
+	der, err := base64.StdEncoding.DecodeString(publicKey)
 	if err != nil {
 		return nil, err
 	}
@@ -124,39 +128,39 @@ func signingKey() (ed25519.PublicKey, error) {
 	}
 	return key, nil
 }
-func signedDigest(tag string, data []byte) []byte { return signedName(tag, releaseArchive, data) }
+func signedArchive(tag string, data []byte) []byte { return signedName(tag, archiveName, data) }
 func signedName(tag, name string, data []byte) []byte {
 	return fmt.Appendf(nil, "%s\n%s\n%x\n", tag, name, sha256.Sum256(data))
 }
 
-// downloadSigned fetches a file of a release and checks who made it.
-func downloadSigned(ctx context.Context, tag, name string, limit int64) ([]byte, error) {
+// Download fetches a file of a release and checks who made it.
+func Download(ctx context.Context, tag, name string, limit int64) ([]byte, error) {
 	key, err := signingKey()
 	if err != nil {
 		return nil, err
 	}
-	url := releasePage + "download/" + tag + "/" + name
-	sig, err := releaseFetch(ctx, url+".sig", ed25519.SignatureSize)
+	url := Page + "download/" + tag + "/" + name
+	sig, err := fetch(ctx, url+".sig", ed25519.SignatureSize)
 	if err != nil {
 		return nil, err
 	}
-	data, err := releaseFetch(ctx, url, limit)
+	data, err := fetch(ctx, url, limit)
 	if err != nil {
 		return nil, err
 	}
-	if !releasePattern.MatchString(tag) || !ed25519.Verify(key, signedName(tag, name, data), sig) {
+	if !Pattern.MatchString(tag) || !ed25519.Verify(key, signedName(tag, name, data), sig) {
 		return nil, errors.New("assinatura inválida")
 	}
 	return data, nil
 }
-func verifiedBinary(tag string, data, sig []byte, key ed25519.PublicKey) ([]byte, error) {
-	if !releasePattern.MatchString(tag) || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, signedDigest(tag, data), sig) {
+func verified(tag string, data, sig []byte, key ed25519.PublicKey) ([]byte, error) {
+	if !Pattern.MatchString(tag) || len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, signedArchive(tag, data), sig) {
 		return nil, errors.New("assinatura inválida")
 	}
-	return releasedBinary(data)
+	return unpack(data)
 }
 
-func releasedBinary(data []byte) ([]byte, error) {
+func unpack(data []byte) ([]byte, error) {
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, err
@@ -173,7 +177,7 @@ func releasedBinary(data []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		bin, err = boundedRead(src, 96<<20)
+		bin, err = ReadLimited(src, 96<<20)
 		src.Close()
 		if err != nil {
 			return nil, err
@@ -184,10 +188,12 @@ func releasedBinary(data []byte) ([]byte, error) {
 	}
 	return bin, nil
 }
-func downloadBinary(ctx context.Context, tag string) ([]byte, error) {
-	data, err := downloadSigned(ctx, tag, releaseArchive, 48<<20)
+
+// Binary fetches the program of a version for this system.
+func Binary(ctx context.Context, tag string) ([]byte, error) {
+	data, err := Download(ctx, tag, archiveName, 48<<20)
 	if err != nil {
 		return nil, err
 	}
-	return releasedBinary(data)
+	return unpack(data)
 }

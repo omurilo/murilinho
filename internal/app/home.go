@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -16,7 +17,7 @@ const (
 
 func isProfile(dir string) bool {
 	for _, name := range []string{"identity.json", "engine.sqlite3", "engine.enabled", "go.enabled"} {
-		if exists(filepath.Join(dir, name)) {
+		if base.Exists(filepath.Join(dir, name)) {
 			return true
 		}
 	}
@@ -70,7 +71,7 @@ func enterProfile(create bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if create && !exists(root) {
+	if create && !base.Exists(root) {
 		if err = os.MkdirAll(root, 0700); err != nil {
 			return "", err
 		}

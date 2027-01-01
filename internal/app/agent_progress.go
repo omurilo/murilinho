@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"murilinho/internal/base"
 	"time"
 )
 
@@ -85,7 +86,7 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 		}
 	}()
 	uiDone := make(chan struct{})
-	title := safeText(e.str("text"), 65)
+	title := base.SafeText(e.str("text"), 65)
 	root := e.thread() == e.str("ts")
 	conversation := e.conversation()
 	go func() {
@@ -109,7 +110,7 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 				if root && j.Reason == "" {
 					var generated string
 					if r.DB.QueryRow("SELECT coalesce(json_extract(state_json,'$.title'),'') FROM shared_handoffs WHERE job_id=?", j.ID).Scan(&generated) == nil && generated != "" {
-						title = safeText(generated, 65)
+						title = base.SafeText(generated, 65)
 					}
 					if title != "" {
 						call("agents.sessions.rename", Event{"channel_id": botDM, "thread_ts": session["thread_ts"], "title": title})

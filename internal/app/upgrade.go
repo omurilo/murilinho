@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"murilinho/internal/base"
+	"murilinho/internal/release"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +15,9 @@ import (
 	"syscall"
 	"time"
 )
+
+// Bump when a profile migration would prevent switching back.
+const profileFormat = "profile-1"
 
 // Only replace our own executable in the private profile. Never mutate
 // a symlink, a Homebrew keg, a development build or a shared installation.
@@ -28,7 +33,7 @@ func installKind(root string) string {
 	if strings.Contains(path, "/Cellar/murilinho/") {
 		return "Homebrew"
 	}
-	if path != filepath.Join(root, "murilinho") || !panelIn(runtime.GOOS+"/"+runtime.GOARCH, releasePlatforms...) || !releasePattern.MatchString(buildVersion) {
+	if path != filepath.Join(root, "murilinho") || !panelIn(runtime.GOOS+"/"+runtime.GOARCH, release.Platforms...) || !release.Pattern.MatchString(release.Version) {
 		return "externo"
 	}
 	dir, err := os.Lstat(root)
@@ -140,7 +145,7 @@ func replaceAndStart(root, next string, start func() error) error {
 
 func (r Runtime) activate(u *replacement) error {
 	defer u.discard()
-	if exists(filepath.Join(r.Root, "supervision.disabled")) {
+	if base.Exists(filepath.Join(r.Root, "supervision.disabled")) {
 		return nil
 	}
 	exe := filepath.Join(r.Root, "murilinho")
@@ -155,12 +160,12 @@ func (r Runtime) activate(u *replacement) error {
 	}
 	old, err := os.ReadFile(exe)
 	if err == nil {
-		_, err = r.DB.Exec("INSERT OR REPLACE INTO config VALUES('previous_tag',?),('previous_digest',?),('update_result',?)", buildVersion, binaryDigest(old), "Iniciando "+u.tag)
+		_, err = r.DB.Exec("INSERT OR REPLACE INTO config VALUES('previous_tag',?),('previous_digest',?),('update_result',?)", release.Version, binaryDigest(old), "Iniciando "+u.tag)
 	}
 	if err == nil {
 		err = replaceAndStart(r.Root, u.path, start)
 	}
-	msg := "Murilinho atualizado para " + u.tag + ". Novidades: " + releasePage + "tag/" + u.tag
+	msg := "Murilinho atualizado para " + u.tag + ". Novidades: " + release.Page + "tag/" + u.tag
 	if text := retiringText(r.DB, r.Root); text != "" {
 		msg += "\n" + text + ", sem interromper."
 	}
@@ -168,7 +173,7 @@ func (r Runtime) activate(u *replacement) error {
 		msg = "Falha ao ativar " + u.tag + ". Atualização automática pausada."
 		r.DB.Exec("INSERT OR REPLACE INTO config VALUES('update_mode','manual')")
 		if !errors.Is(err, errStartUnknown) {
-			if _, e := livePID(r.Root); e != nil && exists(u.path) && !exists(filepath.Join(r.Root, "supervision.disabled")) {
+			if _, e := livePID(r.Root); e != nil && base.Exists(u.path) && !base.Exists(filepath.Join(r.Root, "supervision.disabled")) {
 				_ = start()
 			}
 			if _, e := livePID(r.Root); e == nil {

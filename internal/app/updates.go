@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"murilinho/internal/base"
+	"murilinho/internal/release"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,12 +16,12 @@ import (
 func updateStatus(tx *sql.Tx, root string) string {
 	kind := installKind(root)
 	if kind == "Homebrew" {
-		return buildVersion + " · Homebrew · use brew upgrade omurilo/tap/murilinho"
+		return release.Version + " · Homebrew · use brew upgrade omurilo/tap/murilinho"
 	}
 	if kind != "local" {
-		return buildVersion + " · instalação externa ou de desenvolvimento. Use um release dentro do perfil privado (modo 700)."
+		return release.Version + " · instalação externa ou de desenvolvimento. Use um release dentro do perfil privado (modo 700)."
 	}
-	return fmt.Sprintf("%s · %s · canal %s · %s", buildVersion, getConf(tx, "update_mode", "manual"), getConf(tx, "update_channel", "estável"), getConf(tx, "update_result", "Aguardando consulta."))
+	return fmt.Sprintf("%s · %s · canal %s · %s", release.Version, getConf(tx, "update_mode", "manual"), getConf(tx, "update_channel", "estável"), getConf(tx, "update_result", "Aguardando consulta."))
 }
 func updateCommand(tx *sql.Tx, root, cmd string) (string, error) {
 	cmd = strings.NewReplacer("atualizacao", "atualização", "estavel", "estável").Replace(cmd)
@@ -81,13 +83,13 @@ func (r Runtime) takeUpdate(now int64) (p updatePlan, err error) {
 func (r Runtime) resolveUpdate(ctx context.Context, p updatePlan) (*replacement, string, error) {
 	if p.action == "rollback" {
 		b, err := os.ReadFile(filepath.Join(r.Root, "murilinho.previous"))
-		if err != nil || !releasePattern.MatchString(p.previous) || binaryDigest(b) != p.digest {
+		if err != nil || !release.Pattern.MatchString(p.previous) || binaryDigest(b) != p.digest {
 			return nil, "", errors.New("sem versão anterior íntegra")
 		}
 		u, err := prepareReplacement(ctx, r.Root, p.previous, b)
 		return u, "", err
 	}
-	tag, err := checkRelease(ctx, p.channel == "beta")
+	tag, err := release.Check(ctx, p.channel == "beta")
 	if err != nil {
 		return nil, "", err
 	}
@@ -95,9 +97,9 @@ func (r Runtime) resolveUpdate(ctx context.Context, p updatePlan) (*replacement,
 		return nil, "Sem versão mais nova neste canal.", nil
 	}
 	if p.mode != "auto" && p.action != "atualizar" {
-		return nil, "Disponível " + tag + ". Novidades: " + releasePage + "tag/" + tag, nil
+		return nil, "Disponível " + tag + ". Novidades: " + release.Page + "tag/" + tag, nil
 	}
-	b, err := downloadBinary(ctx, tag)
+	b, err := release.Binary(ctx, tag)
 	if err != nil {
 		return nil, "", err
 	}
@@ -125,7 +127,7 @@ func (r Runtime) watchUpdates(ctx context.Context, ready chan<- *replacement) {
 			}
 			u, msg, err := r.resolveUpdate(ctx, p)
 			if err != nil {
-				msg = "Atualização não aplicada. " + safeText(err.Error(), 140)
+				msg = "Atualização não aplicada. " + base.SafeText(err.Error(), 140)
 				var fileErr *os.PathError
 				if errors.As(err, &fileErr) {
 					msg = "Falha ao preparar atualização. Confira o espaço livre e as permissões do perfil."

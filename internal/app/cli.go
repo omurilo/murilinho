@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"golang.org/x/term"
+	"murilinho/internal/base"
+	"murilinho/internal/escuta"
+	"murilinho/internal/release"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -14,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/term"
 )
 
 const usage = `Murilinho · assistente pessoal no Slack
@@ -79,7 +83,6 @@ func collectCredentials(root string) error {
 	}
 	return nil
 }
-func exists(path string) bool { _, err := os.Stat(path); return err == nil }
 
 var errStartUnknown = errors.New("inicialização ainda não confirmada, confira status")
 
@@ -173,11 +176,11 @@ func cli(args []string) error {
 		return nil
 	}
 	if args[0] == "version" || args[0] == "--version" {
-		fmt.Println(buildVersion, profileFormat)
+		fmt.Println(release.Version, profileFormat)
 		return nil
 	}
 	if args[0] == "escuta" {
-		return escutaCLI(ctx, args[1:])
+		return escuta.Run(ctx, args[1:])
 	}
 	var root string
 	var err error
@@ -223,10 +226,10 @@ func cli(args []string) error {
 	case "live", "acompanhar", "report", "relatorio":
 		return operatorReport(ctx, root, action == "live" || action == "acompanhar")
 	case "setup":
-		if exists("go.mod") || exists("AGENTS.md") || (exists("engine.sqlite3") && !exists("identity.json")) {
+		if base.Exists("go.mod") || base.Exists("AGENTS.md") || (base.Exists("engine.sqlite3") && !base.Exists("identity.json")) {
 			return errors.New("use uma pasta de perfil privada, separada do código e do banco legado")
 		}
-		if exists("engine.enabled") || exists("engine.pid") {
+		if base.Exists("engine.enabled") || base.Exists("engine.pid") {
 			return errors.New("perfil legado exige migração auditada")
 		}
 		lock, err := acquireConsumer(root)
@@ -270,10 +273,10 @@ func cli(args []string) error {
 		if err = loadIdentity(root); err != nil {
 			return err
 		}
-		if action == "supervise" && exists("supervision.disabled") {
+		if action == "supervise" && base.Exists("supervision.disabled") {
 			return nil
 		}
-		if action == "start" && exists("supervision.disabled") {
+		if action == "start" && base.Exists("supervision.disabled") {
 			if err = os.Remove("supervision.disabled"); err != nil {
 				return err
 			}
@@ -308,7 +311,7 @@ func cli(args []string) error {
 		if err = syscall.Kill(pid, sig); err != nil {
 			return err
 		}
-		if exists("remote.enabled") {
+		if base.Exists("remote.enabled") {
 			return remoteCommand(ctx, root, "stop")
 		}
 		return nil
@@ -332,7 +335,7 @@ func cli(args []string) error {
 			return e
 		})
 	case "serve":
-		if exists("engine.enabled") && !exists("go.enabled") {
+		if base.Exists("engine.enabled") && !base.Exists("go.enabled") {
 			return errors.New("troca do consumidor ainda não ativada")
 		}
 		if err = validateIdentity(ctx, root, db); err != nil {
@@ -463,5 +466,3 @@ func cli(args []string) error {
 	}
 	return errors.New(usage)
 }
-
-func notifyStop(c chan<- os.Signal) { signal.Notify(c, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) }

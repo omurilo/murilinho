@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,7 +99,7 @@ func splitHandoff(s string) (string, Event) {
 		if closed && json.Unmarshal([]byte(body), &h) == nil {
 			for _, k := range []string{"objective", "summary", "outcome", "title"} {
 				if h.str(k) != "" {
-					out[k] = safeText(h.str(k), 600)
+					out[k] = base.SafeText(h.str(k), 600)
 				}
 			}
 			for _, k := range []string{"decisions", "completed", "pending", "references"} {
@@ -106,7 +107,7 @@ func splitHandoff(s string) (string, Event) {
 					a := []string{}
 					for _, v := range list {
 						if t, ok := v.(string); ok && len(a) < 6 {
-							a = append(a, safeText(t, 180))
+							a = append(a, base.SafeText(t, 180))
 						}
 					}
 					out[k] = a

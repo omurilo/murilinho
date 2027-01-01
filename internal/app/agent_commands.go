@@ -3,6 +3,7 @@ package app
 import (
 	"database/sql"
 	"fmt"
+	"murilinho/internal/base"
 	"regexp"
 	"strings"
 )
@@ -42,7 +43,7 @@ func agentCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 	}
 	if m := saveAgentNote.FindStringSubmatch(text); m != nil {
 		kind, name, body := strings.ToLower(m[1]), strings.ToLower(m[2]), strings.TrimSpace(m[3])
-		if body == "" || len([]rune(body)) > 1600 || sensitiveText.MatchString(body) {
+		if body == "" || len([]rune(body)) > 1600 || base.Sensitive.MatchString(body) {
 			return "Use até 1600 caracteres, sem credenciais.", nil
 		}
 		_, err := tx.Exec("INSERT OR REPLACE INTO agent_notes VALUES(?,?,?,?)", kind, name, body, id)
@@ -110,7 +111,7 @@ func agentHistory(tx *sql.Tx, cmd string) (string, error) {
 		if err = rows.Scan(&id, &state, &raw, &shared); err != nil {
 			return "", err
 		}
-		line := fmt.Sprintf("#%d · %s · %s", id, state, safeText(panelDecode(raw).str("text"), 105))
+		line := fmt.Sprintf("#%d · %s · %s", id, state, base.SafeText(panelDecode(raw).str("text"), 105))
 		line += recap(state, panelDecode(shared))
 		lines = append(lines, line)
 	}

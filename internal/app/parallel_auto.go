@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"murilinho/internal/base"
 	"strings"
 )
 
@@ -65,7 +66,7 @@ func classifyConsult(ctx context.Context, motor, message string, unfinished []st
 
 // consults reports whether a waiting request may run now as a consultation.
 func (r Runtime) consults(ctx context.Context, id int64, e Event) bool {
-	text := strings.TrimSpace(safeText(e.str("text"), 2000))
+	text := strings.TrimSpace(base.SafeText(e.str("text"), 2000))
 	if text == "" || standaloneAgentEvent(e) {
 		return false
 	}
@@ -84,7 +85,7 @@ func (r Runtime) consults(ctx context.Context, id int64, e Event) bool {
 		if rows.Scan(&s) != nil {
 			return false
 		}
-		unfinished = append(unfinished, safeText(s, 600))
+		unfinished = append(unfinished, base.SafeText(s, 600))
 	}
 	if rows.Err() != nil {
 		return false

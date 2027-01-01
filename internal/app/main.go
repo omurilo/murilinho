@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"murilinho/internal/base"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -148,7 +149,7 @@ func run() error {
 	return inspect(os.Args[1], os.Args[2])
 }
 func inspect(action, path string) error {
-	if exists(filepath.Join(filepath.Dir(path), "identity.json")) {
+	if base.Exists(filepath.Join(filepath.Dir(path), "identity.json")) {
 		if err := loadIdentity(filepath.Dir(path)); err != nil {
 			return err
 		}

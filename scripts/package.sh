@@ -51,16 +51,16 @@ else
 fi
 echo "1ac0afb21695b13132bba9fcf793812326ad7d138842fdace7ea90d3b673e62c  escuta-payload.zip" | shasum -a 256 -c -
 # O nome do arquivo limita o Escuta ao Mac com Apple Silicon.
-mv escuta-payload.zip internal/app/
-cat > internal/app/escuta_payload_darwin_arm64.go <<'GO'
-package app
+mv escuta-payload.zip internal/escuta/
+cat > internal/escuta/payload_darwin_arm64.go <<'GO'
+package escuta
 
 import _ "embed"
 
 //go:embed escuta-payload.zip
-var packagedEscuta []byte
+var packaged []byte
 
-func init() { escutaBundle = packagedEscuta }
+func init() { macBundle = packaged }
 GO
 go vet ./...
 go test ./...
@@ -72,7 +72,7 @@ for platform in "${platforms[@]}"; do
   os="${platform%/*}" arch="${platform#*/}"
   out="$stage/bin/$os-$arch"
   mkdir -p "$out"
-  GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags="-s -w -X murilinho/internal/app.buildVersion=$version" -o "$out/murilinho" ./cmd/murilinho
+  GOOS=$os GOARCH=$arch go build -trimpath -buildvcs=false -ldflags="-s -w -X murilinho/internal/release.Version=$version" -o "$out/murilinho" ./cmd/murilinho
   go version -m "$out/murilinho" > "$out/info"
   for setting in CGO_ENABLED=0 "GOOS=$os" "GOARCH=$arch"; do
     grep -Eq "build[[:space:]]+$setting$" "$out/info"
@@ -87,7 +87,7 @@ for platform in "${platforms[@]}"; do
 done
 # Generated inputs are only for the binary. The source archive stays rebuildable.
 mkdir "$stage/.inputs"
-mv internal/app/escuta_payload_darwin_arm64.go internal/app/escuta-payload.zip "$stage/.inputs/"
+mv internal/escuta/payload_darwin_arm64.go internal/escuta/escuta-payload.zip "$stage/.inputs/"
 cd "$stage"
 bash -n "$kit/Instalar.command"
 bash -n "$kit/instalar.sh"

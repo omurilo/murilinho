@@ -22,8 +22,11 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 | --- | --- |
 | `cmd/murilinho` | O começo do programa, só uma chamada |
 | `internal/app` | O controlador em Go, com os testes ao lado de cada arquivo |
-| `internal/app/web` | As telas: painel e Escuta do Linux |
+| `internal/app/web` | A tela do painel |
 | `internal/app/assets` | O que vai dentro do executável: banco, especialistas, persona e manifesto do Slack |
+| `internal/escuta` | O Escuta: gravação, sessões cifradas, Google Drive e a tela do Linux |
+| `internal/release` | Versões publicadas: qual é a mais nova, download e assinatura |
+| `internal/base` | Utilidades pequenas que todas as áreas usam, sem regra de negócio |
 | `escuta/mac`, `escuta/linux` | O app de transcrição de cada sistema |
 | `install` | Instalador do Mac e do Linux |
 | `scripts` | Empacotamento e conferências do repositório |
@@ -31,7 +34,7 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 
 ## Mapa do código
 
-Os arquivos abaixo ficam em `internal/app`. A próxima etapa é separar cada área em um pacote próprio.
+Cada área vai para um pacote próprio em `internal`, uma por vez. `internal/app` usa os outros pacotes, e nenhum deles usa `internal/app`. Os arquivos sem pasta abaixo ainda ficam em `internal/app`.
 
 | Área | Arquivos |
 | --- | --- |
@@ -45,8 +48,8 @@ Os arquivos abaixo ficam em `internal/app`. A próxima etapa é separar cada ár
 | Mensagens e arquivos | `message.go`, `files.go`, `work.go` |
 | Trabalhos e especialistas | `assets/especialistas.md`, `specialist.go`, `specialist_work.go`, `specialist_run.go` |
 | Painel e acesso remoto | `panel.go`, `panel_work.go`, `panel_metrics.go`, `panel_admin.go`, `activity.go`, `panel_review.go`, `web/monitor.html`, `remote.go`, `tunnel.go`, `observe.go`, `report.go` |
-| Escuta | `escuta/` (app do Mac, transcritor e janela do Linux), `escuta_cli.go`, `escuta_record.go`, `escuta_store.go`, `escuta_drive.go`, `escuta_window.go` e `web/escuta.html` (app do Linux), `escuta_install.go` |
-| Atualização e release | `updates.go`, `upgrade.go`, `release.go`, `release_key.go`, `install/`, `scripts/` |
+| Escuta | `internal/escuta`: `cli.go` (comandos), `record.go` (gravação), `store.go` (sessões e chaves), `drive.go`, `window.go` e `web/window.html` (app do Linux), `listener.go` (instalação no Linux), `install.go` (instalação no Mac). `escuta/`: app do Mac, transcritor e janela do Linux |
+| Atualização e release | `updates.go`, `upgrade.go`, `internal/release`, `install/`, `scripts/` |
 
 ## Como manter
 

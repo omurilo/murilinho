@@ -2,15 +2,13 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/subtle"
 	"database/sql"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"io"
+	"murilinho/internal/base"
+	"murilinho/internal/escuta"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -22,16 +20,6 @@ import (
 	"time"
 )
 
-func panelRandom() string {
-	var b [32]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic("gerador de aleatoriedade indisponível")
-	}
-	return base64.RawURLEncoding.EncodeToString(b[:])
-}
-func panelEqual(a, b string) bool {
-	return a != "" && b != "" && subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
-}
 func panelPermalink(e Event) string {
 	if strings.HasPrefix(e.str("permalink"), "https://") {
 		return e.str("permalink")
@@ -305,13 +293,8 @@ func panelWorkers(db *sql.DB, p Event) (Event, error) {
 
 var panelPath = regexp.MustCompile("^/api/jobs/([1-9][0-9]*)(/review)?$")
 
-func panelReply(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
 func panelHandler(root string, db *sql.DB, port int) http.Handler {
-	nonce := panelRandom()
+	nonce := base.Random()
 	// Reads of several tables never hold the write lock of the queue.
 	reads, err := openReadOnly(filepath.Join(root, "engine.sqlite3"))
 	if err != nil {
@@ -323,7 +306,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")
-		reject := func(code int, msg string) { panelReply(w, code, Event{"error": msg}) }
+		reject := func(code int, msg string) { base.Reply(w, code, Event{"error": msg}) }
 		origin := r.Header.Get("Origin")
 		if !panelIn(r.Host, "localhost"+suffix, "127.0.0.1"+suffix) || origin != "" && origin != "http://"+r.Host || len(r.Header.Values("Origin")) > 1 {
 			reject(403, "Origem inválida.")
@@ -369,7 +352,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 				id, _ = strconv.ParseInt(strings.TrimPrefix(path, "/api/steps/"), 10, 64)
 				result, err = panelStep(db, id)
 			case path == "/api/escuta":
-				result = Event{"phase": escutaPhase(time.Now()), "system": runtime.GOOS}
+				result = Event{"phase": escuta.Phase(time.Now()), "system": runtime.GOOS}
 			case path == "/api/state":
 				result, err = panelState(db, root)
 			case m != nil && m[2] == "":
@@ -382,7 +365,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 			}
 		case "POST":
 			cookie, x := r.Cookie("murilinho_review")
-			if x != nil || !panelEqual(cookie.Value, nonce) || origin == "" || r.Header.Get("X-Murilinho-Review") != "1" {
+			if x != nil || !base.Equal(cookie.Value, nonce) || origin == "" || r.Header.Get("X-Murilinho-Review") != "1" {
 				reject(403, "Recarregue o painel antes de alterar dados.")
 				return
 			}
@@ -431,7 +414,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 			}
 			return
 		}
-		panelReply(w, 200, result)
+		base.Reply(w, 200, result)
 	})
 }
 func servePanel(ctx context.Context, root string, db *sql.DB, l net.Listener) error {

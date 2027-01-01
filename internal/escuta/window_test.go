@@ -1,8 +1,9 @@
-package app
+package escuta
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,17 +11,18 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
 
 // spokenFixture is a folder with one finished session.
-func spokenFixture(t *testing.T) (string, escutaKeys, *escutaArchive) {
+func spokenFixture(t *testing.T) (string, keyStore, *archive) {
 	t.Helper()
-	dir, k, a := escutaFixture(t)
-	rec := escutaRecording{Created: 800000000, Source: "Slack", Closed: true, Phrases: []escutaPhrase{{ID: "a", Track: trackApp, Start: 0.2, End: 0.8, Text: "bom dia"}}, Chunks: []escutaChunk{{trackApp, 0, escutaRate}}}
-	if err := a.store(make([]int16, escutaRate), 0); err != nil {
+	dir, k, a := archiveFixture(t)
+	rec := recording{Created: 800000000, Source: "Slack", Closed: true, Phrases: []phrase{{ID: "a", Track: trackApp, Start: 0.2, End: 0.8, Text: "bom dia"}}, Chunks: []chunk{{trackApp, 0, sampleRate}}}
+	if err := a.store(make([]int16, sampleRate), 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.save(rec); err != nil {
@@ -29,7 +31,7 @@ func spokenFixture(t *testing.T) (string, escutaKeys, *escutaArchive) {
 	return dir, k, a
 }
 
-func TestEscutaRestore(t *testing.T) {
+func TestRestore(t *testing.T) {
 	dir, k, a := spokenFixture(t)
 	key, _ := k.get("archive-v1", false)
 	var pack bytes.Buffer
@@ -37,29 +39,29 @@ func TestEscutaRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	good := pack.Bytes()
-	if _, err := restoreEscuta(bytes.NewReader(good), dir, key); err == nil || !strings.Contains(err.Error(), "já existe") {
+	if _, err := restoreArchive(bytes.NewReader(good), dir, key); err == nil || !strings.Contains(err.Error(), "já existe") {
 		t.Fatal(err)
 	}
 	other := t.TempDir()
 	bad := bytes.Clone(good)
 	bad[len(bad)-1] ^= 1
 	for name, data := range map[string][]byte{"vazia": nil, "cortada": good[:len(good)-5], "sobrando": append(bytes.Clone(good), 1), "alterada": bad, "outro formato": append([]byte("MES2"), good[4:]...)} {
-		if _, err := restoreEscuta(bytes.NewReader(data), other, key); err == nil {
+		if _, err := restoreArchive(bytes.NewReader(data), other, key); err == nil {
 			t.Fatal(name)
 		}
 	}
 	stranger, _ := fileKeys(t.TempDir()).get("archive-v1", true)
-	if _, err := restoreEscuta(bytes.NewReader(good), other, stranger); err == nil || !strings.Contains(err.Error(), "outra chave") {
+	if _, err := restoreArchive(bytes.NewReader(good), other, stranger); err == nil || !strings.Contains(err.Error(), "outra chave") {
 		t.Fatal(err)
 	}
 	if left, _ := os.ReadDir(other); len(left) != 0 {
 		t.Fatal("left pieces", left)
 	}
-	id, err := restoreEscuta(bytes.NewReader(good), other, key)
+	id, err := restoreArchive(bytes.NewReader(good), other, key)
 	if err != nil || id != a.id {
 		t.Fatal(id, err)
 	}
-	back, err := openEscuta(other, id, key)
+	back, err := openArchive(other, id, key)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,10 +72,10 @@ func TestEscutaRestore(t *testing.T) {
 }
 
 // fakeDrive is a folder that answers as rclone would.
-func fakeDrive(t *testing.T, folder string) (escutaDrive, string) {
+func fakeDrive(t *testing.T, folder string) (drive, string) {
 	t.Helper()
 	cloud := t.TempDir()
-	d := newEscutaDrive(folder)
+	d := newDrive(folder)
 	d.run = func(_ context.Context, args ...string) (string, error) {
 		if args[0] != "--config" || !strings.HasPrefix(args[1], folder) {
 			t.Error("wrong account", args)
@@ -89,7 +91,7 @@ func fakeDrive(t *testing.T, folder string) (escutaDrive, string) {
 		}
 		switch args[0] {
 		case "config":
-			if !panelIn("drive.file", args...) {
+			if !slices.Contains(args, "drive.file") {
 				t.Error("asked for more than its own files")
 			}
 			return "", os.WriteFile(config, []byte("x"), 0644)
@@ -111,7 +113,7 @@ func fakeDrive(t *testing.T, folder string) (escutaDrive, string) {
 	return d, cloud
 }
 
-func TestEscutaDrive(t *testing.T) {
+func TestDrive(t *testing.T) {
 	dir, k, a := spokenFixture(t)
 	key, _ := k.get("archive-v1", false)
 	d, cloud := fakeDrive(t, dir)
@@ -159,7 +161,7 @@ func TestEscutaDrive(t *testing.T) {
 
 type windowCase struct {
 	*testing.T
-	w      *escutaWindow
+	w      *window
 	srv    *httptest.Server
 	cookie *http.Cookie
 	quit   chan struct{}
@@ -172,7 +174,7 @@ func windowFixture(t *testing.T) *windowCase {
 	c.srv = httptest.NewUnstartedServer(nil)
 	var port int
 	_, _ = fmt.Sscanf(c.srv.Listener.Addr().String(), "127.0.0.1:%d", &port)
-	c.w = newEscutaWindow(escutaDesk{folder: dir, keys: k, out: io.Discard}, port, func() { c.quit <- struct{}{} })
+	c.w = newWindow(desk{folder: dir, keys: k, out: io.Discard}, port, func() { c.quit <- struct{}{} })
 	c.w.apps = func(context.Context) ([]string, error) { return []string{"Slack"}, nil }
 	c.srv.Config.Handler = c.w
 	c.srv.Start()
@@ -188,7 +190,8 @@ func (c *windowCase) send(method, path string, body any, change func(*http.Reque
 	case []byte:
 		in = bytes.NewReader(b)
 	default:
-		in = strings.NewReader(jsonText(b))
+		raw, _ := json.Marshal(b)
+		in = bytes.NewReader(raw)
 	}
 	r, _ := http.NewRequest(method, c.srv.URL+path, in)
 	if c.cookie != nil {
@@ -212,13 +215,28 @@ func (c *windowCase) send(method, path string, body any, change func(*http.Reque
 	}
 	return res.StatusCode, string(b)
 }
-func (c *windowCase) does(method, path string, body any) Event {
+func (c *windowCase) does(method, path string, body any) object {
 	c.Helper()
 	code, out := c.send(method, path, body, nil)
 	if code != 200 {
 		c.Fatal(method, path, code, out)
 	}
-	return panelDecode(out)
+	return parsed(out)
+}
+
+func parsed(text string) (o object) {
+	_ = json.Unmarshal([]byte(text), &o)
+	return o
+}
+
+func items(v any) (out []object) {
+	list, _ := v.([]any)
+	for _, one := range list {
+		if o, ok := one.(map[string]any); ok {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // Nobody gets in without the code of the command, and the code works once.
@@ -254,7 +272,7 @@ func TestWindowDoor(t *testing.T) {
 		"nome":      func(r *http.Request) { r.Host = "exemplo.com" },
 		"cookie":    func(r *http.Request) { r.Header.Set("Cookie", "murilinho_escuta=x") },
 	} {
-		if code, _ := c.send("POST", "/api/start", Event{"app": "Slack", "consent": true}, change); code != 403 {
+		if code, _ := c.send("POST", "/api/start", object{"app": "Slack", "consent": true}, change); code != 403 {
 			t.Fatal(name, code)
 		}
 	}
@@ -267,7 +285,7 @@ func TestWindowRecording(t *testing.T) {
 	prev := openFeed
 	defer func() { openFeed = prev }()
 	openFeed = func(context.Context, ...string) (*feed, error) {
-		pcm := make([]int16, escutaRate*60)
+		pcm := make([]int16, sampleRate*60)
 		for i := range pcm {
 			pcm[i] = 100
 		}
@@ -277,18 +295,18 @@ func TestWindowRecording(t *testing.T) {
 	c.send("GET", strings.TrimPrefix(c.w.address(), c.srv.URL), nil, nil)
 	c.w.begin = func(_ context.Context, app, _, _ string, mic bool) (*capture, error) {
 		key, _ := c.w.desk.keys.get("archive-v1", false)
-		a, err := createEscuta(c.w.desk.folder, key)
+		a, err := createArchive(c.w.desk.folder, key)
 		if err != nil {
 			return nil, err
 		}
 		x := &capture{archive: a, asr: fakeASR(t), app: app, mic: mic, streams: func(context.Context) ([]soundStream, error) { return []soundStream{{1, app, "", 0}}, nil },
-			news: func(context.Context) <-chan struct{} { return nil }, alive: func(int) bool { return true }, rec: escutaRecording{Created: 900000000, Source: app}}
+			news: func(context.Context) <-chan struct{} { return nil }, alive: func(int) bool { return true }, rec: recording{Created: 900000000, Source: app}}
 		return x, a.save(x.rec)
 	}
-	if code, out := c.send("POST", "/api/start", Event{"app": "Slack"}, nil); code != 409 || !strings.Contains(out, "concordam") {
+	if code, out := c.send("POST", "/api/start", object{"app": "Slack"}, nil); code != 409 || !strings.Contains(out, "concordam") {
 		t.Fatal(code, out)
 	}
-	until := func(phase string) Event {
+	until := func(phase string) object {
 		t.Helper()
 		for range 200 {
 			if s := c.does("GET", "/api/state", nil); s.str("phase") == phase {
@@ -299,27 +317,27 @@ func TestWindowRecording(t *testing.T) {
 		t.Fatal("never", phase)
 		return nil
 	}
-	c.does("POST", "/api/start", Event{"app": "Slack", "lang": "pt", "consent": true})
+	c.does("POST", "/api/start", object{"app": "Slack", "lang": "pt", "consent": true})
 	if s := until("recording"); s["lines"] == nil || s["sessions"] == nil {
 		t.Fatal("the page needs lists, even empty", s)
 	}
-	if code, _ := c.send("POST", "/api/start", Event{"app": "Slack", "consent": true}, nil); code != 409 {
+	if code, _ := c.send("POST", "/api/start", object{"app": "Slack", "consent": true}, nil); code != 409 {
 		t.Fatal("two recordings")
 	}
-	if code, _ := c.send("POST", "/api/close", Event{}, nil); code != 409 {
+	if code, _ := c.send("POST", "/api/close", object{}, nil); code != 409 {
 		t.Fatal("closed while recording")
 	}
 	time.Sleep(600 * time.Millisecond)
-	c.does("POST", "/api/pause", Event{})
+	c.does("POST", "/api/pause", object{})
 	if s := until("paused"); len(s["lines"].([]any)) != 1 {
 		t.Fatal(s)
 	}
-	c.does("POST", "/api/finish", Event{})
+	c.does("POST", "/api/finish", object{})
 	s := until("idle")
-	if len(slackItems(s["sessions"])) != 2 || s.str("last") != slackItems(s["sessions"])[0].str("id") {
+	if len(items(s["sessions"])) != 2 || s.str("last") != items(s["sessions"])[0].str("id") {
 		t.Fatal(s)
 	}
-	if code, _ := c.send("POST", "/api/pause", Event{}, nil); code != 409 {
+	if code, _ := c.send("POST", "/api/pause", object{}, nil); code != 409 {
 		t.Fatal("nothing to pause")
 	}
 }
@@ -327,8 +345,8 @@ func TestWindowRecording(t *testing.T) {
 func TestWindowSessions(t *testing.T) {
 	c := windowFixture(t)
 	c.send("GET", strings.TrimPrefix(c.w.address(), c.srv.URL), nil, nil)
-	id := slackItems(c.does("GET", "/api/state", nil)["sessions"])[0].str("id")
-	if s := c.does("GET", "/api/session/"+id, nil); len(slackItems(s["phrases"])) != 1 || s["revised"] != false {
+	id := items(c.does("GET", "/api/state", nil)["sessions"])[0].str("id")
+	if s := c.does("GET", "/api/session/"+id, nil); len(items(s["phrases"])) != 1 || s["revised"] != false {
 		t.Fatal(s)
 	}
 	if code, out := c.send("GET", "/api/audio/"+id+"/0", nil, nil); code != 200 || !strings.HasPrefix(out, "RIFF") {
@@ -339,22 +357,22 @@ func TestWindowSessions(t *testing.T) {
 			t.Fatal(path, code)
 		}
 	}
-	c.does("POST", "/api/session/"+id+"/save", Event{"text": "Bom dia, Ana."})
+	c.does("POST", "/api/session/"+id+"/save", object{"text": "Bom dia, Ana."})
 	if s := c.does("GET", "/api/session/"+id, nil); s.str("text") != "Bom dia, Ana." || !strings.Contains(s.str("original"), "bom dia") {
 		t.Fatal(s)
 	}
-	if out := c.does("POST", "/api/session/"+id+"/export", Event{"request": "crie os cards"}).str("text"); !strings.HasPrefix(out, "Selo Ed25519") || !strings.Contains(out, "Revisão humana") || !strings.Contains(out, "crie os cards") {
+	if out := c.does("POST", "/api/session/"+id+"/export", object{"request": "crie os cards"}).str("text"); !strings.HasPrefix(out, "Selo Ed25519") || !strings.Contains(out, "Revisão humana") || !strings.Contains(out, "crie os cards") {
 		t.Fatal(out)
 	}
 	_, pack := c.send("GET", "/api/pack/"+id, nil, nil)
-	if code, _ := c.send("POST", "/api/session/"+id+"/delete", Event{}, nil); code != 409 {
+	if code, _ := c.send("POST", "/api/session/"+id+"/delete", object{}, nil); code != 409 {
 		t.Fatal("deleted without confirming")
 	}
-	c.does("POST", "/api/session/"+id+"/delete", Event{"confirm": true})
-	if len(slackItems(c.does("GET", "/api/state", nil)["sessions"])) != 0 {
+	c.does("POST", "/api/session/"+id+"/delete", object{"confirm": true})
+	if len(items(c.does("GET", "/api/state", nil)["sessions"])) != 0 {
 		t.Fatal("still there")
 	}
-	if code, out := c.send("POST", "/api/restore", []byte(pack), nil); code != 200 || panelDecode(out).str("id") != id {
+	if code, out := c.send("POST", "/api/restore", []byte(pack), nil); code != 200 || parsed(out).str("id") != id {
 		t.Fatal(code, out)
 	}
 	for _, bad := range []string{"..%2F..", "chaves", ""} {
@@ -362,7 +380,7 @@ func TestWindowSessions(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	c.does("POST", "/api/close", Event{})
+	c.does("POST", "/api/close", object{})
 	select {
 	case <-c.quit:
 	case <-time.After(2 * time.Second):
@@ -370,7 +388,7 @@ func TestWindowSessions(t *testing.T) {
 	}
 }
 
-func TestEscutaShortcut(t *testing.T) {
+func TestShortcut(t *testing.T) {
 	dir := t.TempDir()
 	if err := placeShortcut(dir, `/home/ana/meu $app/100%/murilinho`); err != nil {
 		t.Fatal(err)

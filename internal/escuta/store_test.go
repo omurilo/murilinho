@@ -1,4 +1,4 @@
-package app
+package escuta
 
 import (
 	"archive/zip"
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,13 +19,13 @@ import (
 )
 
 // fileKeys has no keyring, as in a computer without a desktop.
-func fileKeys(dir string) escutaKeys {
-	k := newEscutaKeys(dir)
+func fileKeys(dir string) keyStore {
+	k := newKeyStore(dir)
 	k.run = func(string, ...string) (string, error) { return "", errors.New("sem chaveiro") }
 	return k
 }
 
-func TestEscutaKeys(t *testing.T) {
+func TestKeys(t *testing.T) {
 	dir := t.TempDir()
 	k := fileKeys(dir)
 	if _, err := k.get("archive-v1", false); err == nil {
@@ -44,7 +45,7 @@ func TestEscutaKeys(t *testing.T) {
 
 	// With a keyring, the file says only where the key is.
 	stored, locked := "", false
-	k = newEscutaKeys(t.TempDir())
+	k = newKeyStore(t.TempDir())
 	k.run = func(in string, args ...string) (string, error) {
 		if locked {
 			return "", errors.New("bloqueado")
@@ -64,12 +65,9 @@ func TestEscutaKeys(t *testing.T) {
 	if _, err = k.get("archive-v1", true); err == nil || !strings.Contains(err.Error(), "Desbloqueie") {
 		t.Fatal(err)
 	}
-	if !secretPath.MatchString(filepath.Join(k.dir, "archive-v1.key")) {
-		t.Fatal("the key file is not protected")
-	}
 }
 
-func escutaFixture(t *testing.T) (string, escutaKeys, *escutaArchive) {
+func archiveFixture(t *testing.T) (string, keyStore, *archive) {
 	t.Helper()
 	dir := t.TempDir()
 	k := fileKeys(dir)
@@ -77,22 +75,22 @@ func escutaFixture(t *testing.T) (string, escutaKeys, *escutaArchive) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := createEscuta(dir, key)
+	a, err := createArchive(dir, key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return dir, k, a
 }
 
-func TestEscutaArchive(t *testing.T) {
-	dir, k, a := escutaFixture(t)
-	pcm := make([]int16, escutaRate*2)
+func TestArchive(t *testing.T) {
+	dir, k, a := archiveFixture(t)
+	pcm := make([]int16, sampleRate*2)
 	for i := range pcm {
 		pcm[i] = int16(i % 1000)
 	}
-	rec := escutaRecording{Created: 1, Source: "Slack", Closed: true,
-		Phrases: []escutaPhrase{{ID: "b", Track: trackMic, Start: 1, End: 1.5, Text: "segunda"}, {ID: "a", Track: trackApp, Start: 0.5, End: 1, Text: "primeira frase secreta"}},
-		Chunks:  []escutaChunk{{trackApp, 0, len(pcm)}, {trackMic, 0, len(pcm)}}}
+	rec := recording{Created: 1, Source: "Slack", Closed: true,
+		Phrases: []phrase{{ID: "b", Track: trackMic, Start: 1, End: 1.5, Text: "segunda"}, {ID: "a", Track: trackApp, Start: 0.5, End: 1, Text: "primeira frase secreta"}},
+		Chunks:  []chunk{{trackApp, 0, len(pcm)}, {trackMic, 0, len(pcm)}}}
 	for i := range rec.Chunks {
 		if err := a.store(pcm, i); err != nil {
 			t.Fatal(err)
@@ -106,7 +104,7 @@ func TestEscutaArchive(t *testing.T) {
 		t.Fatal(got.transcript(), err)
 	}
 	cut, err := a.excerpt(rec.Phrases[1], rec)
-	if err != nil || len(cut) != int(1.1*escutaRate) || cut[0] != pcm[escutaRate/4] {
+	if err != nil || len(cut) != int(1.1*sampleRate) || cut[0] != pcm[sampleRate/4] {
 		t.Fatal(len(cut), err)
 	}
 	_ = filepath.Walk(a.dir, func(path string, info os.FileInfo, _ error) error {
@@ -144,17 +142,17 @@ func TestEscutaArchive(t *testing.T) {
 		t.Fatal("swapped part")
 	}
 	other, _ := fileKeys(t.TempDir()).get("archive-v1", true)
-	if ids, _, broken := escutaSessions(dir, other); len(ids) != 0 || broken != 1 {
+	if ids, _, broken := listSessions(dir, other); len(ids) != 0 || broken != 1 {
 		t.Fatal(ids, broken)
 	}
 	for _, id := range []string{"../x", "", "chaves"} {
-		if _, err := openEscuta(dir, id, other); err == nil {
+		if _, err := openArchive(dir, id, other); err == nil {
 			t.Fatal(id)
 		}
 	}
 }
 
-func TestEscutaStreams(t *testing.T) {
+func TestStreams(t *testing.T) {
 	list, err := parseStreams([]byte(`[{"index":3,"properties":{"application.name":"Slack","application.process.id":"42","application.process.binary":"slack"}},{"index":4,"properties":{"application.process.binary":"mpv"}},{"index":5,"properties":{}}]`))
 	if err != nil || len(list) != 2 || list[0] != (soundStream{3, "Slack", "slack", 42}) || list[1].name() != "mpv" {
 		t.Fatal(list, err)
@@ -205,19 +203,19 @@ func fakeASR(t *testing.T) *transcriber {
 	return tr
 }
 
-func TestEscutaCapture(t *testing.T) {
+func TestCapture(t *testing.T) {
 	prev := openFeed
 	defer func() { openFeed = prev }()
 	var opened []string
 	openFeed = func(ctx context.Context, args ...string) (*feed, error) {
 		opened = append(opened, strings.Join(args, " "))
-		pcm := make([]int16, escutaRate*60)
+		pcm := make([]int16, sampleRate*60)
 		for i := range pcm {
 			pcm[i] = 100
 		}
 		return &feed{pcm: pcm}, nil
 	}
-	_, _, a := escutaFixture(t)
+	_, _, a := archiveFixture(t)
 	var phases, said []string
 	c := &capture{archive: a, asr: fakeASR(t), app: "Slack", mic: true,
 		streams: func(context.Context) ([]soundStream, error) {
@@ -231,9 +229,9 @@ func TestEscutaCapture(t *testing.T) {
 			}
 		},
 		phase: func(v string) { phases = append(phases, v) }}
-	commands := make(chan escutaCommand)
+	commands := make(chan command)
 	go func() {
-		for _, cmd := range []escutaCommand{escutaToggle, escutaToggle, escutaFinish} {
+		for _, cmd := range []command{cmdToggle, cmdToggle, cmdFinish} {
 			time.Sleep(900 * time.Millisecond)
 			commands <- cmd
 		}
@@ -251,7 +249,7 @@ func TestEscutaCapture(t *testing.T) {
 	if strings.Join(opened, "|") != "--monitor-stream=7|--device=@DEFAULT_SOURCE@|--monitor-stream=7|--device=@DEFAULT_SOURCE@" {
 		t.Fatal(opened)
 	}
-	if first, last := rec.Chunks[0], rec.Chunks[2]; last.Start != float64(first.Samples)/escutaRate || rec.Phrases[2].Start <= rec.Phrases[0].Start {
+	if first, last := rec.Chunks[0], rec.Chunks[2]; last.Start != float64(first.Samples)/sampleRate || rec.Phrases[2].Start <= rec.Phrases[0].Start {
 		t.Fatal(rec.Chunks, rec.Phrases)
 	}
 	if all := strings.Join(phases, " "); !strings.Contains(all, "paused") || !strings.HasSuffix(all, "idle") || !strings.Contains(strings.Join(said, "\n"), "Reunião — bom dia") {
@@ -260,11 +258,11 @@ func TestEscutaCapture(t *testing.T) {
 }
 
 // The audio already heard survives a transcriber that dies.
-func TestEscutaLostTranscriber(t *testing.T) {
+func TestLostTranscriber(t *testing.T) {
 	prev := openFeed
 	defer func() { openFeed = prev }()
-	openFeed = func(context.Context, ...string) (*feed, error) { return &feed{pcm: make([]int16, escutaRate*10)}, nil }
-	_, _, a := escutaFixture(t)
+	openFeed = func(context.Context, ...string) (*feed, error) { return &feed{pcm: make([]int16, sampleRate*10)}, nil }
+	_, _, a := archiveFixture(t)
 	r, w := io.Pipe()
 	tr := &transcriber{in: w, replies: make(chan asrReply), wait: func() error { return nil }}
 	go func() {
@@ -274,7 +272,7 @@ func TestEscutaLostTranscriber(t *testing.T) {
 	}()
 	c := &capture{archive: a, asr: tr, app: "Slack", streams: func(context.Context) ([]soundStream, error) { return []soundStream{{1, "Slack", "", 0}}, nil },
 		news: func(context.Context) <-chan struct{} { return nil }, alive: func(int) bool { return true }, say: func(string, string) {}, phase: func(string) {}}
-	if _, err := c.run(context.Background(), make(chan escutaCommand)); err == nil {
+	if _, err := c.run(context.Background(), make(chan command)); err == nil {
 		t.Fatal("hid the failure")
 	}
 	if rec, err := a.load(); err != nil || rec.Closed || len(rec.Chunks) != 1 {
@@ -282,14 +280,14 @@ func TestEscutaLostTranscriber(t *testing.T) {
 	}
 }
 
-func TestEscutaCommands(t *testing.T) {
-	dir, k, a := escutaFixture(t)
-	if err := a.save(escutaRecording{Source: "Slack", Closed: true, Phrases: []escutaPhrase{{ID: "a", Track: trackApp, Text: "bom dia"}}}); err != nil {
+func TestCommands(t *testing.T) {
+	dir, k, a := archiveFixture(t)
+	if err := a.save(recording{Source: "Slack", Closed: true, Phrases: []phrase{{ID: "a", Track: trackApp, Text: "bom dia"}}}); err != nil {
 		t.Fatal(err)
 	}
 	run := func(answer, action string, args ...string) (string, error) {
 		var out bytes.Buffer
-		d := escutaDesk{folder: dir, keys: k, in: bufio.NewReader(strings.NewReader(answer)), out: &out}
+		d := desk{folder: dir, keys: k, in: bufio.NewReader(strings.NewReader(answer)), out: &out}
 		err := d.manage(context.Background(), action, args)
 		return out.String(), err
 	}
@@ -318,14 +316,14 @@ func TestEscutaCommands(t *testing.T) {
 			t.Fatal(args)
 		}
 	}
-	if _, err := run("sim\n", "delete", "1"); err == nil || !exists(a.dir) {
+	if _, err := run("sim\n", "delete", "1"); err == nil || !base.Exists(a.dir) {
 		t.Fatal("deleted without the word")
 	}
-	if _, err := run("apagar\n", "delete", "1"); err != nil || exists(a.dir) {
+	if _, err := run("apagar\n", "delete", "1"); err != nil || base.Exists(a.dir) {
 		t.Fatal(err)
 	}
 	// No terminal, no recording.
-	if err := (escutaDesk{folder: dir, keys: k}).record(nil); err == nil || !strings.Contains(err.Error(), "terminal") {
+	if err := (desk{folder: dir, keys: k}).record(nil); err == nil || !strings.Contains(err.Error(), "terminal") {
 		t.Fatal(err)
 	}
 }
@@ -357,22 +355,7 @@ func TestPlaceListener(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	if !exists(filepath.Join(dir, "motor", "escuta-asr")) {
+	if !base.Exists(filepath.Join(dir, "motor", "escuta-asr")) {
 		t.Fatal("a bad package removed the good one")
-	}
-}
-
-// The engine must not turn on a microphone without the owner knowing.
-func TestRecordingAsks(t *testing.T) {
-	for command, held := range map[string]bool{
-		"~/.murilinho/murilinho escuta record --app Slack": true, "script -qc './murilinho escuta gravar' x": true, "parec --raw > /tmp/a": true, "./murilinho escuta open": true,
-		"pw-record /tmp/a.wav": true, "ffmpeg -f pulse -i default /tmp/a.wav": true, "ffmpeg -i video.mp4 som.wav": false, "go test -run Escuta": false, "git log --grep escuta": false,
-	} {
-		if got := gateRecord.MatchString(command); got != held {
-			t.Error(command, got)
-		}
-		if held && (!gateAlwaysAsks(command) || len(talkHeld("/perfil", claudeTool, Event{"tool_name": "Bash", "input": Event{"command": command}})) == 0) {
-			t.Error("does not ask", command)
-		}
 	}
 }

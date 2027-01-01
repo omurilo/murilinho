@@ -1,18 +1,19 @@
 package app
 
 import (
+	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
 func TestFindProfile(t *testing.T) {
-	base, err := filepath.EvalSymlinks(t.TempDir())
+	parent, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := func(name string, profile bool) string {
-		p := filepath.Join(base, name)
+		p := filepath.Join(parent, name)
 		if err := os.MkdirAll(p, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -46,15 +47,15 @@ func TestFindProfile(t *testing.T) {
 }
 
 func TestEnterProfile(t *testing.T) {
-	base, err := filepath.EvalSymlinks(t.TempDir())
+	parent, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(t.TempDir())
-	t.Setenv("HOME", base)
+	t.Setenv("HOME", parent)
 	t.Setenv(homeVariable, "")
-	want := filepath.Join(base, ".murilinho")
-	if _, err := enterProfile(false); err == nil || exists(want) {
+	want := filepath.Join(parent, ".murilinho")
+	if _, err := enterProfile(false); err == nil || base.Exists(want) {
 		t.Fatal("only setup creates the profile", err)
 	}
 	root, err := enterProfile(true)
@@ -74,8 +75,8 @@ func TestEnterProfile(t *testing.T) {
 	if _, err = enterProfile(true); err == nil {
 		t.Fatal("setup accepted a folder open to other accounts")
 	}
-	t.Setenv(homeVariable, filepath.Join(base, "outra"))
-	if root, err = enterProfile(true); err != nil || root != filepath.Join(base, "outra") {
+	t.Setenv(homeVariable, filepath.Join(parent, "outra"))
+	if root, err = enterProfile(true); err != nil || root != filepath.Join(parent, "outra") {
 		t.Fatal(root, err)
 	}
 }

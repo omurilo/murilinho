@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"murilinho/internal/base"
 	"regexp"
 	"strconv"
 	"strings"
@@ -218,7 +219,7 @@ func selectedHistory(ctx context.Context, api slackRequest, e Event) ([]Event, e
 				return nil, fmt.Errorf("canvas indisponível")
 			}
 			e["files"] = append(slackItems(e["files"]), Event{"id": doc, "file_access": "check_file_info"})
-			return []Event{{"canvas_externo": doc, "nome": safeText(file.str("title"), 120)}}, nil
+			return []Event{{"canvas_externo": doc, "nome": base.SafeText(file.str("title"), 120)}}, nil
 		}
 		if ref.str("channel") == botDM {
 			return nil, nil

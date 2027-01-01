@@ -1,4 +1,4 @@
-package app
+package escuta
 
 import (
 	"bytes"
@@ -29,17 +29,17 @@ import (
 // way, so the panel checks files from either one. A session itself only opens
 // where it was made: its key never leaves the computer.
 const (
-	trackApp    = "Reunião"
-	trackMic    = "Microfone"
-	escutaRate  = 16000
-	escutaPart  = 64 << 20
-	escutaEpoch = 978307200 // the reference date the Mac app counts from
+	trackApp   = "Reunião"
+	trackMic   = "Microfone"
+	sampleRate = 16000
+	maxPart    = 64 << 20
+	epoch      = 978307200 // the reference date the Mac app counts from
 )
 
-var escutaID = regexp.MustCompile(`^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$`)
+var sessionID = regexp.MustCompile(`^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$`)
 
-// escutaFolder is where the sessions, the keys and the engine live.
-func escutaFolder() (string, error) {
+// dataFolder is where the sessions, the keys and the engine live.
+func dataFolder() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", err
@@ -53,7 +53,7 @@ func escutaFolder() (string, error) {
 	return filepath.Join(home, ".local", "share", "murilinho-escuta"), nil
 }
 
-type escutaPhrase struct {
+type phrase struct {
 	ID    string  `json:"id"`
 	Track string  `json:"track"`
 	Start float64 `json:"start"`
@@ -66,32 +66,32 @@ func clockText(seconds float64) string {
 	return fmt.Sprintf("%02d:%02d:%02d", n/3600, n/60%60, n%60)
 }
 
-func (p escutaPhrase) line() string {
+func (p phrase) line() string {
 	return fmt.Sprintf("[%s] %s — %s", clockText(p.Start), p.Track, p.Text)
 }
 
-type escutaChunk struct {
+type chunk struct {
 	Track   string  `json:"track"`
 	Start   float64 `json:"start"`
 	Samples int     `json:"samples"`
 }
 
-type escutaRecording struct {
-	Created  float64        `json:"created"`
-	Source   string         `json:"source"`
-	Phrases  []escutaPhrase `json:"phrases"`
-	Chunks   []escutaChunk  `json:"chunks"`
-	Closed   bool           `json:"closed"`
-	Revision *string        `json:"revision,omitempty"`
+type recording struct {
+	Created  float64  `json:"created"`
+	Source   string   `json:"source"`
+	Phrases  []phrase `json:"phrases"`
+	Chunks   []chunk  `json:"chunks"`
+	Closed   bool     `json:"closed"`
+	Revision *string  `json:"revision,omitempty"`
 }
 
-func (r escutaRecording) when() time.Time {
-	return time.Unix(int64(r.Created)+escutaEpoch, 0)
+func (r recording) when() time.Time {
+	return time.Unix(int64(r.Created)+epoch, 0)
 }
 
-func (r escutaRecording) transcript() string {
+func (r recording) transcript() string {
 	list := slices.Clone(r.Phrases)
-	slices.SortStableFunc(list, func(a, b escutaPhrase) int {
+	slices.SortStableFunc(list, func(a, b phrase) int {
 		switch {
 		case a.Start < b.Start:
 			return -1
@@ -107,14 +107,14 @@ func (r escutaRecording) transcript() string {
 	return strings.Join(lines, "\n")
 }
 
-func (r escutaRecording) text() string {
+func (r recording) text() string {
 	if r.Revision != nil {
 		return *r.Revision
 	}
 	return r.transcript()
 }
 
-func newEscutaID() string {
+func newID() string {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		panic("gerador de aleatoriedade indisponível")
@@ -123,15 +123,15 @@ func newEscutaID() string {
 	return fmt.Sprintf("%X-%X-%X-%X-%X", b[:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
-// escutaKeys finds the secrets of this installation. They go to the keyring of
+// keyStore finds the secrets of this installation. They go to the keyring of
 // the desktop when there is one, else to a file only the owner reads.
-type escutaKeys struct {
+type keyStore struct {
 	dir string
 	run func(stdin string, args ...string) (string, error)
 }
 
-func newEscutaKeys(folder string) escutaKeys {
-	return escutaKeys{dir: filepath.Join(folder, "chaves"), run: func(stdin string, args ...string) (string, error) {
+func newKeyStore(folder string) keyStore {
+	return keyStore{dir: filepath.Join(folder, "chaves"), run: func(stdin string, args ...string) (string, error) {
 		cmd := exec.Command("secret-tool", args...)
 		cmd.Stdin = strings.NewReader(stdin)
 		out, err := cmd.Output()
@@ -141,7 +141,7 @@ func newEscutaKeys(folder string) escutaKeys {
 
 const inKeyring = "chaveiro"
 
-func (k escutaKeys) get(account string, create bool) ([]byte, error) {
+func (k keyStore) get(account string, create bool) ([]byte, error) {
 	where := []string{"service", "dev.murilinho.escuta", "account", account}
 	path := filepath.Join(k.dir, account+".key")
 	decode := func(text string) ([]byte, error) {
@@ -197,7 +197,7 @@ func (k escutaKeys) get(account string, create bool) ([]byte, error) {
 	return key, err
 }
 
-func (k escutaKeys) signer() (ed25519.PrivateKey, error) {
+func (k keyStore) signer() (ed25519.PrivateKey, error) {
 	seed, err := k.get("signature-ed25519-v1", true)
 	if err != nil {
 		return nil, err
@@ -205,17 +205,17 @@ func (k escutaKeys) signer() (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(seed), nil
 }
 
-// escutaArchive is one session. The name of each part goes into its seal, so a
+// archive is one session. The name of each part goes into its seal, so a
 // valid part copied over another one is refused.
-type escutaArchive struct {
+type archive struct {
 	dir, id string
 	box     cipher.AEAD
 }
 
-func openEscuta(folder, id string, key []byte) (*escutaArchive, error) {
+func openArchive(folder, id string, key []byte) (*archive, error) {
 	dir := filepath.Join(folder, id)
 	info, err := os.Lstat(dir)
-	if !escutaID.MatchString(id) || err != nil || !info.IsDir() {
+	if !sessionID.MatchString(id) || err != nil || !info.IsDir() {
 		return nil, errors.New("sessão inválida")
 	}
 	block, err := aes.NewCipher(key)
@@ -223,23 +223,23 @@ func openEscuta(folder, id string, key []byte) (*escutaArchive, error) {
 		return nil, err
 	}
 	box, err := cipher.NewGCM(block)
-	return &escutaArchive{dir: dir, id: id, box: box}, err
+	return &archive{dir: dir, id: id, box: box}, err
 }
 
-func createEscuta(folder string, key []byte) (*escutaArchive, error) {
-	id := newEscutaID()
+func createArchive(folder string, key []byte) (*archive, error) {
+	id := newID()
 	if err := os.MkdirAll(folder, 0700); err != nil {
 		return nil, err
 	}
 	if err := os.Mkdir(filepath.Join(folder, id), 0700); err != nil {
 		return nil, err
 	}
-	return openEscuta(folder, id, key)
+	return openArchive(folder, id, key)
 }
 
-func (a *escutaArchive) aad(name string) []byte { return []byte("escuta-v1/" + a.id + "/" + name) }
+func (a *archive) aad(name string) []byte { return []byte("escuta-v1/" + a.id + "/" + name) }
 
-func (a *escutaArchive) write(plain []byte, name string) error {
+func (a *archive) write(plain []byte, name string) error {
 	nonce := make([]byte, a.box.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
 		return err
@@ -262,10 +262,10 @@ func (a *escutaArchive) write(plain []byte, name string) error {
 }
 
 // read returns the part as it is on disk and its content, already checked.
-func (a *escutaArchive) read(name string) (sealed, plain []byte, err error) {
+func (a *archive) read(name string) (sealed, plain []byte, err error) {
 	path := filepath.Join(a.dir, name)
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > escutaPart {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxPart {
 		return nil, nil, errors.New("parte da sessão indisponível")
 	}
 	if sealed, err = os.ReadFile(path); err != nil {
@@ -281,7 +281,7 @@ func (a *escutaArchive) read(name string) (sealed, plain []byte, err error) {
 	return sealed, plain, nil
 }
 
-func (a *escutaArchive) save(r escutaRecording) error {
+func (a *archive) save(r recording) error {
 	b, err := json.Marshal(r)
 	if err != nil {
 		return err
@@ -289,7 +289,7 @@ func (a *escutaArchive) save(r escutaRecording) error {
 	return a.write(b, "index.mes")
 }
 
-func (a *escutaArchive) load() (r escutaRecording, err error) {
+func (a *archive) load() (r recording, err error) {
 	_, plain, err := a.read("index.mes")
 	if err == nil {
 		err = json.Unmarshal(plain, &r)
@@ -297,7 +297,7 @@ func (a *escutaArchive) load() (r escutaRecording, err error) {
 	return r, err
 }
 
-func (a *escutaArchive) store(pcm []int16, index int) error {
+func (a *archive) store(pcm []int16, index int) error {
 	var b bytes.Buffer
 	z, err := flate.NewWriter(&b, flate.DefaultCompression)
 	if err != nil {
@@ -313,26 +313,26 @@ func (a *escutaArchive) store(pcm []int16, index int) error {
 }
 
 // excerpt returns the audio around a phrase, for the owner to check it.
-func (a *escutaArchive) excerpt(p escutaPhrase, r escutaRecording) ([]int16, error) {
+func (a *archive) excerpt(p phrase, r recording) ([]int16, error) {
 	begin := max(0, p.Start-0.25)
 	end := min(p.End+0.35, begin+60)
-	audio := make([]int16, max(0, int((end-begin)*escutaRate)))
+	audio := make([]int16, max(0, int((end-begin)*sampleRate)))
 	for i, c := range r.Chunks {
-		if c.Track != p.Track || c.Start >= end || c.Start+float64(c.Samples)/escutaRate <= begin {
+		if c.Track != p.Track || c.Start >= end || c.Start+float64(c.Samples)/sampleRate <= begin {
 			continue
 		}
 		_, packed, err := a.read(fmt.Sprintf("%d.mes", i))
 		if err != nil {
 			return nil, err
 		}
-		if c.Samples < 0 || c.Samples > escutaPart/2 {
+		if c.Samples < 0 || c.Samples > maxPart/2 {
 			return nil, errors.New("trecho de áudio inválido")
 		}
 		raw := make([]int16, c.Samples)
 		if err = binary.Read(flate.NewReader(bytes.NewReader(packed)), binary.LittleEndian, raw); err != nil {
 			return nil, errors.New("trecho de áudio incompleto")
 		}
-		offset := int((c.Start - begin) * escutaRate)
+		offset := int((c.Start - begin) * sampleRate)
 		for k, v := range raw {
 			if at := k + offset; at >= 0 && at < len(audio) {
 				audio[at] = v
@@ -344,7 +344,7 @@ func (a *escutaArchive) excerpt(p escutaPhrase, r escutaRecording) ([]int16, err
 
 // snapshot checks every part and writes the sealed session as one file, in the
 // order that gives its digest.
-func (a *escutaArchive) snapshot(w io.Writer) (r escutaRecording, digest []byte, err error) {
+func (a *archive) snapshot(w io.Writer) (r recording, digest []byte, err error) {
 	hash := sha256.New()
 	out := io.MultiWriter(hash, w)
 	index, plain, err := a.read("index.mes")
@@ -376,7 +376,7 @@ func (a *escutaArchive) snapshot(w io.Writer) (r escutaRecording, digest []byte,
 	return r, hash.Sum(nil), err
 }
 
-func (a *escutaArchive) signed(request string, key ed25519.PrivateKey) ([]byte, error) {
+func (a *archive) signed(request string, key ed25519.PrivateKey) ([]byte, error) {
 	r, digest, err := a.snapshot(io.Discard)
 	if err != nil {
 		return nil, err
@@ -399,22 +399,22 @@ func (a *escutaArchive) signed(request string, key ed25519.PrivateKey) ([]byte, 
 	return []byte("Selo Ed25519 · " + seal + "\n" + payload), nil
 }
 
-// escutaSessions lists the sessions, the newest first. What does not open is
+// listSessions lists the sessions, the newest first. What does not open is
 // left out and counted.
-func escutaSessions(folder string, key []byte) (ids []string, list []escutaRecording, broken int) {
+func listSessions(folder string, key []byte) (ids []string, list []recording, broken int) {
 	entries, _ := os.ReadDir(folder)
 	type item struct {
 		id string
-		r  escutaRecording
+		r  recording
 	}
 	var all []item
 	for _, e := range entries {
-		if !e.IsDir() || !escutaID.MatchString(e.Name()) {
+		if !e.IsDir() || !sessionID.MatchString(e.Name()) {
 			continue
 		}
-		a, err := openEscuta(folder, e.Name(), key)
+		a, err := openArchive(folder, e.Name(), key)
 		if err == nil {
-			var r escutaRecording
+			var r recording
 			if r, err = a.load(); err == nil {
 				all = append(all, item{e.Name(), r})
 			}
@@ -444,7 +444,7 @@ func wavFile(pcm []int16) []byte {
 	b.WriteString("RIFF")
 	_ = binary.Write(&b, binary.LittleEndian, 36+size)
 	b.WriteString("WAVEfmt ")
-	for _, v := range []any{uint32(16), uint16(1), uint16(1), uint32(escutaRate), uint32(escutaRate * 2), uint16(2), uint16(16)} {
+	for _, v := range []any{uint32(16), uint16(1), uint16(1), uint32(sampleRate), uint32(sampleRate * 2), uint16(2), uint16(16)} {
 		_ = binary.Write(&b, binary.LittleEndian, v)
 	}
 	b.WriteString("data")

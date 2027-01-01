@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"murilinho/internal/release"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -113,7 +114,7 @@ func serveMessages(ctx context.Context, db *sql.DB, run int64, onlyWork bool, in
 			if version == "" {
 				version = "2025-06-18"
 			}
-			reply(id, "result", Event{"protocolVersion": version, "capabilities": Event{"tools": Event{}}, "serverInfo": Event{"name": messageServer, "version": buildVersion}})
+			reply(id, "result", Event{"protocolVersion": version, "capabilities": Event{"tools": Event{}}, "serverInfo": Event{"name": messageServer, "version": release.Version}})
 		case "ping":
 			reply(id, "result", Event{})
 		case "tools/list":

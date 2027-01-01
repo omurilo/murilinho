@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"murilinho/internal/base"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -91,7 +92,7 @@ func TestCreateApp(t *testing.T) {
 	}
 	reply = Event{"ok": false, "error": "invalid_manifest", "errors": []Event{{"pointer": "/features", "message": "inválido"}}}
 	root = t.TempDir()
-	if _, _, err = createApp(context.Background(), root, "Bot", []byte(credential)); err == nil || !strings.Contains(err.Error(), "/features") || strings.Contains(err.Error(), credential) || exists(filepath.Join(root, "slack-app.json")) {
+	if _, _, err = createApp(context.Background(), root, "Bot", []byte(credential)); err == nil || !strings.Contains(err.Error(), "/features") || strings.Contains(err.Error(), credential) || base.Exists(filepath.Join(root, "slack-app.json")) {
 		t.Fatal(err)
 	}
 }

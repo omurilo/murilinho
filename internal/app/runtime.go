@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"murilinho/internal/base"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -39,19 +40,6 @@ func obj(v any) Event {
 }
 func jsonText(v any) string { b, _ := json.Marshal(v); return string(b) }
 
-var sensitiveText = regexp.MustCompile("(?i)(xox[baprs]-|xapp-|sk-[a-z0-9]|bearer[[:space:]]|(?:token|secret|senha|password|api[_ -]?key|authorization|x-[a-z0-9-]+-auth)[[:space:]]*[=:][[:space:]]*[^[:space:]]+|eyJ[A-Za-z0-9_-]+[.][A-Za-z0-9_-]+[.]|-----BEGIN .*PRIVATE KEY|[a-z0-9_+/=-]{48,})")
-
-func safeText(s string, n int) string {
-	if sensitiveText.MatchString(s) {
-		return "[conteúdo sensível omitido]"
-	}
-	s = strings.TrimSpace(s)
-	r := []rune(s)
-	if len(r) > n {
-		return string(r[:n])
-	}
-	return s
-}
 func initDB(db *sql.DB) error {
 	if err := migrate(db, migrations); err != nil {
 		return err
@@ -177,7 +165,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	if err = id.install(); err != nil {
 		return err
 	}
-	fresh := !exists(filepath.Join(root, "engine.sqlite3"))
+	fresh := !base.Exists(filepath.Join(root, "engine.sqlite3"))
 	db, err := openStore(root, true)
 	if err != nil {
 		return err
@@ -214,7 +202,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	if id.Self == "" {
 		_ = db.QueryRow("SELECT json_extract(event,'$.channel') FROM jobs WHERE kind='system_notice' ORDER BY id DESC LIMIT 1").Scan(&id.Self)
 	}
-	if !exists(filepath.Join(root, "engine.enabled")) {
+	if !base.Exists(filepath.Join(root, "engine.enabled")) {
 		if err = os.MkdirAll(filepath.Join(root, "work"), 0700); err != nil {
 			return err
 		}

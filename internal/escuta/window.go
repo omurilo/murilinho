@@ -1,4 +1,4 @@
-package app
+package escuta
 
 import (
 	"bufio"
@@ -11,12 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"murilinho/internal/base"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,17 +31,17 @@ import (
 // the computer reaches it. This page opens only with a code that the command
 // creates, that works once and expires in a minute.
 //
-//go:embed web/escuta.html
-var escutaHTML string
+//go:embed web/window.html
+var pageHTML string
 
 const (
 	windowCode  = time.Minute
 	windowLines = 400
 )
 
-type escutaWindow struct {
-	desk  escutaDesk
-	drive escutaDrive
+type window struct {
+	desk  desk
+	drive drive
 	port  int
 	begin func(ctx context.Context, app, lang, terms string, mic bool) (*capture, error)
 	apps  func(context.Context) ([]string, error)
@@ -59,30 +59,30 @@ type escutaWindow struct {
 	since    time.Time
 	note     string
 	last     string // the session that just ended
-	commands chan escutaCommand
-	sessions []Event
+	commands chan command
+	sessions []object
 	stale    bool
 	working  bool
 	front    io.Writer // the native window, while it is open
 }
 
-func newEscutaWindow(d escutaDesk, port int, quit context.CancelFunc) *escutaWindow {
-	w := &escutaWindow{desk: d, drive: newEscutaDrive(d.folder), port: port, quit: quit, cookie: panelRandom(), codes: map[string]time.Time{}, sessions: []Event{}, phase: "idle", stale: true}
+func newWindow(d desk, port int, quit context.CancelFunc) *window {
+	w := &window{desk: d, drive: newDrive(d.folder), port: port, quit: quit, cookie: base.Random(), codes: map[string]time.Time{}, sessions: []object{}, phase: "idle", stale: true}
 	w.begin = d.begin
 	w.apps = soundApps
 	return w
 }
 
 // address makes a link that opens the page once.
-func (w *escutaWindow) address() string {
+func (w *window) address() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	code := panelRandom()
+	code := base.Random()
 	w.codes[code] = time.Now().Add(windowCode)
 	return fmt.Sprintf("http://127.0.0.1:%d/?codigo=%s", w.port, code)
 }
 
-func (w *escutaWindow) enter(code string) bool {
+func (w *window) enter(code string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	until, ok := w.codes[code]
@@ -91,14 +91,14 @@ func (w *escutaWindow) enter(code string) bool {
 }
 
 // setPhase follows the recording, and keeps how long it has been on.
-func (w *escutaWindow) setPhase(v string) {
+func (w *window) setPhase(v string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.move(v)
 }
 
 // move is setPhase for who already holds the lock.
-func (w *escutaWindow) move(v string) {
+func (w *window) move(v string) {
 	if v != w.phase {
 		if w.phase == "recording" {
 			w.total += time.Since(w.since)
@@ -111,7 +111,7 @@ func (w *escutaWindow) move(v string) {
 	w.desk.phase(v)
 }
 
-func (w *escutaWindow) say(line, partial string) {
+func (w *window) say(line, partial string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.partial = partial
@@ -120,9 +120,9 @@ func (w *escutaWindow) say(line, partial string) {
 	}
 }
 
-func (w *escutaWindow) busy() bool { return w.phase != "idle" }
+func (w *window) busy() bool { return w.phase != "idle" }
 
-func (w *escutaWindow) start(p Event) error {
+func (w *window) start(p object) error {
 	app, lang, terms, mic := p.str("app"), p.str("lang"), strings.TrimSpace(p.str("terms")), p["mic"] == true
 	if p["consent"] != true {
 		return errors.New("confirme que todos sabem e concordam")
@@ -141,7 +141,7 @@ func (w *escutaWindow) start(p Event) error {
 		w.mu.Unlock()
 		return err
 	}
-	commands := make(chan escutaCommand)
+	commands := make(chan command)
 	w.mu.Lock()
 	w.app, w.mic, w.lines, w.partial, w.note, w.last, w.total, w.commands = c.app, mic, nil, "", "", "", 0, commands
 	w.mu.Unlock()
@@ -166,11 +166,11 @@ func (w *escutaWindow) start(p Event) error {
 	return nil
 }
 
-func (w *escutaWindow) tell(cmd escutaCommand) error {
+func (w *window) tell(cmd command) error {
 	w.mu.Lock()
 	commands, phase := w.commands, w.phase
 	w.mu.Unlock()
-	if commands == nil || !panelIn(phase, "recording", "paused") {
+	if commands == nil || !slices.Contains([]string{"recording", "paused"}, phase) {
 		return errors.New("nada está sendo gravado agora")
 	}
 	select {
@@ -181,22 +181,22 @@ func (w *escutaWindow) tell(cmd escutaCommand) error {
 	}
 }
 
-func (w *escutaWindow) key() ([]byte, error) { return w.desk.keys.get("archive-v1", false) }
+func (w *window) key() ([]byte, error) { return w.desk.keys.get("archive-v1", false) }
 
-func (w *escutaWindow) list() []Event {
+func (w *window) list() []object {
 	key, err := w.key()
 	if err != nil {
-		return []Event{}
+		return []object{}
 	}
-	out := []Event{}
-	ids, list, _ := escutaSessions(w.desk.folder, key)
+	out := []object{}
+	ids, list, _ := listSessions(w.desk.folder, key)
 	for i, r := range list {
-		out = append(out, Event{"id": ids[i], "when": r.when().Unix(), "source": r.Source, "phrases": len(r.Phrases), "closed": r.Closed, "revised": r.Revision != nil})
+		out = append(out, object{"id": ids[i], "when": r.when().Unix(), "source": r.Source, "phrases": len(r.Phrases), "closed": r.Closed, "revised": r.Revision != nil})
 	}
 	return out
 }
 
-func (w *escutaWindow) state() Event {
+func (w *window) state() object {
 	missing := []string{}
 	for _, name := range []string{"pactl", "parec"} {
 		if _, err := exec.LookPath(name); err != nil {
@@ -219,31 +219,31 @@ func (w *escutaWindow) state() Event {
 		total += time.Since(w.since)
 	}
 	lines := append([]string{}, w.lines[max(0, len(w.lines)-windowLines):]...)
-	return Event{"phase": w.phase, "app": w.app, "mic": w.mic, "seconds": int(total.Seconds()), "lines": lines, "partial": w.partial, "note": w.note, "last": w.last, "sessions": w.sessions, "working": w.working,
+	return object{"phase": w.phase, "app": w.app, "mic": w.mic, "seconds": int(total.Seconds()), "lines": lines, "partial": w.partial, "note": w.note, "last": w.last, "sessions": w.sessions, "working": w.working,
 		"missing": missing, "rclone": rclone == nil, "drive": w.drive.connected()}
 }
 
-func (w *escutaWindow) session(id string) (*escutaArchive, escutaRecording, error) {
+func (w *window) session(id string) (*archive, recording, error) {
 	key, err := w.key()
 	if err != nil {
-		return nil, escutaRecording{}, err
+		return nil, recording{}, err
 	}
-	a, err := openEscuta(w.desk.folder, id, key)
+	a, err := openArchive(w.desk.folder, id, key)
 	if err != nil {
-		return nil, escutaRecording{}, err
+		return nil, recording{}, err
 	}
 	r, err := a.load()
 	return a, r, err
 }
 
-func orderedPhrases(r escutaRecording) []escutaPhrase {
+func orderedPhrases(r recording) []phrase {
 	list := slices.Clone(r.Phrases)
-	slices.SortStableFunc(list, func(a, b escutaPhrase) int { return int((a.Start - b.Start) * 1000) })
+	slices.SortStableFunc(list, func(a, b phrase) int { return int((a.Start - b.Start) * 1000) })
 	return list
 }
 
 // alone runs one slow action at a time, so two clicks do not send two copies.
-func (w *escutaWindow) alone(fn func() (Event, error)) (Event, error) {
+func (w *window) alone(fn func() (object, error)) (object, error) {
 	w.mu.Lock()
 	if w.working {
 		w.mu.Unlock()
@@ -255,24 +255,24 @@ func (w *escutaWindow) alone(fn func() (Event, error)) (Event, error) {
 	return fn()
 }
 
-func (w *escutaWindow) changed() {
+func (w *window) changed() {
 	w.mu.Lock()
 	w.stale = true
 	w.mu.Unlock()
 }
 
-func (w *escutaWindow) act(ctx context.Context, path string, p Event) (Event, error) {
+func (w *window) act(ctx context.Context, path string, p object) (object, error) {
 	id, action := "", path
 	if rest, ok := strings.CutPrefix(path, "session/"); ok {
 		id, action, _ = strings.Cut(rest, "/")
 	}
 	switch action {
 	case "start":
-		return Event{}, w.start(p)
+		return object{}, w.start(p)
 	case "pause":
-		return Event{}, w.tell(escutaToggle)
+		return object{}, w.tell(cmdToggle)
 	case "finish":
-		return Event{}, w.tell(escutaFinish)
+		return object{}, w.tell(cmdFinish)
 	case "close":
 		w.mu.Lock()
 		busy := w.busy() || w.working
@@ -281,17 +281,17 @@ func (w *escutaWindow) act(ctx context.Context, path string, p Event) (Event, er
 			return nil, errors.New("encerre a gravação antes de fechar")
 		}
 		time.AfterFunc(300*time.Millisecond, w.quit)
-		return Event{}, nil
+		return object{}, nil
 	case "drive/connect":
-		return w.alone(func() (Event, error) { return Event{}, w.drive.connect(ctx) })
+		return w.alone(func() (object, error) { return object{}, w.drive.connect(ctx) })
 	case "drive/restore":
-		return w.alone(func() (Event, error) {
+		return w.alone(func() (object, error) {
 			key, err := w.key()
 			if err != nil {
 				return nil, err
 			}
 			id, err := w.drive.restore(ctx, p.str("name"), key)
-			return Event{"id": id}, err
+			return object{"id": id}, err
 		})
 	case "save":
 		text := strings.TrimRight(p.str("text"), "\n")
@@ -304,13 +304,13 @@ func (w *escutaWindow) act(ctx context.Context, path string, p Event) (Event, er
 		}
 		r.Revision = &text
 		defer w.changed()
-		return Event{}, a.save(r)
+		return object{}, a.save(r)
 	case "drive":
 		a, _, err := w.session(id)
 		if err != nil {
 			return nil, err
 		}
-		return w.alone(func() (Event, error) { return Event{}, w.drive.save(ctx, a) })
+		return w.alone(func() (object, error) { return object{}, w.drive.save(ctx, a) })
 	case "delete":
 		a, _, err := w.session(id)
 		if err != nil {
@@ -320,7 +320,7 @@ func (w *escutaWindow) act(ctx context.Context, path string, p Event) (Event, er
 			return nil, errors.New("confirme para apagar")
 		}
 		defer w.changed()
-		return Event{}, os.RemoveAll(a.dir)
+		return object{}, os.RemoveAll(a.dir)
 	case "export":
 		a, _, err := w.session(id)
 		if err != nil {
@@ -331,55 +331,55 @@ func (w *escutaWindow) act(ctx context.Context, path string, p Event) (Event, er
 			return nil, err
 		}
 		data, err := a.signed(strings.TrimSpace(p.str("request")), signer)
-		return Event{"text": string(data)}, err
+		return object{"text": string(data)}, err
 	}
 	return nil, errUnknownRoute
 }
 
 var errUnknownRoute = errors.New("não encontrado")
 
-func (w *escutaWindow) read(ctx context.Context, path string) (any, error) {
+func (w *window) read(ctx context.Context, path string) (any, error) {
 	switch {
 	case path == "state":
 		return w.state(), nil
 	case path == "sources":
 		names, err := w.apps(ctx)
-		return Event{"apps": names}, err
+		return object{"apps": names}, err
 	case path == "key":
 		signer, err := w.desk.keys.signer()
 		if err != nil {
 			return nil, err
 		}
-		return Event{"key": base64.StdEncoding.EncodeToString(signer.Public().(ed25519.PublicKey))}, nil
+		return object{"key": base64.StdEncoding.EncodeToString(signer.Public().(ed25519.PublicKey))}, nil
 	case path == "drive":
 		names, err := w.drive.list(ctx)
-		out := []Event{}
+		out := []object{}
 		for _, n := range names {
-			out = append(out, Event{"name": n, "when": driveWhen(n).Unix()})
+			out = append(out, object{"name": n, "when": driveWhen(n).Unix()})
 		}
-		return Event{"copies": out}, err
+		return object{"copies": out}, err
 	case strings.HasPrefix(path, "session/"):
 		_, r, err := w.session(strings.TrimPrefix(path, "session/"))
 		if err != nil {
 			return nil, err
 		}
-		phrases := []Event{}
+		phrases := []object{}
 		for _, p := range orderedPhrases(r) {
-			phrases = append(phrases, Event{"at": clockText(p.Start), "track": p.Track, "text": p.Text})
+			phrases = append(phrases, object{"at": clockText(p.Start), "track": p.Track, "text": p.Text})
 		}
-		return Event{"when": r.when().Unix(), "source": r.Source, "closed": r.Closed, "revised": r.Revision != nil, "phrases": phrases, "text": r.text(), "original": r.transcript()}, nil
+		return object{"when": r.when().Unix(), "source": r.Source, "closed": r.Closed, "revised": r.Revision != nil, "phrases": phrases, "text": r.text(), "original": r.transcript()}, nil
 	}
 	return nil, errUnknownRoute
 }
 
-func (w *escutaWindow) ServeHTTP(out http.ResponseWriter, r *http.Request) {
+func (w *window) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	h := out.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	host := "127.0.0.1:" + strconv.Itoa(w.port)
-	deny := func(code int, text string) { panelReply(out, code, Event{"error": text}) }
+	deny := func(code int, text string) { base.Reply(out, code, object{"error": text}) }
 	if r.Host != host {
 		deny(403, "Endereço inválido.")
 		return
@@ -398,13 +398,13 @@ func (w *escutaWindow) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(out, `<!DOCTYPE html><meta charset="utf-8"><title>Murilinho Escuta</title><script>location.replace('/')</script>`)
 		return
 	}
-	if c, err := r.Cookie("murilinho_escuta"); err != nil || !panelEqual(c.Value, w.cookie) {
+	if c, err := r.Cookie("murilinho_escuta"); err != nil || !base.Equal(c.Value, w.cookie) {
 		deny(403, "Abra pelo menu de aplicativos ou com murilinho escuta open.")
 		return
 	}
 	if r.URL.Path == "/" && r.Method == "GET" {
 		h.Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(out, escutaHTML)
+		_, _ = io.WriteString(out, pageHTML)
 		return
 	}
 	path, ok := strings.CutPrefix(r.URL.Path, "/api/")
@@ -420,7 +420,7 @@ func (w *escutaWindow) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 			text := []rune(err.Error())
 			deny(409, strings.ToUpper(string(text[:1]))+string(text[1:])+".")
 		default:
-			panelReply(out, 200, v)
+			base.Reply(out, 200, v)
 		}
 	}
 	if r.Method == "GET" {
@@ -440,17 +440,17 @@ func (w *escutaWindow) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "restore" {
-		answer(w.alone(func() (Event, error) {
+		answer(w.alone(func() (object, error) {
 			key, err := w.key()
 			if err != nil {
 				return nil, err
 			}
-			id, err := restoreEscuta(http.MaxBytesReader(out, r.Body, 2<<30), w.desk.folder, key)
-			return Event{"id": id}, err
+			id, err := restoreArchive(http.MaxBytesReader(out, r.Body, 2<<30), w.desk.folder, key)
+			return object{"id": id}, err
 		}))
 		return
 	}
-	var p Event
+	var p object
 	if err := json.NewDecoder(http.MaxBytesReader(out, r.Body, 8<<20)).Decode(&p); err != nil {
 		deny(400, "Pedido inválido.")
 		return
@@ -459,7 +459,7 @@ func (w *escutaWindow) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	answer(w.act(context.WithoutCancel(r.Context()), path, p))
 }
 
-func (w *escutaWindow) audio(out http.ResponseWriter, r *http.Request, rest string, answer func(any, error)) {
+func (w *window) audio(out http.ResponseWriter, r *http.Request, rest string, answer func(any, error)) {
 	id, number, _ := strings.Cut(rest, "/")
 	a, rec, err := w.session(id)
 	if err != nil {
@@ -481,7 +481,7 @@ func (w *escutaWindow) audio(out http.ResponseWriter, r *http.Request, rest stri
 	_, _ = out.Write(wavFile(pcm))
 }
 
-func (w *escutaWindow) pack(out http.ResponseWriter, id string, answer func(any, error)) {
+func (w *window) pack(out http.ResponseWriter, id string, answer func(any, error)) {
 	a, _, err := w.session(id)
 	if err == nil {
 		// Check the whole session before sending the first byte.
@@ -497,7 +497,7 @@ func (w *escutaWindow) pack(out http.ResponseWriter, id string, answer func(any,
 
 // openWindow shows the window. A second call only brings another page to the
 // one that is running.
-func (d escutaDesk) openWindow(ctx context.Context) error {
+func (d desk) openWindow(ctx context.Context) error {
 	if err := os.MkdirAll(d.folder, 0700); err != nil {
 		return err
 	}
@@ -525,7 +525,7 @@ func (d escutaDesk) openWindow(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	w := newEscutaWindow(d, l.Addr().(*net.TCPAddr).Port, quit)
+	w := newWindow(d, l.Addr().(*net.TCPAddr).Port, quit)
 	_ = os.Remove(socket)
 	side, err := net.Listen("unix", socket)
 	if err != nil {
@@ -547,7 +547,7 @@ func (d escutaDesk) openWindow(ctx context.Context) error {
 	go func() { _ = srv.Serve(l) }()
 	failed := w.native(ctx, d.app())
 	// What is being recorded is saved before leaving.
-	if w.tell(escutaFinish) == nil {
+	if w.tell(cmdFinish) == nil {
 		fmt.Fprintln(d.out, "Salvando a gravação.")
 		for range 600 {
 			w.mu.Lock()
@@ -565,13 +565,13 @@ func (d escutaDesk) openWindow(ctx context.Context) error {
 	return failed
 }
 
-func (d escutaDesk) app() string { return filepath.Join(d.engine(), "escuta-janela") }
+func (d desk) app() string { return filepath.Join(d.engine(), "escuta-janela") }
 
 const noLibrary = "falta a biblioteca que desenha o app. Instale libwebkit2gtk-4.1-0 (Ubuntu e Debian), webkit2gtk4.1 (Fedora) ou webkit2gtk-4.1 (Arch)"
 
 // opens tells why the app cannot open here. Without an address it only loads
 // its libraries and leaves.
-func (d escutaDesk) opens() error {
+func (d desk) opens() error {
 	return appFailure(exec.Command(d.app()).Run())
 }
 
@@ -593,7 +593,7 @@ func appFailure(err error) error {
 }
 
 // native runs the app until the owner closes it.
-func (w *escutaWindow) native(ctx context.Context, program string) error {
+func (w *window) native(ctx context.Context, program string) error {
 	cmd := exec.Command(program)
 	// Closing the input asks the app to leave, even if this process dies.
 	in, err := cmd.StdinPipe()
@@ -619,7 +619,7 @@ func (w *escutaWindow) native(ctx context.Context, program string) error {
 }
 
 // raise brings the app to the front, if it is open.
-func (w *escutaWindow) raise() bool {
+func (w *window) raise() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.front == nil {
@@ -629,7 +629,7 @@ func (w *escutaWindow) raise() bool {
 	return err == nil
 }
 
-const escutaIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#c01667"/><path d="M14 28v8M23 20v24M32 13v38M41 20v24M50 28v8" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>`
+const appIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#c01667"/><path d="M14 28v8M23 20v24M32 13v38M41 20v24M50 28v8" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>`
 
 // placeShortcut puts the Escuta in the menu of applications.
 func placeShortcut(data, exe string) error {
@@ -640,7 +640,7 @@ func placeShortcut(data, exe string) error {
 	entry := "[Desktop Entry]\nType=Application\nName=Murilinho Escuta\nComment=Transcreve chamadas neste computador\nExec=\"" + quoted + "\" escuta open\nIcon=murilinho-escuta\nTerminal=false\nCategories=AudioVideo;Audio;\n"
 	for path, text := range map[string]string{
 		filepath.Join(data, "applications", "murilinho-escuta.desktop"):                     entry,
-		filepath.Join(data, "icons", "hicolor", "scalable", "apps", "murilinho-escuta.svg"): escutaIcon,
+		filepath.Join(data, "icons", "hicolor", "scalable", "apps", "murilinho-escuta.svg"): appIcon,
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			return err
@@ -653,17 +653,4 @@ func placeShortcut(data, exe string) error {
 		}
 	}
 	return nil
-}
-
-// refreshListener brings the transcriber that this version needs, only where
-// the owner already installed one.
-func refreshListener(ctx context.Context) error {
-	if runtime.GOOS != "linux" {
-		return nil
-	}
-	folder, err := escutaFolder()
-	if err != nil || !listenerOld(folder) {
-		return err
-	}
-	return installListener(ctx)
 }

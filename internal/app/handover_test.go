@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -205,7 +206,7 @@ func TestReapOnlyDeadOwner(t *testing.T) {
 	if err = db.QueryRow("SELECT count(*) FROM job_runs WHERE finished IS NULL").Scan(&open); err != nil || open != 0 {
 		t.Fatal(open, err)
 	}
-	if exists(retiringPath(root, os.Getpid())) {
+	if base.Exists(retiringPath(root, os.Getpid())) {
 		t.Fatal("marca antiga mantida")
 	}
 }
@@ -305,7 +306,7 @@ func TestHandoverHelper(t *testing.T) {
 			return "s", "feito pela nova", nil, nil
 		}
 		go func() {
-			for !exists(filepath.Join(root, "swap")) {
+			for !base.Exists(filepath.Join(root, "swap")) {
 				time.Sleep(20 * time.Millisecond)
 			}
 			path, err := stageBinary(root, []byte(handoverScript("new", root)))
@@ -316,7 +317,7 @@ func TestHandoverHelper(t *testing.T) {
 			}
 		}()
 		for end := time.Now().Add(time.Minute); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(20 * time.Millisecond) {
-			if exists(filepath.Join(root, "release")) {
+			if base.Exists(filepath.Join(root, "release")) {
 				return "s", "feito pela antiga", nil, nil
 			}
 		}

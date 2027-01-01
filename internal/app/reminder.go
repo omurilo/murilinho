@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"murilinho/internal/base"
 	"regexp"
 	"strings"
 	"time"
@@ -80,7 +81,7 @@ func (m messenger) remind(in Event, now time.Time) (string, error) {
 		return "", errors.New("Anote o que fazer na hora.")
 	case utf8.RuneCountInString(note) > reminderNote:
 		return "", fmt.Errorf("A anotação passa de %d caracteres. Resuma.", reminderNote)
-	case sensitiveText.MatchString(note) || credentialShape.MatchString(note):
+	case base.Sensitive.MatchString(note) || credentialShape.MatchString(note):
 		return "", errors.New("A anotação parece conter uma credencial. Nada foi agendado.")
 	}
 	chain := int(slackTime(obj(m.origin["_reminder"])["chain"])) + 1
@@ -163,7 +164,7 @@ func reminderRows(q interface {
 		if err = rows.Scan(&id, &due, &note); err != nil {
 			return "", err
 		}
-		lines = append(lines, fmt.Sprintf("#%d · %s · %s", id, reminderAt(due), safeText(strings.Join(strings.Fields(note), " "), 160)))
+		lines = append(lines, fmt.Sprintf("#%d · %s · %s", id, reminderAt(due), base.SafeText(strings.Join(strings.Fields(note), " "), 160)))
 	}
 	if len(lines) == 0 {
 		return "Nenhum lembrete agendado.", rows.Err()

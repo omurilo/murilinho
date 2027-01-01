@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"murilinho/internal/base"
 	"time"
 )
 
@@ -147,7 +148,7 @@ func (a *attempt) prepare(tx *sql.Tx) error {
 		if err := tx.QueryRow("SELECT response FROM jobs WHERE id=? AND conversation=? AND kind='request' AND status='done' AND json_extract(event,'$.user')=?", e.str("_peer"), e.conversation(), owner).Scan(&response); err != nil {
 			return err
 		}
-		a.shared = jsonText(Event{"resposta_para_revisao": safeText(response, 12000)})
+		a.shared = jsonText(Event{"resposta_para_revisao": base.SafeText(response, 12000)})
 		if e.has("_test_review") && a.mode != "reconcile" && j.Reason != "legacy_unverified" && !j.Background {
 			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs j JOIN review_outcomes o ON o.job_id=j.id WHERE j.id=? AND j.conversation=? AND j.status='done' AND o.outcome='completed' AND json_extract(j.event,'$._duo')=1 AND json_extract(j.event,'$._test_review')=1 AND json_extract(j.event,'$.delivery_ts')=?)`, e.str("_peer"), j.Conversation, e.str("ts")).Scan(&a.role.tests); err != nil {
 				return err

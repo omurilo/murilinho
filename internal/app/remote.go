@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"murilinho/internal/base"
 	"net"
 	"net/http"
 	"os"
@@ -48,7 +49,7 @@ func (g *remoteGate) verify(pass string, approval bool) (bool, bool) {
 	if len(*failures) >= 8 {
 		return false, true
 	}
-	if len(pass) > 200 || !panelEqual(pass, g.pass) {
+	if len(pass) > 200 || !base.Equal(pass, g.pass) {
 		*failures = append(*failures, now)
 		return false, false
 	}
@@ -73,7 +74,7 @@ func (g *remoteGate) session(create bool, token string) string {
 		if len(g.sessions) >= 64 {
 			delete(g.sessions, oldest)
 		}
-		token = panelRandom()
+		token = base.Random()
 		g.sessions[token] = now.Add(12 * time.Hour)
 	}
 	if _, ok := g.sessions[token]; ok {
@@ -86,9 +87,9 @@ func (g *remoteGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
-	nonce := panelRandom()
+	nonce := base.Random()
 	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
-	reject := func(code int) { panelReply(w, code, Event{"error": "Acesso inválido."}) }
+	reject := func(code int) { base.Reply(w, code, Event{"error": "Acesso inválido."}) }
 	login := func(code int, msg string) {
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
@@ -146,7 +147,7 @@ func (g *remoteGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			login(200, "")
 			return
 		}
-		panelReply(w, 401, Event{"login_required": true, "error": "Sessão expirada. Recarregue a página."})
+		base.Reply(w, 401, Event{"login_required": true, "error": "Sessão expirada. Recarregue a página."})
 		return
 	}
 	if !panelIn(path, "/", "/api/state", "/api/settings/parallelism", "/api/settings/updates") && !(r.Method == "POST" && path == "/api/admin") && !panelPath.MatchString(path) && !(r.Method == "GET" && panelRead.MatchString(path)) {
@@ -299,7 +300,7 @@ func serveRemote(ctx context.Context, root string) error {
 			}
 		}
 	}()
-	g := &remoteGate{pass: panelRandom(), local: "http://127.0.0.1:" + strconv.Itoa(port), sessions: map[string]time.Time{}}
+	g := &remoteGate{pass: base.Random(), local: "http://127.0.0.1:" + strconv.Itoa(port), sessions: map[string]time.Time{}}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return err

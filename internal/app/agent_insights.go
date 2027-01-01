@@ -3,6 +3,7 @@ package app
 import (
 	"database/sql"
 	"fmt"
+	"murilinho/internal/base"
 	"strings"
 )
 
@@ -38,7 +39,7 @@ func recap(state string, h Event) string {
 	for _, field := range [][2]string{{"decisions", "Decisão"}, {"pending", "Próximo passo"}, {"references", "Referência"}} {
 		for _, item := range stringList(h[field[0]]) {
 			if item != "" {
-				lines = append(lines, field[1]+" · "+safeText(item, 160))
+				lines = append(lines, field[1]+" · "+base.SafeText(item, 160))
 				break
 			}
 		}

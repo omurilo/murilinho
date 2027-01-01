@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"murilinho/internal/base"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -74,7 +75,7 @@ func (r Runtime) offer(ctx context.Context, call func(context.Context, string, m
 	if err = r.DB.QueryRow(`UPDATE parallel_jobs SET state=CASE WHEN EXISTS(SELECT 1 FROM jobs j JOIN jobs a ON a.conversation=j.conversation AND a.id<j.id AND a.status='running' WHERE j.id=?1 AND j.status='pending') THEN 'asking' ELSE 'closed' END WHERE job_id=?1 RETURNING state`, id).Scan(&next); err != nil || next == "closed" {
 		return err
 	}
-	subject := noticeCut(strings.Join(strings.Fields(safeText(e.str("text"), 300)), " "), 120)
+	subject := noticeCut(strings.Join(strings.Fields(base.SafeText(e.str("text"), 300)), " "), 120)
 	blocks := parallelBlocks(id, busy, subject)
 	post, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
