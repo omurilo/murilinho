@@ -53,7 +53,7 @@ Respondidos pelo controlador, sem chamar a IA. O registro em `menu.go` (`dmComma
 | `modelos`, `modelo status`, `NOME`, `padrão` | Modelo do motor atual, para a thread ou para os novos pedidos |
 | `especialistas`, `especialista NOME`, `especialista nenhum` | Lista, troca ou encerra o trabalho da thread. Só o dono |
 | `modelo planejamento`, com `NOME`, `status` ou `padrão` | Modelo do agente que planeja os trabalhos. Só o dono muda |
-| `modelo subagentes`, com `NOME`, `status` ou `padrão` | Modelo dos subagentes do Claude (`CLAUDE_CODE_SUBAGENT_MODEL`). Só o dono muda |
+| `modelo subagentes`, com `NOME`, `status` ou `padrão` | Modelo dos subagentes do motor em uso (`CLAUDE_CODE_SUBAGENT_MODEL` no Claude, `agents.default_subagent_model` no Codex). Só o dono muda |
 | `acesso status`, `dar`, `tirar` | Acessos delegados |
 | `canal aqui`, `#nome`, `status`, `desligar` | Canal de trabalho |
 | `paralelo N` | Limite de tarefas simultâneas |

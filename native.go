@@ -157,7 +157,12 @@ func (s *providerStream) claudeApproval(ev Event) error {
 }
 
 func (c *codexTransport) matchesApproval(method string, p Event) bool {
-	if p.has("threadId") && p.str("threadId") != c.session || p.has("turnId") && p.str("turnId") != c.turn {
+	session, turn := c.session, c.turn
+	if child := c.children[p.str("threadId")]; child != nil {
+		// A subagent of this request asks like the request itself.
+		session, turn = p.str("threadId"), child.turn
+	}
+	if p.has("threadId") && p.str("threadId") != session || p.has("turnId") && p.str("turnId") != turn {
 		return false
 	}
 	if p["availableDecisions"] != nil {

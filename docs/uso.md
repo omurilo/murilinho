@@ -173,12 +173,12 @@ Envie `modelos` na DM para ver a lista do motor atual, com um botão para cada m
 | `modelo opus sempre` | Novos pedidos |
 | `modelo status` | Mostra a escolha atual |
 | `modelo padrão` | Desfaz a escolha |
-| `modelo planejamento fable` | Modelo que faz o plano dos trabalhos no Claude. Aceita `aqui`, `sempre`, `status` e `padrão` |
-| `modelo subagentes sonnet` | Modelo só dos subagentes do Claude. Aceita `aqui`, `sempre`, `status` e `padrão` |
+| `modelo planejamento fable` | Modelo que faz o plano dos trabalhos. Aceita `aqui`, `sempre`, `status` e `padrão` |
+| `modelo subagentes sonnet` | Modelo só dos subagentes. No Codex, um nome como `luna`. Aceita `aqui`, `sempre`, `status` e `padrão` |
 
 Sem `aqui` ou `sempre`, vale para a conversa quando enviado em uma thread, e para os novos pedidos fora dela. Cada motor guarda a própria escolha. Sem escolha, o Codex usa o Sol mais novo da lista e o Claude usa o padrão do Claude Code. No Terminal, use `murilinho model list|status|default|NOME`.
 
-Em tarefas longas, o Claude divide o trabalho entre subagentes, que por padrão usam o mesmo modelo do pedido. Com `modelo subagentes`, o pedido pode planejar em um modelo mais forte e os subagentes trabalharem em um mais econômico. Só o proprietário muda essa escolha, e ela vale a partir da próxima execução. Se o motor indicar um modelo para um subagente específico, essa indicação vale.
+Em tarefas longas, o Claude e o Codex dividem o trabalho entre subagentes, que por padrão usam o mesmo modelo do pedido. As duas escolhas valem para o motor em uso, e cada motor guarda a sua. Com `modelo subagentes`, o pedido pode planejar em um modelo mais forte e os subagentes trabalharem em um mais econômico. Só o proprietário muda essa escolha, e ela vale a partir da próxima execução. Se o motor indicar um modelo para um subagente específico, essa indicação vale.
 
 ## Delegar acessos
 

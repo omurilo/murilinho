@@ -336,7 +336,7 @@ func (k workDesk) open(in Event) (string, error) {
 	plan := plannerModel(k.db, k.origin.conversation(), k.motor)
 	out += "\n" + s.playbook() + workRules
 	if s.phases[0].proof == proofPlan || (&work{phases: phasesOf(s)}).plans() {
-		out += planRules + plannerNote(k.motor == "claude" && planning(runModel(k.db, k.motor, k.model()), plan))
+		out += planRules + plannerNote(planning(runModel(k.db, k.motor, k.model()), plan))
 	}
 	return out + "\nFase atual: " + s.phases[0].name + ".", nil
 }
@@ -586,9 +586,6 @@ func (k workDesk) verify(ctx context.Context, p phase, text string) (bool, error
 		}
 		return true, nil
 	case proofReview:
-		if k.motor != "claude" {
-			return false, nil
-		}
 		var ran bool
 		if err := k.db.QueryRow("SELECT EXISTS(SELECT 1 FROM work_events e JOIN works w ON w.id=e.work_id WHERE w.conversation=? AND w.requester=? AND e.kind='review' AND e.at>=?)", k.origin.conversation(), k.origin.str("user"), p.started).Scan(&ran); err != nil || !ran {
 			return false, errors.New("A revisão independente não rodou nesta fase. Chame o agente " + reviewAgent + " com o diff e o objetivo, sem a tua opinião.")

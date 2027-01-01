@@ -44,7 +44,7 @@ func (a *attempt) workPrompt() string {
 	}
 	list, _ := specialists(a.r.Root)
 	model := runModel(a.r.DB, a.j.Motor, a.j.Model)
-	planner := a.j.Motor == "claude" && planning(model, plannerModel(a.r.DB, a.j.Conversation, a.j.Motor))
+	planner := planning(model, plannerModel(a.r.DB, a.j.Conversation, a.j.Motor))
 	return specialistPrompt(list, a.works.access, a.works.current(), planner)
 }
 
