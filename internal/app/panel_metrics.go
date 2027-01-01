@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 // Everything here comes from what the controller already records. Money stays
@@ -67,7 +68,7 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 	}
 
 	// Requests: how many, how long they took and how long they waited.
-	rows, err := panelRows(tx, `SELECT j.id,j.created,j.status,coalesce(j.motor,'') motor,coalesce(j.model,'') model,json_extract(j.event,'$.user') who,
+	rows, err := store.Rows(tx, `SELECT j.id,j.created,j.status,coalesce(j.motor,'') motor,coalesce(j.model,'') model,json_extract(j.event,'$.user') who,
  (SELECT min(started) FROM job_runs r WHERE r.job_id=j.id) began,
  (SELECT sum(finished-started) FROM job_runs r WHERE r.job_id=j.id) seconds,
  (SELECT sum(json_extract(usage_json,'$.output_tokens')) FROM job_runs r WHERE r.job_id=j.id) output,
@@ -85,19 +86,19 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 	}
 	models := map[string]*group{}
 	for _, r := range rows {
-		created := panelTime(r["created"])
+		created := store.Float(r["created"])
 		add(created, "requests", 1)
-		add(created, "output", int(panelTime(r["output"])))
-		if panelTime(r["asked"]) == 0 {
+		add(created, "output", int(store.Float(r["output"])))
+		if store.Float(r["asked"]) == 0 {
 			alone++
 		}
-		if panelTime(r["reviewed"]) != 0 {
+		if store.Float(r["reviewed"]) != 0 {
 			reviewed++
 		}
 		if r.Str("who") != owner {
 			others++
 		}
-		if b := panelTime(r["began"]); b >= created {
+		if b := store.Float(r["began"]); b >= created {
 			waited = append(waited, b-created)
 		}
 		name := r.Str("motor")
@@ -110,8 +111,8 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 			models[name] = g
 		}
 		g.count++
-		g.output += int(panelTime(r["output"]))
-		if s := panelTime(r["seconds"]); s > 0 && r.Str("status") == "done" {
+		g.output += int(store.Float(r["output"]))
+		if s := store.Float(r["seconds"]); s > 0 && r.Str("status") == "done" {
 			took, g.took = append(took, s), append(g.took, s)
 		}
 	}
@@ -125,14 +126,14 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 	sort.Slice(byModel, func(i, j int) bool { return byModel[i]["count"].(int) > byModel[j]["count"].(int) })
 
 	// Approvals: what reached the owner, and how long the answer took.
-	approvals, err := panelRows(tx, "SELECT status,source,created,decided_at FROM task_authorizations WHERE scope=? AND created>=?", nativeScope, from)
+	approvals, err := store.Rows(tx, "SELECT status,source,created,decided_at FROM task_authorizations WHERE scope=? AND created>=?", nativeScope, from)
 	if err != nil {
 		return nil, err
 	}
 	var answer []float64
 	state := map[string]int{"approved": 0, "denied": 0, "expired": 0}
 	for _, a := range approvals {
-		add(panelTime(a["created"]), "asked", 1)
+		add(store.Float(a["created"]), "asked", 1)
 		switch {
 		case base.In(a.Str("status"), "consumed", "granted"):
 			state["approved"]++
@@ -142,21 +143,21 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 			state["expired"]++
 		}
 		// The controller closes some by itself. That is nobody's answer.
-		if d := panelTime(a["decided_at"]); d > 0 && a.Str("source") != "provider" {
-			answer = append(answer, d-panelTime(a["created"]))
+		if d := store.Float(a["decided_at"]); d > 0 && a.Str("source") != "provider" {
+			answer = append(answer, d-store.Float(a["created"]))
 		}
 	}
 	sort.Float64s(answer)
-	gate, err := panelRows(tx, "SELECT verdict,count(*) n FROM gate_decisions WHERE at>=? GROUP BY verdict ORDER BY n DESC", from)
+	gate, err := store.Rows(tx, "SELECT verdict,count(*) n FROM gate_decisions WHERE at>=? GROUP BY verdict ORDER BY n DESC", from)
 	if err != nil {
 		return nil, err
 	}
-	released, err := panelRows(tx, "SELECT at FROM gate_decisions WHERE at>=? AND verdict IN ('safe','asked')", from)
+	released, err := store.Rows(tx, "SELECT at FROM gate_decisions WHERE at>=? AND verdict IN ('safe','asked')", from)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range released {
-		add(panelTime(r["at"]), "released", 1)
+		add(store.Float(r["at"]), "released", 1)
 	}
 	var lastRequests, lastAsked int
 	if err = tx.QueryRow(`SELECT (SELECT count(*) FROM jobs j WHERE j.created>=?1 AND j.created<?2 AND j.kind IN ('request','bot_dm','bot_mention') AND EXISTS(SELECT 1 FROM job_runs r WHERE r.job_id=j.id)),
@@ -164,11 +165,11 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 		return nil, err
 	}
 
-	causes, err := panelRows(tx, "SELECT last_error cause,count(*) n FROM job_reviews WHERE coalesce(last_error,'')!='' AND job_id IN (SELECT id FROM jobs WHERE created>=?) GROUP BY 1 ORDER BY n DESC LIMIT 8", from)
+	causes, err := store.Rows(tx, "SELECT last_error cause,count(*) n FROM job_reviews WHERE coalesce(last_error,'')!='' AND job_id IN (SELECT id FROM jobs WHERE created>=?) GROUP BY 1 ORDER BY n DESC LIMIT 8", from)
 	if err != nil {
 		return nil, err
 	}
-	threads, err := panelRows(tx, `SELECT j.conversation,count(DISTINCT j.id) n,sum(r.finished-r.started) seconds,max(j.id) job,
+	threads, err := store.Rows(tx, `SELECT j.conversation,count(DISTINCT j.id) n,sum(r.finished-r.started) seconds,max(j.id) job,
  coalesce((SELECT json_extract(state_json,'$.title') FROM shared_handoffs h WHERE h.conversation=j.conversation),'') title,
  coalesce((SELECT json_extract(state_json,'$.objective') FROM shared_handoffs h WHERE h.conversation=j.conversation),'') objective
  FROM jobs j JOIN job_runs r ON r.job_id=j.id WHERE j.created>=? AND j.kind='request' AND r.finished IS NOT NULL GROUP BY 1 ORDER BY seconds DESC LIMIT 8`, from)
@@ -183,7 +184,7 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 		delete(t, "objective")
 		delete(t, "conversation")
 	}
-	feedback, err := panelRows(tx, "SELECT rating,count(*) n FROM agent_feedback WHERE stamp>=? GROUP BY rating", from)
+	feedback, err := store.Rows(tx, "SELECT rating,count(*) n FROM agent_feedback WHERE stamp>=? GROUP BY rating", from)
 	if err != nil {
 		return nil, err
 	}
@@ -198,13 +199,13 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 }
 
 func workMetrics(tx *sql.Tx, from float64) (specialists, phases []Event, plans Event, err error) {
-	if specialists, err = panelRows(tx, `SELECT specialist name,count(*) n,sum(status='done') done,sum(status='stopped') stopped,
+	if specialists, err = store.Rows(tx, `SELECT specialist name,count(*) n,sum(status='done') done,sum(status='stopped') stopped,
  avg(CASE WHEN status='done' THEN updated-created END) seconds,
  sum((SELECT coalesce(sum(rounds),0) FROM work_phases p WHERE p.work_id=works.id)) rounds
  FROM works WHERE created>=? GROUP BY specialist ORDER BY n DESC`, from); err != nil {
 		return
 	}
-	if phases, err = panelRows(tx, `SELECT w.specialist,p.title,avg(p.finished-p.started) seconds,count(*) n FROM work_phases p JOIN works w ON w.id=p.work_id
+	if phases, err = store.Rows(tx, `SELECT w.specialist,p.title,avg(p.finished-p.started) seconds,count(*) n FROM work_phases p JOIN works w ON w.id=p.work_id
  WHERE w.created>=? AND p.state='done' AND p.finished>=p.started AND p.started>0 GROUP BY 1,2 ORDER BY w.specialist,min(p.pos)`, from); err != nil {
 		return
 	}

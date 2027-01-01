@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 var usageLabels = []struct{ key, label string }{
@@ -48,7 +49,7 @@ func importStatusLine(db *sql.DB, r io.Reader) error {
 	if err := json.NewDecoder(io.LimitReader(r, 1<<20)).Decode(&input); err != nil {
 		return fmt.Errorf("linha de status inválida")
 	}
-	return transaction(db, func(tx *sql.Tx) error { return recordUsage(tx, input.Limits, time.Now().Unix()) })
+	return store.Tx(db, func(tx *sql.Tx) error { return recordUsage(tx, input.Limits, time.Now().Unix()) })
 }
 
 func claudeWindows(db *sql.DB, now time.Time) Event {
@@ -124,6 +125,6 @@ func refreshClaude(ctx context.Context, db *sql.DB, root string, read limitReade
 	}
 	windows := read(ctx, root, []string{"claude", "-p", "/usage"})
 	if len(windows) > 0 {
-		_ = transaction(db, func(tx *sql.Tx) error { return recordUsage(tx, windows, now) })
+		_ = store.Tx(db, func(tx *sql.Tx) error { return recordUsage(tx, windows, now) })
 	}
 }

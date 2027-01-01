@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 var watchPR = regexp.MustCompile(`(?i)^acompanhar pr <?(https://github\.com/[a-z0-9_.-]+/[a-z0-9_.-]+/pull/[1-9][0-9]*)/?(?:\|[^>]+)?>?$`)
@@ -37,7 +38,7 @@ func watchCommand(tx *sql.Tx, id int64, e Event, text string) (string, error) {
 		return "Acompanhamento encerrado.", nil
 	}
 	if m := watchPR.FindStringSubmatch(text); m != nil {
-		now := unixNow()
+		now := store.Now()
 		_, err := tx.Exec("INSERT INTO agent_watches(job,url,thread,next,expires) VALUES(?,?,?,?,?)", id, m[1], eventThread(e), now, now+86400)
 		return fmt.Sprintf("Acompanhamento #%d por até 24 h. Aviso aqui sobre CI e pedidos de alteração. Para encerrar, use parar acompanhamento #%d.", id, id), err
 	}
@@ -94,7 +95,7 @@ func (r Runtime) checkPR(ctx context.Context, read func(context.Context, string)
 	var job, rev int64
 	var url, thread, last string
 	var expires float64
-	now := unixNow()
+	now := store.Now()
 	err := r.DB.QueryRowContext(ctx, "SELECT job,url,thread,expires,state,revision FROM agent_watches WHERE next>0 AND next<=? ORDER BY next,job LIMIT 1", now).Scan(&job, &url, &thread, &expires, &last, &rev)
 	if err == sql.ErrNoRows {
 		return nil
@@ -113,7 +114,7 @@ func (r Runtime) checkPR(ctx context.Context, read func(context.Context, string)
 	if finished {
 		next = 0
 	}
-	return transaction(r.DB, func(tx *sql.Tx) error {
+	return store.Tx(r.DB, func(tx *sql.Tx) error {
 		res, err := tx.Exec("UPDATE agent_watches SET state=?,next=?,revision=revision+1 WHERE job=? AND next>0 AND revision=?", state, next, job, rev)
 		if err != nil {
 			return err
@@ -142,7 +143,7 @@ func (r Runtime) checkConversation(ctx context.Context, api slack.Request) error
 	var job, rev int64
 	var ch, root, dest, seen string
 	var expires float64
-	now := unixNow()
+	now := store.Now()
 	err := r.DB.QueryRowContext(ctx, "SELECT job,channel,root,destination,seen,expires,revision FROM agent_thread_watch WHERE due>0 AND due<=? ORDER BY due LIMIT 1", now).Scan(&job, &ch, &root, &dest, &seen, &expires, &rev)
 	if err == sql.ErrNoRows {
 		return nil
@@ -181,7 +182,7 @@ func (r Runtime) checkConversation(ctx context.Context, api slack.Request) error
 			due = now + 300
 		}
 	}
-	return transaction(r.DB, func(tx *sql.Tx) error {
+	return store.Tx(r.DB, func(tx *sql.Tx) error {
 		res, err := tx.Exec("UPDATE agent_thread_watch SET seen=?,due=?,revision=revision+1 WHERE job=? AND due>0 AND revision=?", seen, due, job, rev)
 		if err != nil {
 			return err

@@ -12,6 +12,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // Reads that used to interrupt the owner, one approval each.
@@ -74,7 +75,7 @@ func TestApprovalNotice(t *testing.T) {
 func TestApprovalTTL(t *testing.T) {
 	db := fixture(t)
 	set := func(v string) (reply string, minutes int64) {
-		if err := transaction(db, func(tx *sql.Tx) (err error) {
+		if err := store.Tx(db, func(tx *sql.Tx) (err error) {
 			reply, err = setApprovalTTL(tx, v)
 			minutes = approvalMinutes(tx)
 			return err
@@ -136,7 +137,7 @@ func TestThreadCommands(t *testing.T) {
 			t.Error(text, reply, err)
 		}
 	}
-	if getConf(tx, "permission_mode", modeRisk) != modeRisk {
+	if store.Conf(tx, "permission_mode", modeRisk) != modeRisk {
 		t.Fatal("mode changed outside the DM")
 	}
 }

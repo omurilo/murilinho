@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 func TestRecordKeepsWorkAndHidesCredentials(t *testing.T) {
@@ -154,7 +155,7 @@ func TestActivityPage(t *testing.T) {
 		t.Fatal("a step cut with its run must not look active", stuck)
 	}
 	if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(5,1,?,'provider_command','denied',?,?,'x','x')",
-		base.JSON(Event{"tool": "Bash", "cwd": "/w", "input": Event{"description": "Reiniciar o pod", "command": "kubectl delete pod x\nDB_PASSWORD=abc123"}}), panelNow(), panelNow()); err != nil { // ggignore
+		base.JSON(Event{"tool": "Bash", "cwd": "/w", "input": Event{"description": "Reiniciar o pod", "command": "kubectl delete pod x\nDB_PASSWORD=abc123"}}), store.Now(), store.Now()); err != nil { // ggignore
 		t.Fatal(err)
 	}
 	if f := find("?kind=approval"); len(f) != 1 || f[0].Str("label") != "Bash · Reiniciar o pod" || !strings.HasPrefix(f[0].Str("detail"), "kubectl delete pod x\n") || f[0].Str("status") != "denied" {

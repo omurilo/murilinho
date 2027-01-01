@@ -13,6 +13,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // A reminder brings one of the owner's requests back to the queue at a chosen
@@ -91,7 +92,7 @@ func (m messenger) remind(in Event, now time.Time) (string, error) {
 		return "", fmt.Errorf("Este pedido já voltou %d vezes. Pergunte ao proprietário se deve continuar.", reminderChain)
 	}
 	var id int64
-	err = transaction(m.db, func(tx *sql.Tx) error {
+	err = store.Tx(m.db, func(tx *sql.Tx) error {
 		var raw string
 		if err := tx.QueryRow("SELECT coalesce(input_events,json_array(json(event))) FROM jobs WHERE id=?", m.job).Scan(&raw); err != nil {
 			return err
@@ -208,7 +209,7 @@ func (r Runtime) fireReminders(ctx context.Context, now time.Time) error {
 		}
 		return err
 	}
-	return transaction(r.DB, func(tx *sql.Tx) error {
+	return store.Tx(r.DB, func(tx *sql.Tx) error {
 		var id int64
 		var raw, motor string
 		var at float64

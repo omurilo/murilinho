@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 // A request that ran out of time is not a failure of what it was doing. It
@@ -54,7 +55,7 @@ func continueClick(ctx context.Context, db *sql.DB, p Event) Event {
 	if tx.QueryRow("SELECT key=(SELECT key FROM review_notifications WHERE job_id=?1 ORDER BY created DESC,rowid DESC LIMIT 1) FROM review_notifications WHERE job_id=?1 AND reason=?2 AND message_ts=?3", id, causeTime, ts).Scan(&last) != nil {
 		return nil
 	}
-	job, err := panelOne(tx, "SELECT * FROM jobs WHERE id=?", id)
+	job, err := store.One(tx, "SELECT * FROM jobs WHERE id=?", id)
 	if err != nil || job == nil || !panelOwner(base.Parse(job.Str("event"))) {
 		return nil
 	}
@@ -81,11 +82,11 @@ func continueClick(ctx context.Context, db *sql.DB, p Event) Event {
 		return reply(fmt.Sprintf("Não dá para continuar o pedido #%d por aqui. %s", id, why))
 	}
 	note := "Continuação após o limite de tempo, pelo proprietário no Slack. As etapas concluídas e o resultado estão na sessão."
-	now := panelNow()
-	if panelExec(tx, "INSERT OR REPLACE INTO history_acceptance VALUES(?,?)", id, now) != nil ||
-		panelExec(tx, "UPDATE execution_steps SET verified_at=?,verified_note=? WHERE job_id=? AND run_id=? AND may_mutate=1 AND status='completed' AND verified_at IS NULL", now, note, id, run) != nil ||
+	now := store.Now()
+	if store.Exec(tx, "INSERT OR REPLACE INTO history_acceptance VALUES(?,?)", id, now) != nil ||
+		store.Exec(tx, "UPDATE execution_steps SET verified_at=?,verified_note=? WHERE job_id=? AND run_id=? AND may_mutate=1 AND status='completed' AND verified_at IS NULL", now, note, id, run) != nil ||
 		enqueueReview(tx, job, 0, "resume") != nil ||
-		panelExec(tx, "INSERT INTO review_audit(job_id,at,action,notes) VALUES(?,?,'continue',?)", id, now, note) != nil || tx.Commit() != nil {
+		store.Exec(tx, "INSERT INTO review_audit(job_id,at,action,notes) VALUES(?,?,'continue',?)", id, now, note) != nil || tx.Commit() != nil {
 		return nil
 	}
 	return reply(fmt.Sprintf(continueText, id))

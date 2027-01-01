@@ -21,10 +21,11 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func recoverJobs(db *sql.DB) error {
-	return transaction(db, func(tx *sql.Tx) error {
+	return store.Tx(db, func(tx *sql.Tx) error {
 		if _, err := tx.Exec("UPDATE jobs SET status='ready',response='Comando de túnel interrompido. Confira com túnel status antes de tentar de novo.' WHERE status='local_tunnel'"); err != nil {
 			return err
 		}
@@ -43,25 +44,25 @@ func recoverJobs(db *sql.DB) error {
 // or possible side effect must survive a restart for review.
 func interruptJobs(tx *sql.Tx, match string) error {
 	match = "(SELECT id FROM jobs WHERE status='running' AND " + match + ")"
-	rows, err := panelRows(tx, "SELECT job_id FROM live_turns WHERE job_id IN "+match+" OR job_id NOT IN (SELECT id FROM jobs WHERE status='running')")
+	rows, err := store.Rows(tx, "SELECT job_id FROM live_turns WHERE job_id IN "+match+" OR job_id NOT IN (SELECT id FROM jobs WHERE status='running')")
 	if err != nil {
 		return err
 	}
 	for _, v := range rows {
-		if err = finishControls(tx, panelNum(v["job_id"]), false); err != nil {
+		if err = finishControls(tx, store.Int(v["job_id"]), false); err != nil {
 			return err
 		}
 	}
-	now := unixNow()
+	now := store.Now()
 	if _, err = tx.Exec("UPDATE job_runs SET finished=?,stage='Execução interrompida' WHERE finished IS NULL AND (job_id IN "+match+" OR job_id NOT IN (SELECT id FROM jobs WHERE status='running'))", now); err != nil {
 		return err
 	}
-	rows, err = panelRows(tx, "SELECT id,event FROM jobs WHERE id IN "+match)
+	rows, err = store.Rows(tx, "SELECT id,event FROM jobs WHERE id IN "+match)
 	if err != nil {
 		return err
 	}
 	for _, v := range rows {
-		id := panelNum(v["id"])
+		id := store.Int(v["id"])
 		e := base.Parse(v.Str("event"))
 		if _, err = tx.Exec("UPDATE jobs SET status='needs_review',error='restart_resume',updated=? WHERE id=?", now, id); err != nil {
 			return err
@@ -79,23 +80,23 @@ func (r Runtime) intake() error {
 		return err
 	}
 	defer f.Close()
-	return transaction(r.DB, func(tx *sql.Tx) error {
+	return store.Tx(r.DB, func(tx *sql.Tx) error {
 		if err := refreshWork(tx); err != nil {
 			return err
 		}
 		if err := ingest(tx, f, time.Now()); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES('heartbeat',?)", unixNow()); err != nil {
+		if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES('heartbeat',?)", store.Now()); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("UPDATE jobs SET status='done',updated=? WHERE status='steering_wait' AND id IN (SELECT m.source_job_id FROM steering_messages m JOIN jobs p ON p.id=m.job_id WHERE m.state='answered' AND p.status='done')", unixNow()); err != nil {
+		if _, err := tx.Exec("UPDATE jobs SET status='done',updated=? WHERE status='steering_wait' AND id IN (SELECT m.source_job_id FROM steering_messages m JOIN jobs p ON p.id=m.job_id WHERE m.state='answered' AND p.status='done')", store.Now()); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("UPDATE jobs SET status=(SELECT status FROM jobs p WHERE p.id=jobs.parent_id) WHERE status='batched' AND EXISTS(SELECT 1 FROM jobs p WHERE p.id=jobs.parent_id AND p.status IN ('done','failed','needs_review','uncertain','delivery_uncertain'))"); err != nil {
 			return err
 		}
-		expired, err := panelRows(tx, "SELECT id,job_id FROM task_authorizations WHERE status IN ('pending','granted') AND expires_at<=?", unixNow())
+		expired, err := store.Rows(tx, "SELECT id,job_id FROM task_authorizations WHERE status IN ('pending','granted') AND expires_at<=?", store.Now())
 		if err != nil {
 			return err
 		}
@@ -103,7 +104,7 @@ func (r Runtime) intake() error {
 			if _, err = tx.Exec("UPDATE task_authorizations SET status='expired' WHERE id=?", a["id"]); err != nil {
 				return err
 			}
-			if err = authAudit(tx, panelNum(a["job_id"]), panelNum(a["id"]), "expire", "controller"); err != nil {
+			if err = authAudit(tx, store.Int(a["job_id"]), store.Int(a["id"]), "expire", "controller"); err != nil {
 				return err
 			}
 		}
@@ -232,10 +233,10 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 	}
 	routine("arquivos", time.Second, func() error { return r.sendFiles(ctx, s.Do) })
 	routine("limpeza", 6*time.Hour, func() error { return r.cleanFiles(time.Now()) })
-	routine("backup", 10*time.Minute, func() error { return r.upkeep(front, time.Now()) })
+	routine("backup", 10*time.Minute, func() error { return store.Upkeep(front, r.DB, time.Now()) })
 	routine("avisos", time.Second, func() error { return r.notify(ctx, s) })
 	routine("paralelo", time.Second, func() error { return r.offer(ctx, s.Call) })
-	routine("espera", 20*time.Second, func() error { return r.showWaits(front, s.Call, unixNow()) })
+	routine("espera", 20*time.Second, func() error { return r.showWaits(front, s.Call, store.Now()) })
 	routine("prazos", 2*time.Second, func() error { return r.lapse(ctx, s.Do) })
 	routine("aprovacoes", time.Second, func() error { return r.settle(ctx, s.Do) })
 	routine("versao-anterior", 2*time.Second, r.reapRetired)

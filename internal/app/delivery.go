@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // A network call never holds a SQLite write lock. Only an explicit rate-limit
@@ -59,7 +60,7 @@ func deliverOne(ctx context.Context, db *sql.DB, send slack.Sender, clock func()
 	channel, thread := eventDestination(event)
 	configNotice := strings.HasPrefix(key, "notice:config:")
 	if configNotice {
-		aid := panelNum(event["config_authorization"])
+		aid := store.Int(event["config_authorization"])
 		var pending bool
 		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM task_authorizations WHERE id=? AND scope=? AND status='pending' AND expires_at>?)", aid, appScope, clock().Unix()).Scan(&pending); err != nil {
 			return false, err
@@ -89,7 +90,7 @@ func deliverOne(ctx context.Context, db *sql.DB, send slack.Sender, clock func()
 			post.Blocks = append(post.Blocks, Event{"type": "section", "text": Event{"type": "plain_text", "text": line}})
 		}
 	}
-	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.Str("kind") == "system_notice" && (ownerHome(channel) || event.Has("approver")) {
+	if aid := store.Int(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.Str("kind") == "system_notice" && (ownerHome(channel) || event.Has("approver")) {
 		post.Blocks = approvalBlocks(body, event.Str("approval_target"), aid, !event.Has("approver"), !event.Has("approval_guest"))
 		if held := event.Str("approval_held"); held != "" {
 			heldButtons(post.Blocks, held)

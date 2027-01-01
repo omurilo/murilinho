@@ -11,6 +11,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 const reader, stranger = "UREADER", "USTRANGER"
@@ -164,7 +165,7 @@ func TestReaderApproval(t *testing.T) {
 				}
 				grant = base.Items(p.Blocks[1]["elements"])[0]
 				grant["block_id"] = p.Blocks[1]["block_id"]
-				grant["action_ts"] = fmt.Sprint(panelNow())
+				grant["action_ts"] = fmt.Sprint(store.Now())
 				return slack.Receipt{OK: true, TS: ts}, nil
 			}, time.Now)
 			if err != nil || !ok {

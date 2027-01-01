@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // Enroll the existing controller during the authorized run. No service is
@@ -21,7 +22,7 @@ func legacyOwner(db *sql.DB, job, run string) (string, string, error) {
  WHERE j.id=? AND r.id=? AND r.finished IS NULL AND j.status='running' AND j.kind='request'
  AND json_extract(j.event,'$.user')=a.actor AND a.scope='murilinho_config'
  AND a.status='consumed' AND a.expires_at>? AND a.decided_at IS NOT NULL
- AND EXISTS(SELECT 1 FROM authorization_audit WHERE job_id=j.id AND authorization_id=a.id AND action='grant')`, job, run, unixNow()).Scan(&uid, &dm, &proposal)
+ AND EXISTS(SELECT 1 FROM authorization_audit WHERE job_id=j.id AND authorization_id=a.id AND action='grant')`, job, run, store.Now()).Scan(&uid, &dm, &proposal)
 	if err != nil || !strings.HasPrefix(proposal, "Migrar controlador para Go v1-rc1. ") || !strings.HasPrefix(dm, "D") || !slackID.MatchString(uid) {
 		return "", "", errors.New("migração sem autorização vinculada à execução ativa")
 	}
@@ -31,7 +32,7 @@ func enrollLegacy(ctx context.Context, root string, args []string) error {
 	if len(args) != 2 || !base.Exists(filepath.Join(root, "engine.enabled")) || base.Exists(filepath.Join(root, "go.enabled")) || base.Exists(filepath.Join(root, "identity.json")) {
 		return errors.New("perfil não elegível para migração")
 	}
-	db, err := openReadOnly(filepath.Join(root, "engine.sqlite3"))
+	db, err := store.OpenReadOnly(filepath.Join(root, "engine.sqlite3"))
 	if err != nil {
 		return err
 	}

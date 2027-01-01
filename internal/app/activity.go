@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 const (
@@ -282,7 +283,7 @@ func panelActivity(db *sql.DB, q url.Values) (Event, error) {
 	}
 	defer tx.Rollback()
 	// Each source walks back from its newest row and stops at one page.
-	rows, err := panelRows(tx, `SELECT * FROM (
+	rows, err := store.Rows(tx, `SELECT * FROM (
  SELECT * FROM (SELECT 'step' AS type,s.id,s.job_id,s.first_seen AS at,s.updated,s.operation AS label,s.tool AS kind,
   CASE WHEN s.status='running' AND (r.id IS NULL OR r.finished IS NOT NULL) THEN 'interrupted' ELSE s.status END AS status,
   CASE WHEN p.redacted AND p.input_text LIKE '[dados sens%' THEN '' ELSE substr(coalesce(p.input_text,''),1,300) END AS preview
@@ -295,7 +296,7 @@ func panelActivity(db *sql.DB, q url.Values) (Event, error) {
  UNION ALL SELECT * FROM (SELECT 'approval',id,job_id,created,coalesce(decided_at,created),proposal,scope,
   CASE WHEN status IN ('pending','granted') AND expires_at<=?6 THEN 'expired' ELSE status END,'' FROM task_authorizations
   WHERE ?4 IN ('','approval') AND created<?1 AND (?2=0 OR job_id=?2) AND (?3='' OR instr(lower(proposal),?3)) ORDER BY id DESC LIMIT ?5)
- ) ORDER BY at DESC,id DESC LIMIT ?5`, before, job, find, kind, activityPage, panelNow())
+ ) ORDER BY at DESC,id DESC LIMIT ?5`, before, job, find, kind, activityPage, store.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +312,7 @@ func panelActivity(db *sql.DB, q url.Values) (Event, error) {
 		r["label"] = panelText(r.Str("label"), n)
 		r["preview"] = panelText(r.Str("preview"), 300)
 	}
-	return Event{"items": rows, "more": len(rows) == activityPage, "now": panelNow()}, nil
+	return Event{"items": rows, "more": len(rows) == activityPage, "now": store.Now()}, nil
 }
 
 // approvalRecord turns the stored proposal, which is the raw request of the
@@ -342,7 +343,7 @@ func panelStep(db *sql.DB, id int64) (Event, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	s, err := panelOne(tx, `SELECT s.id,s.job_id,s.run_id,s.operation,s.tool,s.status,s.exit_code,s.first_seen,s.updated,s.verified_at,s.verified_note,
+	s, err := store.One(tx, `SELECT s.id,s.job_id,s.run_id,s.operation,s.tool,s.status,s.exit_code,s.first_seen,s.updated,s.verified_at,s.verified_note,
  p.input_text AS input,p.output_text AS output,p.cwd,p.redacted,p.input_truncated,p.output_truncated,coalesce(p.note,'Comando e saída não foram gravados nesta execução.') AS note,
  p.run_id IS NOT NULL AS captured,j.motor,j.model,r.worker,r.session_id,r.finished AS run_finished
  FROM execution_steps s JOIN jobs j ON j.id=s.job_id LEFT JOIN job_runs r ON r.id=s.run_id
@@ -354,7 +355,7 @@ func panelStep(db *sql.DB, id int64) (Event, error) {
 		return nil, sql.ErrNoRows
 	}
 	for _, k := range []string{"captured", "redacted", "input_truncated", "output_truncated"} {
-		s[k] = panelFlag(s[k])
+		s[k] = store.Flag(s[k])
 	}
 	s["operation"] = panelText(s.Str("operation"), 1000)
 	s["input"], s["output"] = panelText(s.Str("input"), recordInput), panelText(s.Str("output"), recordOutput)

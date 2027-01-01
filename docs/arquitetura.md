@@ -221,7 +221,7 @@ O dinheiro gasto não aparece: o custo que os motores informam soma a sessão in
 
 ## Banco de dados
 
-SQLite em `engine.sqlite3`, modo WAL, driver `modernc.org/sqlite` (sem CGO). O esquema base está em `schema.sql`. As mudanças seguintes são migrações numeradas em `upkeep.go`, aplicadas em ordem, uma vez cada, com o número guardado em `PRAGMA user_version`. Antes de migrar um banco com histórico, o controlador guarda uma cópia. Migração publicada não se edita: crie a próxima.
+SQLite em `engine.sqlite3`, modo WAL, driver `modernc.org/sqlite` (sem CGO). O esquema base está em `internal/store/schema.sql`. As mudanças seguintes são migrações numeradas em `migrate.go`, na mesma pasta, aplicadas em ordem, uma vez cada, com o número guardado em `PRAGMA user_version`. Antes de migrar um banco com histórico, o controlador guarda uma cópia. Migração publicada não se edita: crie a próxima.
 
 | Grupo | Tabelas |
 | --- | --- |

@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func TestCloudflareZones(t *testing.T) {
@@ -44,7 +45,7 @@ func TestVerifyRemoteLogin(t *testing.T) {
 
 func TestTunnelCommand(t *testing.T) {
 	root := t.TempDir()
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}

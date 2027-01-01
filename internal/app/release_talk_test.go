@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 // The profile holds private files and, as in real use, a repository.
@@ -177,7 +178,7 @@ func TestTalkFiles(t *testing.T) {
 	if talkApproved(db, root, "C1:2.2", engine.ClaudeTool, ok) || talkApproved(db, root, "", engine.ClaudeTool, ok) || !talkApproved(db, root, "C1:1.1", engine.ClaudeTool, ok) {
 		t.Fatal("scope is one conversation")
 	}
-	if _, err := db.Exec("UPDATE conversation_grants SET until=?", panelNow()-1); err != nil {
+	if _, err := db.Exec("UPDATE conversation_grants SET until=?", store.Now()-1); err != nil {
 		t.Fatal(err)
 	}
 	if talkApproved(db, root, "C1:1.1", engine.ClaudeTool, ok) {

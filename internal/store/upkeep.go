@@ -1,4 +1,4 @@
-package app
+package store
 
 import (
 	"context"
@@ -25,94 +25,6 @@ const (
 	progressDays  = 90 // the lines of the panel
 	upkeepBatch   = 500
 )
-
-// migrations are applied once each, in order. Never edit one already released:
-// add another. Item 1 is the base in schema.sql, which is safe to repeat.
-var migrations = []string{
-	"",
-	`CREATE INDEX IF NOT EXISTS execution_payloads_updated ON execution_payloads(updated);
-CREATE INDEX IF NOT EXISTS progress_at ON progress(at);`,
-	`CREATE TABLE IF NOT EXISTS works(
- id INTEGER PRIMARY KEY, conversation TEXT NOT NULL, requester TEXT NOT NULL, specialist TEXT NOT NULL, title TEXT NOT NULL,
- parent INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, plan TEXT NOT NULL DEFAULT '{}', plan_state TEXT NOT NULL DEFAULT '',
- note TEXT NOT NULL DEFAULT '', job_id INTEGER NOT NULL, touched INTEGER NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
-CREATE INDEX IF NOT EXISTS works_thread ON works(conversation,requester,status,id);
-CREATE TABLE IF NOT EXISTS work_phases(
- work_id INTEGER NOT NULL, pos INTEGER NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, exit TEXT NOT NULL, proof TEXT NOT NULL,
- state TEXT NOT NULL, evidence TEXT NOT NULL DEFAULT '', checked INTEGER NOT NULL DEFAULT 0, job_id INTEGER NOT NULL,
- started REAL NOT NULL DEFAULT 0, finished REAL NOT NULL DEFAULT 0, rounds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(work_id,pos));
-CREATE TABLE IF NOT EXISTS work_events(
- id INTEGER PRIMARY KEY, work_id INTEGER NOT NULL, job_id INTEGER NOT NULL, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS work_events_work ON work_events(work_id,id);`,
-	`CREATE INDEX IF NOT EXISTS job_runs_job ON job_runs(job_id);
-CREATE INDEX IF NOT EXISTS task_authorizations_job ON task_authorizations(job_id);
-CREATE INDEX IF NOT EXISTS review_audit_job ON review_audit(job_id);
-CREATE INDEX IF NOT EXISTS gate_decisions_at ON gate_decisions(at);`,
-}
-
-// schemaFloor is the oldest schema number a controller must know to use this
-// database. Raise it, together with handoverFormat, only for a change that an
-// older version would misread. Otherwise a rollback keeps working.
-const schemaFloor = 0
-
-func schemaVersion(q rowQuery) (v int, err error) {
-	return v, q.QueryRow("PRAGMA user_version").Scan(&v)
-}
-
-// migrate brings the database to this version. A database with history is
-// copied first, so a failure never leaves the owner without the previous one.
-func migrate(db *sql.DB, steps []string) error {
-	v, err := schemaVersion(db)
-	if err != nil {
-		return err
-	}
-	var known bool
-	if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs')").Scan(&known); err != nil {
-		return err
-	}
-	if known {
-		var floor int
-		_ = db.QueryRow("SELECT CAST(value AS INTEGER) FROM config WHERE key='schema_floor'").Scan(&floor)
-		if floor > len(steps) {
-			return fmt.Errorf("o banco é de uma versão mais nova (esquema %d). Atualize o Murilinho", v)
-		}
-	}
-	if v < len(steps) && known {
-		var history bool
-		if err = db.QueryRow("SELECT EXISTS(SELECT 1 FROM jobs)").Scan(&history); err != nil {
-			return err
-		}
-		if history {
-			if _, err = backupDB(context.Background(), db, fmt.Sprintf("antes-esquema-%d-%s", len(steps), time.Now().Format("20060102-150405"))); err != nil {
-				return fmt.Errorf("cópia antes da migração: %w", err)
-			}
-		}
-	}
-	if _, err = db.Exec(schema); err != nil {
-		return err
-	}
-	for ; v < len(steps); v++ {
-		err = transaction(db, func(tx *sql.Tx) error {
-			// Another process may have applied it meanwhile.
-			at, err := schemaVersion(tx)
-			if err != nil || at > v {
-				return err
-			}
-			if steps[v] != "" {
-				if _, err = tx.Exec(steps[v]); err != nil {
-					return err
-				}
-			}
-			_, err = tx.Exec("PRAGMA user_version=" + strconv.Itoa(v+1))
-			return err
-		})
-		if err != nil {
-			return fmt.Errorf("migração %d: %w", v+1, err)
-		}
-	}
-	_, err = db.Exec("INSERT INTO config VALUES('schema_floor',?) ON CONFLICT(key) DO UPDATE SET value=max(CAST(value AS INTEGER),CAST(excluded.value AS INTEGER))", schemaFloor)
-	return err
-}
 
 func databasePath(db *sql.DB) (path string, err error) {
 	err = db.QueryRow("SELECT file FROM pragma_database_list WHERE name='main'").Scan(&path)
@@ -222,7 +134,7 @@ func dailyBackup(ctx context.Context, db *sql.DB, now time.Time) (string, error)
 	return path, nil
 }
 
-func retention(q rowQuery) int {
+func retention(q Query) int {
 	days := retentionDays
 	_ = q.QueryRow("SELECT CAST(value AS INTEGER) FROM config WHERE key='retention_days'").Scan(&days)
 	return days
@@ -262,22 +174,23 @@ func trim(ctx context.Context, db *sql.DB, now time.Time) (removed int64, err er
 	return removed, nil
 }
 
-func (r Runtime) upkeep(ctx context.Context, now time.Time) error {
+// upkeep makes the daily copy and then removes old details.
+func Upkeep(ctx context.Context, db *sql.DB, now time.Time) error {
 	var last float64
-	_ = r.DB.QueryRow("SELECT CAST(value AS REAL) FROM config WHERE key='backup_at'").Scan(&last)
+	_ = db.QueryRow("SELECT CAST(value AS REAL) FROM config WHERE key='backup_at'").Scan(&last)
 	if since := now.Sub(time.Unix(int64(last), 0)); since >= 0 && since < backupEvery {
 		return nil
 	}
-	if _, err := dailyBackup(ctx, r.DB, now); err != nil {
+	if _, err := dailyBackup(ctx, db, now); err != nil {
 		return err
 	}
-	_, err := trim(ctx, r.DB, now)
+	_, err := trim(ctx, db, now)
 	return err
 }
 
-// backupCommand serves the terminal: backup, backup status, backup dir PASTA
+// BackupCommand serves the terminal: backup, backup status, backup dir PASTA
 // and backup keep DIAS.
-func backupCommand(ctx context.Context, db *sql.DB, args []string) (string, error) {
+func BackupCommand(ctx context.Context, db *sql.DB, args []string) (string, error) {
 	usage := errors.New("use backup, backup status, backup dir PASTA|padrão ou backup keep DIAS")
 	switch {
 	case len(args) == 0:

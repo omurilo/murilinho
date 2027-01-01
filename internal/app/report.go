@@ -8,10 +8,11 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 func operatorReport(ctx context.Context, root string, live bool) error {
-	db, err := openReadOnly(filepath.Join(root, "engine.sqlite3"))
+	db, err := store.OpenReadOnly(filepath.Join(root, "engine.sqlite3"))
 	if err != nil {
 		return err
 	}
@@ -26,7 +27,7 @@ func operatorReport(ctx context.Context, root string, live bool) error {
 			tx.Rollback()
 			return err
 		}
-		rows, err := panelRows(tx, "SELECT id,status,motor FROM jobs WHERE status IN ('running','pending','retry_wait','needs_review','delivery_uncertain','uncertain','ready') ORDER BY id DESC LIMIT 15")
+		rows, err := store.Rows(tx, "SELECT id,status,motor FROM jobs WHERE status IN ('running','pending','retry_wait','needs_review','delivery_uncertain','uncertain','ready') ORDER BY id DESC LIMIT 15")
 		tx.Rollback()
 		if err != nil {
 			return err
@@ -38,7 +39,7 @@ func operatorReport(ctx context.Context, root string, live bool) error {
 		}
 		fmt.Fprintf(&out, "# Murilinho · status operacional\n\n%s · controlador Go %s\n\n%s\n\n", time.Now().Format("02/01/2006 15:04:05"), health, summaryText(s))
 		for _, r := range rows {
-			fmt.Fprintf(&out, "- #%d · %s · %s\n", panelNum(r["id"]), panelClean(r.Str("motor"), 24), panelClean(r.Str("status"), 40))
+			fmt.Fprintf(&out, "- #%d · %s · %s\n", store.Int(r["id"]), panelClean(r.Str("motor"), 24), panelClean(r.Str("status"), 40))
 		}
 		if !live {
 			return base.Save(filepath.Join(root, "STATUS.md"), out.String())

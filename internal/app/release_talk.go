@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 // A conversation release means what it says: from then on the conversation runs
@@ -29,14 +30,14 @@ func talkUntil(q interface {
 	QueryRow(string, ...any) *sql.Row
 }, conversation string) float64 {
 	var until float64
-	if conversation == "" || q.QueryRow("SELECT until FROM conversation_grants WHERE conversation=? AND until>?", conversation, panelNow()).Scan(&until) != nil {
+	if conversation == "" || q.QueryRow("SELECT until FROM conversation_grants WHERE conversation=? AND until>?", conversation, store.Now()).Scan(&until) != nil {
 		return 0
 	}
 	return until
 }
 
 func releaseTalk(tx *sql.Tx, conversation string) error {
-	_, err := tx.Exec("INSERT OR REPLACE INTO conversation_grants(conversation,created,until) VALUES(?,?,?)", conversation, panelNow(), panelNow()+talkYears*365*86400)
+	_, err := tx.Exec("INSERT OR REPLACE INTO conversation_grants(conversation,created,until) VALUES(?,?,?)", conversation, store.Now(), store.Now()+talkYears*365*86400)
 	return err
 }
 
@@ -56,7 +57,7 @@ func talkCommand(tx *sql.Tx, id int64, e Event, v string) (string, error) {
 			return "", err
 		}
 		out := "Conversa liberada daqui para frente. " + talkAsks + " Para parar: liberar encerrar."
-		if canonicalMode(getConf(tx, "permission_mode", modeRisk)) != modeRisk {
+		if canonicalMode(store.Conf(tx, "permission_mode", modeRisk)) != modeRisk {
 			out += " Isso só tem efeito no modo perigoso."
 		}
 		return out, authAudit(tx, id, 0, "talk_release", "slack")

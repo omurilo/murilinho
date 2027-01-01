@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func TestRoutineSurvivesFailures(t *testing.T) {
@@ -114,7 +115,7 @@ func TestBadRecordsLeaveTheQueue(t *testing.T) {
 
 func TestServiceOutlivesBrokenRoutine(t *testing.T) {
 	root := t.TempDir()
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}

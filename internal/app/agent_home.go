@@ -10,6 +10,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func agentButton(id, label, value string) Event {
@@ -24,13 +25,13 @@ func homeView(ctx context.Context, db *sql.DB, root string, read limitReader) (E
 		return nil, err
 	}
 	var blocks []Event
-	err = transaction(db, func(tx *sql.Tx) error {
+	err = store.Tx(db, func(tx *sql.Tx) error {
 		s, err := status(tx)
 		if err != nil {
 			return err
 		}
 		var approvals int
-		if err = tx.QueryRow("SELECT count(*) FROM task_authorizations WHERE status='pending' AND expires_at>?", unixNow()).Scan(&approvals); err != nil {
+		if err = tx.QueryRow("SELECT count(*) FROM task_authorizations WHERE status='pending' AND expires_at>?", store.Now()).Scan(&approvals); err != nil {
 			return err
 		}
 		summary := fmt.Sprintf("%d/%d em execução   ·   %d na fila   ·   %d em revisão   ·   %d aprovações pendentes",
@@ -215,7 +216,7 @@ func (w *slackWatcher) homeLoop(ctx context.Context) {
 func homeApprovals(tx *sql.Tx) ([]Event, error) {
 	rows, err := tx.Query(`SELECT a.id,a.job_id,coalesce(n.response,''),coalesce(json_extract(n.event,'$.delivery_ts'),'') FROM task_authorizations a JOIN jobs n ON n.event_key='notice:approval:'||a.id
  WHERE n.status='done' AND a.status='pending' AND a.scope=? AND a.actor=? AND a.expires_at>? AND n.kind='system_notice' AND json_extract(n.event,'$.approval_view.cut') IS NULL AND json_extract(n.event,'$.channel')=? AND json_extract(n.event,'$.approval_job')=a.job_id
- ORDER BY a.expires_at LIMIT 5`, nativeScope, owner, unixNow(), botDM)
+ ORDER BY a.expires_at LIMIT 5`, nativeScope, owner, store.Now(), botDM)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +255,7 @@ func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
 	if a.Str("type") != "button" || !menuStamp.MatchString(a.Str("action_ts")) {
 		return
 	}
-	age := unixNow() - slack.Time(a["action_ts"])
+	age := store.Now() - slack.Time(a["action_ts"])
 	if age > 120 || age < -30 {
 		return
 	}
@@ -266,12 +267,12 @@ func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
 	if action == "" {
 		return
 	}
-	_ = transaction(w.db, func(tx *sql.Tx) error {
+	_ = store.Tx(w.db, func(tx *sql.Tx) error {
 		var id, job, run int64
 		err := tx.QueryRowContext(ctx, `SELECT a.id,a.job_id,a.provider_run_id FROM task_authorizations a JOIN jobs n ON n.event_key='notice:approval:'||a.id
  WHERE a.id=? AND a.scope=? AND a.actor=? AND a.status='pending' AND a.expires_at>? AND n.status='done' AND n.kind='system_notice' AND json_extract(n.event,'$.approval_view.cut') IS NULL
  AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.channel')=? AND json_extract(n.event,'$.approval_job')=a.job_id
- AND length(n.response) BETWEEN 1 AND 2600`, parts[1], nativeScope, owner, unixNow(), parts[2], botDM).Scan(&id, &job, &run)
+ AND length(n.response) BETWEEN 1 AND 2600`, parts[1], nativeScope, owner, store.Now(), parts[2], botDM).Scan(&id, &job, &run)
 		if err != nil || !activeGrant(tx, job, run) {
 			return err
 		}

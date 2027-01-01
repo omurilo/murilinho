@@ -7,19 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
-
-//go:embed assets/schema.sql
-var schema string
 
 //go:embed web/monitor.html
 var monitorHTML string
@@ -30,7 +26,6 @@ var defaultPersona string
 var botUser, botAppID, agentName = "UBOT", "", "Murilinho"
 var slackTeam string
 
-func unixNow() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 func obj(v any) Event {
 	switch x := v.(type) {
 	case Event:
@@ -42,45 +37,13 @@ func obj(v any) Event {
 }
 
 func initDB(db *sql.DB) error {
-	if err := migrate(db, migrations); err != nil {
+	if err := store.Migrate(db); err != nil {
 		return err
 	}
-	if _, err := db.Exec("INSERT OR IGNORE INTO config VALUES('motor','codex'),('workers','8'),('review_notification_since',?)", unixNow()); err != nil {
+	if _, err := db.Exec("INSERT OR IGNORE INTO config VALUES('motor','codex'),('workers','8'),('review_notification_since',?)", store.Now()); err != nil {
 		return err
 	}
 	return initScheduler(db)
-}
-func openStore(root string, create bool) (*sql.DB, error) {
-	root, err := filepath.Abs(root)
-	if err != nil {
-		return nil, err
-	}
-	mode := "rw"
-	if create {
-		mode = "rwc"
-	}
-	u := url.URL{Scheme: "file", Path: filepath.Join(root, "engine.sqlite3"), RawQuery: "mode=" + mode + "&_pragma=busy_timeout(15000)&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)&_txlock=immediate"}
-	db, err := sql.Open("sqlite", u.String())
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(12)
-	if err = db.Ping(); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
-}
-func transaction(db *sql.DB, fn func(*sql.Tx) error) error {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err = fn(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 type identity struct{ Owner, Bot, DM, Self, Team, App, Name string }
@@ -167,7 +130,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 		return err
 	}
 	fresh := !base.Exists(filepath.Join(root, "engine.sqlite3"))
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	if err != nil {
 		return err
 	}
@@ -185,7 +148,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	if err = db.QueryRow("SELECT count(*) FROM jobs WHERE kind='request' AND json_extract(event,'$.user') IS NOT NULL AND json_extract(event,'$.user')!=?", id.Owner).Scan(&conflicts); err != nil || conflicts != 0 {
 		return errors.New("autoria do histórico incompatível com o perfil")
 	}
-	if err = transaction(db, func(tx *sql.Tx) error {
+	if err = store.Tx(db, func(tx *sql.Tx) error {
 		var previous string
 		err := tx.QueryRow("SELECT value FROM config WHERE key='go_identity'").Scan(&previous)
 		key := id.Team + ":" + id.Owner + ":" + id.Bot + ":" + id.DM

@@ -10,6 +10,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // attempt is one execution of a request: open, load, ask the engine and save.
@@ -40,7 +41,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	if j.Reason == "review_resume" {
 		e["_review_resume"] = true
 	}
-	a := &attempt{r: r, j: j, e: e, start: unixNow()}
+	a := &attempt{r: r, j: j, e: e, start: store.Now()}
 	if err := a.open(); err != nil {
 		return "", err
 	}
@@ -66,7 +67,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 
 func (a *attempt) open() error {
 	j := a.j
-	return transaction(a.r.DB, func(tx *sql.Tx) error {
+	return store.Tx(a.r.DB, func(tx *sql.Tx) error {
 		res, err := tx.Exec("INSERT INTO job_runs(job_id,worker,started,heartbeat,stage) VALUES(?,?,?,?,'Lendo contexto')", j.ID, j.Slot, a.start, a.start)
 		if err != nil {
 			return err
@@ -96,7 +97,7 @@ func (a *attempt) beat() func() {
 			case <-stop:
 				return
 			case <-tick.C:
-				_, _ = a.r.DB.Exec("UPDATE job_runs SET heartbeat=? WHERE id=? AND finished IS NULL", unixNow(), a.run)
+				_, _ = a.r.DB.Exec("UPDATE job_runs SET heartbeat=? WHERE id=? AND finished IS NULL", store.Now(), a.run)
 			}
 		}
 	}()
@@ -129,7 +130,7 @@ func (a *attempt) load(ctx context.Context) ([]Event, error) {
 		}
 		return nil, err
 	}
-	if err = transaction(a.r.DB, a.prepare); err != nil {
+	if err = store.Tx(a.r.DB, a.prepare); err != nil {
 		a.cause = "authorization:invalid"
 	}
 	return history, err
@@ -137,7 +138,7 @@ func (a *attempt) load(ctx context.Context) ([]Event, error) {
 
 func (a *attempt) prepare(tx *sql.Tx) error {
 	j, e := a.j, a.e
-	if _, err := tx.Exec("INSERT INTO job_reviews(job_id,context_access,context_checked_at) VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET context_access=excluded.context_access,context_checked_at=excluded.context_checked_at", j.ID, e.Str("_context_access"), unixNow()); err != nil {
+	if _, err := tx.Exec("INSERT INTO job_reviews(job_id,context_access,context_checked_at) VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET context_access=excluded.context_access,context_checked_at=excluded.context_checked_at", j.ID, e.Str("_context_access"), store.Now()); err != nil {
 		return err
 	}
 	if err := tx.QueryRow("SELECT coalesce(model,?) FROM jobs WHERE id=?", j.Model, j.ID).Scan(&a.j.Model); err != nil {
@@ -250,5 +251,5 @@ func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, e
 }
 
 func (a *attempt) ack(id, state string) error {
-	return transaction(a.r.DB, func(tx *sql.Tx) error { return ackControl(tx, a.j.ID, id, state) })
+	return store.Tx(a.r.DB, func(tx *sql.Tx) error { return ackControl(tx, a.j.ID, id, state) })
 }

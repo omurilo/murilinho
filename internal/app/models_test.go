@@ -12,6 +12,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 var sampleCodex = []engine.Model{{ID: "gpt-9.2-astra", Name: "GPT-9.2-Astra", Detail: "Capaz"}, {ID: "gpt-9.1-astra", Name: "GPT-9.1-Astra"}, {ID: "gpt-9.1-sol", Name: "GPT-9.1-Sol", Detail: "Rápido"}, {ID: "gpt-9-sol", Name: "GPT-9-Sol"}, {ID: "gpt-9-luna", Name: "GPT-9-Luna"}}
@@ -140,7 +141,7 @@ func TestModelSelection(t *testing.T) {
 				if button == nil || !strings.Contains(post.Text, "Em uso:") {
 					t.Fatal(base.JSON(post.Blocks))
 				}
-				button["action_ts"] = fmt.Sprintf("%.6f", panelNow())
+				button["action_ts"] = fmt.Sprintf("%.6f", store.Now())
 				payload := func(b Event) Event {
 					return Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM}, "message": Event{"ts": "1777000099.000001", "user": botUser}, "container": Event{"type": "message", "channel_id": botDM, "message_ts": "1777000099.000001"}, "actions": []Event{b}}
 				}
@@ -194,7 +195,7 @@ func TestModelAnswers(t *testing.T) {
 		}
 		// Without the access, another person changes nothing.
 		e["kind"], e["user"], e["text"] = "bot_mention", "UOUTRA0001", "modelo opus sempre"
-		if body, _, _ = modelAnswer(tx, 1, e, "claude", sampleClaude); !strings.Contains(body, "Só o proprietário") || getConf(tx, "model_claude", "") != "" {
+		if body, _, _ = modelAnswer(tx, 1, e, "claude", sampleClaude); !strings.Contains(body, "Só o proprietário") || store.Conf(tx, "model_claude", "") != "" {
 			t.Fatal(body)
 		}
 		return nil

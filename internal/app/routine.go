@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 // No routine may stop the service. A failure is logged and tried again with a
@@ -89,12 +90,12 @@ func (r Runtime) keep(ctx context.Context, name string, delay time.Duration, fn 
 }
 
 func routineAlert(db *sql.DB, name string) error {
-	now := panelNow()
+	now := store.Now()
 	key := "routine:" + name + ":" + time.Now().Format("2006-01-02")
 	text := "⚠️ A rotina " + name + " está falhando. O serviço continua no ar e ela segue tentando. O motivo está no go-engine.log."
 	event := Event{"channel": botDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": ""}
-	return transaction(db, func(tx *sql.Tx) error {
-		return panelExec(tx, "INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(event), text, now, now, "system:"+key)
+	return store.Tx(db, func(tx *sql.Tx) error {
+		return store.Exec(tx, "INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(event), text, now, now, "system:"+key)
 	})
 }
 
@@ -103,7 +104,7 @@ func routineAlert(db *sql.DB, name string) error {
 func quarantine(q interface {
 	Exec(string, ...any) (sql.Result, error)
 }, id int64, cause string) error {
-	_, err := q.Exec("UPDATE jobs SET status=CASE status WHEN 'sending' THEN 'delivery_uncertain' ELSE 'needs_review' END,error=?,updated=? WHERE id=?", cause, unixNow(), id)
+	_, err := q.Exec("UPDATE jobs SET status=CASE status WHEN 'sending' THEN 'delivery_uncertain' ELSE 'needs_review' END,error=?,updated=? WHERE id=?", cause, store.Now(), id)
 	if err == nil {
 		routineLog("fila", fmt.Sprintf("pedido #%d separado para revisão: %s", id, cause))
 	}

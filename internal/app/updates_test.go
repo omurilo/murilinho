@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"murilinho/internal/store"
 )
 
 func TestUpgradeSwapAndRecovery(t *testing.T) {
@@ -57,7 +59,7 @@ func TestUpgradeSwapAndRecovery(t *testing.T) {
 }
 func TestUpdateScheduling(t *testing.T) {
 	root := t.TempDir()
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +90,7 @@ func TestUpdateScheduling(t *testing.T) {
 	if p, err = r.takeUpdate(21702); err != nil || p.action != "" {
 		t.Fatal("repeated rollback")
 	}
-	if err = transaction(db, func(tx *sql.Tx) error {
+	if err = store.Tx(db, func(tx *sql.Tx) error {
 		for _, e := range []Event{
 			{"kind": "request", "user": owner, "channel": "COTHER", "text": "atualizar"},
 			{"kind": "request", "user": owner, "channel": botDM, "text": "rollback", "edited": true},
@@ -98,7 +100,7 @@ func TestUpdateScheduling(t *testing.T) {
 				return err
 			}
 		}
-		if getConf(tx, "update_mode", "") != "" || getConf(tx, "update_request", "") != "" {
+		if store.Conf(tx, "update_mode", "") != "" || store.Conf(tx, "update_request", "") != "" {
 			t.Fatal("unauthorized update")
 		}
 		if _, err := updateCommand(tx, root, "motor codex"); err == nil {

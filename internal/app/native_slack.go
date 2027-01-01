@@ -7,6 +7,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // Slack refuses the whole message when a confirmation passes 300 characters.
@@ -65,7 +66,7 @@ func slackButton(p Event) (Event, string) {
 		return nil, ""
 	}
 	a := actions[0]
-	age := panelNow() - slack.Time(a["action_ts"])
+	age := store.Now() - slack.Time(a["action_ts"])
 	if !(age >= -30 && age <= 120) {
 		return nil, ""
 	}
@@ -94,7 +95,7 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
  WHERE a.id=? AND a.scope=? AND a.status='pending' AND a.expires_at>?
  AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.approval_job')=a.job_id
  AND json_extract(n.event,'$.channel')=?
- AND a.actor=?6 AND coalesce(json_extract(n.event,'$.approver'),?7)=?6`, aid, nativeScope, panelNow(), ts, base.Map(p["channel"]).Str("id"), user, owner).Scan(&job, &run)
+ AND a.actor=?6 AND coalesce(json_extract(n.event,'$.approver'),?7)=?6`, aid, nativeScope, store.Now(), ts, base.Map(p["channel"]).Str("id"), user, owner).Scan(&job, &run)
 	if err != nil || !activeGrant(tx, job, run) {
 		return nil
 	}

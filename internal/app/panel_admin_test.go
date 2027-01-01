@@ -15,6 +15,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 type adminCase struct {
@@ -138,7 +139,7 @@ func TestPanelAccess(t *testing.T) {
 	}
 	out := c.does(grant(nil))
 	row := base.Items(out["access"])[0]
-	if row.Str("name") != "Ana Souza" || !holds(c.db, "UANA0001", capRead) || panelTime(row["expires_at"]) < unixNow()+6*86400 || strings.Contains(base.JSON(out), "certa") {
+	if row.Str("name") != "Ana Souza" || !holds(c.db, "UANA0001", capRead) || store.Float(row["expires_at"]) < store.Now()+6*86400 || strings.Contains(base.JSON(out), "certa") {
 		t.Fatal(out)
 	}
 	if c.count("SELECT count(*) FROM access_audit WHERE action='grant' AND source='panel'") != 1 {
@@ -229,7 +230,7 @@ func TestPanelWatches(t *testing.T) {
 		t.Fatal("still on")
 	}
 	c.does(Event{"section": "watch", "action": "renew", "id": id})
-	if c.count("SELECT count(*) FROM agent_watches WHERE next>0 AND expires>?", unixNow()+80000) != 1 {
+	if c.count("SELECT count(*) FROM agent_watches WHERE next>0 AND expires>?", store.Now()+80000) != 1 {
 		t.Fatal("not renewed")
 	}
 	c.refuses(Event{"section": "watch", "action": "renew", "id": 999}, "não encontrado")

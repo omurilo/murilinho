@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 // Opening a page can also send data: the address itself reaches the site. So
@@ -25,7 +26,7 @@ var siteLink = regexp.MustCompile(`^<?(?:https?://)?([^/|>]+)[^|>]*(?:\|[^>]*)?>
 
 const heldSite = "site fora da lista desta instalação"
 
-func sites(q rowQuery) (out []string) {
+func sites(q store.Query) (out []string) {
 	var raw string
 	if q.QueryRow("SELECT value FROM config WHERE key=?", sitesKey).Scan(&raw) != nil || json.Unmarshal([]byte(raw), &out) != nil {
 		return nil

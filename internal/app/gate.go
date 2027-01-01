@@ -17,6 +17,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 // The gate asks a small model, in an isolated call without tools, session or
@@ -125,16 +126,16 @@ func setGate(tx *sql.Tx, v string) (string, error) {
 			return "", err
 		}
 	}
-	if getConf(tx, "command_gate", "on") == "off" {
+	if store.Conf(tx, "command_gate", "on") == "off" {
 		return "Gate de comandos: desligado. Comando que o filtro não reconhece pede aprovação, sem análise de risco.", nil
 	}
-	counts, err := panelRows(tx, "SELECT verdict,count(*) n FROM gate_decisions WHERE at>? GROUP BY verdict ORDER BY verdict", panelNow()-7*86400)
+	counts, err := store.Rows(tx, "SELECT verdict,count(*) n FROM gate_decisions WHERE at>? GROUP BY verdict ORDER BY verdict", store.Now()-7*86400)
 	if err != nil {
 		return "", err
 	}
 	out := "Gate de comandos: ligado. safe roda no modo perigoso, unsafe pede aprovação, danger é bloqueado."
 	for i, c := range counts {
-		out += map[bool]string{true: "\nÚltimos 7 dias: ", false: ", "}[i == 0] + fmt.Sprintf("%s %d", c.Str("verdict"), panelNum(c["n"]))
+		out += map[bool]string{true: "\nÚltimos 7 dias: ", false: ", "}[i == 0] + fmt.Sprintf("%s %d", c.Str("verdict"), store.Int(c["n"]))
 	}
 	return out, nil
 }
@@ -198,7 +199,7 @@ func (g *commandGate) check(ctx context.Context, method string, p Event) string 
 			}
 		}
 		// Neither the command nor the model's text is stored here.
-		_, _ = g.db.Exec("INSERT INTO gate_decisions(job_id,run_id,at,verdict,detail,ms) VALUES(?,?,?,?,?,?)", g.job, g.run, panelNow(), verdict, detail, time.Since(start).Milliseconds())
+		_, _ = g.db.Exec("INSERT INTO gate_decisions(job_id,run_id,at,verdict,detail,ms) VALUES(?,?,?,?,?,?)", g.job, g.run, store.Now(), verdict, detail, time.Since(start).Milliseconds())
 		if detail != "failed" && detail != "too_long" {
 			g.seen[key] = verdict
 		}
@@ -219,7 +220,7 @@ func (g *commandGate) check(ctx context.Context, method string, p Event) string 
 // from the message that reports it.
 func (g *commandGate) alert(method string, p Event) error {
 	label, proposal := nativeDetails(method, p)
-	return transaction(g.db, func(tx *sql.Tx) error {
+	return store.Tx(g.db, func(tx *sql.Tx) error {
 		var raw string
 		if err := tx.QueryRow("SELECT event FROM jobs WHERE id=?", g.job).Scan(&raw); err != nil {
 			return err
@@ -230,10 +231,10 @@ func (g *commandGate) alert(method string, p Event) error {
 		view["lead"] = "🚨 Comando bloqueado: parece ataque ou prompt injection. Nada foi executado e o pedido parou."
 		view["foot"] = "Confira de onde veio a instrução: anexo, página, mensagem ou arquivo lido no pedido. Se o comando for mesmo teu, rode direto no terminal."
 		place, thread := approvalPlace(origin)
-		now := panelNow()
+		now := store.Now()
 		key := fmt.Sprintf("danger:%d", g.run)
 		event := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "alert_view": view}
-		return panelExec(tx, "INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(event), viewText(view), now, now, "system:"+key)
+		return store.Exec(tx, "INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(event), viewText(view), now, now, "system:"+key)
 	})
 }
 

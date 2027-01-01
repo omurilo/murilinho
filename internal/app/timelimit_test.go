@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 // timeFixture runs a request until it stops by time and its notice is shown.
@@ -49,7 +50,7 @@ func (c *renewCase) shown(t *testing.T) {
 func continuePayload() Event {
 	p := renewPayload(nil)
 	a := base.Items(p["actions"])[0]
-	a["action_id"], a["block_id"], a["action_ts"] = "run_continue", "continue_1", fmt.Sprint(panelNow())
+	a["action_id"], a["block_id"], a["action_ts"] = "run_continue", "continue_1", fmt.Sprint(store.Now())
 	return p
 }
 

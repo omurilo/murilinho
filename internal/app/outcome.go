@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 // stopCause names why the attempt stops. Empty means a valid answer.
@@ -70,18 +71,18 @@ func (a *attempt) finish(ctx context.Context, out engineResult, err error) (stri
 	if errors.As(err, &pe) {
 		resetAt = pe.ResetAt
 	}
-	if cause == "quota" && resetAt <= unixNow() && j.Motor == "codex" && r.Reset != nil {
-		if reset := r.Reset(ctx, r.Root); reset > unixNow() {
+	if cause == "quota" && resetAt <= store.Now() && j.Motor == "codex" && r.Reset != nil {
+		if reset := r.Reset(ctx, r.Root); reset > store.Now() {
 			resetAt = reset
 		}
 	}
-	return public, transaction(r.DB, func(tx *sql.Tx) error {
+	return public, store.Tx(r.DB, func(tx *sql.Tx) error {
 		return a.save(tx, out, cause, public, handoff, outbox, resetAt)
 	})
 }
 
 func (a *attempt) save(tx *sql.Tx, out engineResult, cause, public string, handoff Event, outbox []outgoing, resetAt float64) error {
-	j, now := a.j, unixNow()
+	j, now := a.j, store.Now()
 	var stopped, tools bool
 	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM agent_stops WHERE run=?)", a.run).Scan(&stopped); err != nil {
 		return err

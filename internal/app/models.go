@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 // Each engine reports the models this account can use. Nothing here lists
@@ -56,16 +57,16 @@ func modelTarget(key, motor string, m []string) (string, []string) {
 
 // subagentModel is empty when nobody chose: subagents then use the model of
 // the request.
-func subagentModel(q rowQuery, conversation, motor string) string {
+func subagentModel(q store.Query, conversation, motor string) string {
 	return helperModel(q, conversation, motor+subagents)
 }
 
 // plannerModel is empty when nobody chose: the request then plans by itself.
-func plannerModel(q rowQuery, conversation, motor string) string {
+func plannerModel(q store.Query, conversation, motor string) string {
 	return helperModel(q, conversation, motor+planners)
 }
 
-func helperModel(q rowQuery, conversation, slot string) string {
+func helperModel(q store.Query, conversation, slot string) string {
 	chosen := topicModel(q, conversation, slot)
 	if chosen == "" {
 		return ""
@@ -76,15 +77,11 @@ func helperModel(q rowQuery, conversation, slot string) string {
 type modelLister func(context.Context, string) ([]engine.Model, error)
 
 func saveModels(tx *sql.Tx, motor string, list []engine.Model) error {
-	_, err := tx.Exec("INSERT OR REPLACE INTO engine_models VALUES(?,?,?)", motor, base.JSON(list), unixNow())
+	_, err := tx.Exec("INSERT OR REPLACE INTO engine_models VALUES(?,?,?)", motor, base.JSON(list), store.Now())
 	return err
 }
 
-type rowQuery interface {
-	QueryRow(string, ...any) *sql.Row
-}
-
-func knownModels(q rowQuery, motor string) []engine.Model {
+func knownModels(q store.Query, motor string) []engine.Model {
 	var raw string
 	var out []engine.Model
 	if q.QueryRow("SELECT models FROM engine_models WHERE motor=?", motor).Scan(&raw) == nil {
@@ -122,7 +119,7 @@ func findModel(list []engine.Model, name string) (engine.Model, bool) {
 
 // topicModel is the owner's choice: this conversation first, then the default.
 // Empty means that nobody chose.
-func topicModel(q rowQuery, conversation, motor string) string {
+func topicModel(q store.Query, conversation, motor string) string {
 	var v string
 	if q.QueryRow("SELECT model FROM engine_topic_models WHERE conversation=? AND motor=?", conversation, motor).Scan(&v) == nil {
 		return v
@@ -136,7 +133,7 @@ func topicModel(q rowQuery, conversation, motor string) string {
 
 // runModel turns a stored choice into what the engine receives. A name of the
 // other engine, left by an engine switch, is ignored.
-func runModel(q rowQuery, motor, chosen string) string {
+func runModel(q store.Query, motor, chosen string) string {
 	switch motor {
 	case "codex":
 		_, other := findModel(knownModels(q, "claude"), chosen)
@@ -156,7 +153,7 @@ func runModel(q rowQuery, motor, chosen string) string {
 	return chosen
 }
 
-func modelLabel(q rowQuery, slot, chosen string) string {
+func modelLabel(q store.Query, slot, chosen string) string {
 	motor := modelEngine(slot)
 	if chosen == "" && helper(slot) {
 		return "o mesmo do pedido"
@@ -173,7 +170,7 @@ func modelLabel(q rowQuery, slot, chosen string) string {
 	return id
 }
 
-func modelStatus(q rowQuery, conversation, motor string) string {
+func modelStatus(q store.Query, conversation, motor string) string {
 	var general string
 	_ = q.QueryRow("SELECT value FROM config WHERE key=?", "model_"+motor).Scan(&general)
 	here, next := modelLabel(q, motor, topicModel(q, conversation, motor)), modelLabel(q, motor, general)
@@ -230,7 +227,7 @@ func chooseModel(tx *sql.Tx, job int64, e Event, motor, id string, always bool) 
 	note := "Um pedido em andamento termina com o modelo atual."
 	if motor == "codex" {
 		note = "Uma troca em andamento aguarda um ponto seguro."
-		if job != 0 && getConf(tx, "steering_enabled", "1") == "1" {
+		if job != 0 && store.Conf(tx, "steering_enabled", "1") == "1" {
 			if err := steer(tx, job, e, "model", runModel(tx, motor, chosen)); err != nil {
 				return "", err
 			}
@@ -257,7 +254,7 @@ func modelScope(e Event, scope string) bool {
 }
 
 func modelRequest(tx *sql.Tx, id int64, e Event, key string, m []string) (string, error) {
-	motor, m := modelTarget(key, getConf(tx, "motor", "codex"), m)
+	motor, m := modelTarget(key, store.Conf(tx, "motor", "codex"), m)
 	switch m[2] {
 	case "status":
 		return modelStatus(tx, eventConversation(e), motor), nil
@@ -314,7 +311,7 @@ func (r Runtime) completeModels(ctx context.Context, read modelLister) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	return transaction(r.DB, func(tx *sql.Tx) error {
+	return store.Tx(r.DB, func(tx *sql.Tx) error {
 		if readErr == nil {
 			if err := saveModels(tx, motor, list); err != nil {
 				return err
@@ -333,7 +330,7 @@ func (r Runtime) completeModels(ctx context.Context, read modelLister) error {
 				return err
 			}
 		}
-		_, err := tx.Exec("UPDATE jobs SET status='ready',response=?,updated=? WHERE id=? AND status='local_models'", body, unixNow(), id)
+		_, err := tx.Exec("UPDATE jobs SET status='ready',response=?,updated=? WHERE id=? AND status='local_models'", body, store.Now(), id)
 		return err
 	})
 }
@@ -361,7 +358,7 @@ func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engine.Mode
 	}
 	current := topicModel(tx, eventConversation(e), slot)
 	if always {
-		current = getConf(tx, "model_"+slot, "")
+		current = store.Conf(tx, "model_"+slot, "")
 	}
 	options := func(intro string) (string, []Event, error) {
 		body, items := modelChoices(list, slot, modelLabel(tx, slot, current), always)
@@ -429,16 +426,16 @@ func modelClick(job int64, a, original Event) string {
 // modelCLI serves the terminal: model list|status|default|NAME.
 func modelCLI(ctx context.Context, db *sql.DB, arg string, read modelLister) (string, error) {
 	var motor, out string
-	if err := transaction(db, func(tx *sql.Tx) error { motor = getConf(tx, "motor", "codex"); return nil }); err != nil {
+	if err := store.Tx(db, func(tx *sql.Tx) error { motor = store.Conf(tx, "motor", "codex"); return nil }); err != nil {
 		return "", err
 	}
 	if arg == "status" || arg == "default" {
-		return out, transaction(db, func(tx *sql.Tx) (err error) {
+		return out, store.Tx(db, func(tx *sql.Tx) (err error) {
 			if arg == "default" {
 				out, err = chooseModel(tx, 0, Event{}, motor, "", true)
 				return err
 			}
-			out = fmt.Sprintf("Motor %s · novos pedidos: %s", motor, modelLabel(tx, motor, getConf(tx, "model_"+motor, "")))
+			out = fmt.Sprintf("Motor %s · novos pedidos: %s", motor, modelLabel(tx, motor, store.Conf(tx, "model_"+motor, "")))
 			return nil
 		})
 	}
@@ -446,7 +443,7 @@ func modelCLI(ctx context.Context, db *sql.DB, arg string, read modelLister) (st
 	if err != nil {
 		return "", errors.New("não consegui consultar os modelos do motor " + motor)
 	}
-	err = transaction(db, func(tx *sql.Tx) error {
+	err = store.Tx(db, func(tx *sql.Tx) error {
 		if err := saveModels(tx, motor, list); err != nil {
 			return err
 		}

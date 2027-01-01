@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 // Another writer holds the database while the owner clicks.
 func holdDB(t *testing.T, root string) func() {
 	t.Helper()
-	other, err := openStore(root, true)
+	other, err := store.Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}

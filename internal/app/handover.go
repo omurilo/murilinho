@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 // During a version swap two controllers coexist. The new one owns Slack, the
@@ -166,7 +167,7 @@ func (r Runtime) reapRetired() error {
 		if retiringAlive(r.Root, pid) || !orphans(r.Root, pid) {
 			continue
 		}
-		err = transaction(r.DB, func(tx *sql.Tx) error {
+		err = store.Tx(r.DB, func(tx *sql.Tx) error {
 			if err := interruptJobs(tx, "id IN (SELECT job_id FROM job_owners WHERE pid="+strconv.Itoa(pid)+")"); err != nil {
 				return err
 			}

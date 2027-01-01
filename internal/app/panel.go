@@ -19,6 +19,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/escuta"
+	"murilinho/internal/store"
 )
 
 func panelPermalink(e Event) string {
@@ -37,10 +38,10 @@ func panelState(db *sql.DB, root string) (Event, error) {
 	if err != nil {
 		return nil, err
 	}
-	now := panelNow()
+	now := store.Now()
 	hour := int64(now) / 3600 * 3600
 	result := Event{"updates": updateStatus(tx, root), "now": now, "counts": s.Counts, "motor": s.Motor, "workers": s.Workers, "limits": Event{"min_workers": 1, "max_workers": maxWorkers}}
-	jobs, err := panelRows(tx, `SELECT j.id,j.kind,j.motor,j.model,j.status,j.created,j.updated,j.parent_id,j.event,r.worker,r.stage,r.heartbeat,r.started,r.finished,r.prompt_chars,r.usage_json FROM jobs j LEFT JOIN job_runs r ON r.id=(SELECT max(x.id) FROM job_runs x WHERE x.job_id=j.id) WHERE j.kind!='incoming' AND j.status!='legacy_ignored' ORDER BY CASE j.status WHEN 'running' THEN 0 WHEN 'retry_wait' THEN 1 WHEN 'pending' THEN 1 WHEN 'needs_review' THEN 2 WHEN 'sending' THEN 2 WHEN 'ready' THEN 2 ELSE 3 END,j.id DESC LIMIT 120`)
+	jobs, err := store.Rows(tx, `SELECT j.id,j.kind,j.motor,j.model,j.status,j.created,j.updated,j.parent_id,j.event,r.worker,r.stage,r.heartbeat,r.started,r.finished,r.prompt_chars,r.usage_json FROM jobs j LEFT JOIN job_runs r ON r.id=(SELECT max(x.id) FROM job_runs x WHERE x.job_id=j.id) WHERE j.kind!='incoming' AND j.status!='legacy_ignored' ORDER BY CASE j.status WHEN 'running' THEN 0 WHEN 'retry_wait' THEN 1 WHEN 'pending' THEN 1 WHEN 'needs_review' THEN 2 WHEN 'sending' THEN 2 WHEN 'ready' THEN 2 ELSE 3 END,j.id DESC LIMIT 120`)
 	if err != nil {
 		return nil, err
 	}
@@ -53,11 +54,11 @@ func panelState(db *sql.DB, root string) (Event, error) {
 		delete(j, "usage_json")
 	}
 	result["jobs"] = jobs
-	result["pauses"], err = panelRows(tx, "SELECT motor,until_at,known FROM engine_pauses")
+	result["pauses"], err = store.Rows(tx, "SELECT motor,until_at,known FROM engine_pauses")
 	if err != nil {
 		return nil, err
 	}
-	progress, err := panelRows(tx, "SELECT job_id,at,kind,label FROM progress WHERE kind!='heartbeat' ORDER BY id DESC LIMIT 100")
+	progress, err := store.Rows(tx, "SELECT job_id,at,kind,label FROM progress WHERE kind!='heartbeat' ORDER BY id DESC LIMIT 100")
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +67,7 @@ func panelState(db *sql.DB, root string) (Event, error) {
 	}
 	result["progress"] = progress
 	// What waits for the owner right now, with the way to answer.
-	approvals, err := panelRows(tx, `SELECT a.id,a.job_id,a.created,a.expires_at,a.proposal,j.event,
+	approvals, err := store.Rows(tx, `SELECT a.id,a.job_id,a.created,a.expires_at,a.proposal,j.event,
  coalesce((SELECT json_extract(n.event,'$.channel')||':'||json_extract(n.event,'$.delivery_ts') FROM jobs n WHERE n.event_key='notice:approval:'||a.id),'') notice
  FROM task_authorizations a JOIN jobs j ON j.id=a.job_id WHERE a.status='pending' AND a.expires_at>? ORDER BY a.created LIMIT 20`, now)
 	if err != nil {
@@ -98,14 +99,14 @@ func panelState(db *sql.DB, root string) (Event, error) {
 		return nil, err
 	}
 	result["health"] = Event{"heartbeat": beat, "disk_free_bytes": uint64(fs.Bavail) * uint64(fs.Bsize), "disk_pause_bytes": 1 << 30}
-	done, err := panelRows(tx, "SELECT updated FROM jobs WHERE status='done' AND updated>=? AND EXISTS(SELECT 1 FROM job_runs WHERE job_id=jobs.id)", now-86400)
+	done, err := store.Rows(tx, "SELECT updated FROM jobs WHERE status='done' AND updated>=? AND EXISTS(SELECT 1 FROM job_runs WHERE job_id=jobs.id)", now-86400)
 	if err != nil {
 		return nil, err
 	}
 	counts := map[int64]int{}
 	recent := 0
 	for _, r := range done {
-		t := panelTime(r["updated"])
+		t := store.Float(r["updated"])
 		if t >= now-3600 {
 			recent++
 		}
@@ -115,13 +116,13 @@ func panelState(db *sql.DB, root string) (Event, error) {
 	for t := hour - 23*3600; t <= hour; t += 3600 {
 		hourly = append(hourly, Event{"at": t, "count": counts[t]})
 	}
-	durations, err := panelRows(tx, "SELECT SUM(finished-started) AS seconds FROM job_runs WHERE job_id IN (SELECT id FROM jobs WHERE status='done' AND updated>=?) AND finished IS NOT NULL GROUP BY job_id HAVING SUM(finished-started)>=0 ORDER BY seconds", now-86400)
+	durations, err := store.Rows(tx, "SELECT SUM(finished-started) AS seconds FROM job_runs WHERE job_id IN (SELECT id FROM jobs WHERE status='done' AND updated>=?) AND finished IS NOT NULL GROUP BY job_id HAVING SUM(finished-started)>=0 ORDER BY seconds", now-86400)
 	if err != nil {
 		return nil, err
 	}
 	var median any
 	if n := len(durations); n > 0 {
-		median = (panelTime(durations[(n-1)/2]["seconds"]) + panelTime(durations[n/2]["seconds"])) / 2
+		median = (store.Float(durations[(n-1)/2]["seconds"]) + store.Float(durations[n/2]["seconds"])) / 2
 	}
 	result["metrics"] = Event{"completed_24h": len(done), "completed_hour": recent, "hourly": hourly, "median_execution_seconds": median}
 	return result, nil
@@ -133,7 +134,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	job, err := panelOne(tx, "SELECT * FROM jobs WHERE id=?", id)
+	job, err := store.One(tx, "SELECT * FROM jobs WHERE id=?", id)
 	if err != nil {
 		return nil, err
 	}
@@ -141,7 +142,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 		return nil, panelError("Pedido não encontrado.")
 	}
 	e := base.Parse(job.Str("event"))
-	rev, err := panelOne(tx, "SELECT * FROM job_reviews WHERE job_id=?", id)
+	rev, err := store.One(tx, "SELECT * FROM job_reviews WHERE job_id=?", id)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +161,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	if answer == "" {
 		answer = job.Str("response")
 	}
-	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": panelText(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": panelText(diag, 1500), "version": panelNum(rev["version"]), "notes": panelText(rev.Str("notes"), 2000), "review_result": panelText(answer, 4000), "user_dm_access": panelOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != botDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": panelFlag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.Str("status")) && panelOwner(e)}
+	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": panelText(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": panelText(diag, 1500), "version": store.Int(rev["version"]), "notes": panelText(rev.Str("notes"), 2000), "review_result": panelText(answer, 4000), "user_dm_access": panelOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != botDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": store.Flag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.Str("status")) && panelOwner(e)}
 	if e.Str("kind") == "request" && e["user"] == nil && canPropose(job.Str("status")) {
 		out["authorization_can_propose"] = true
 	}
@@ -174,7 +175,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 		"audit":               `SELECT at,action,notes FROM review_audit WHERE job_id=?1 UNION ALL SELECT at,'autorização: '||action,'#'||authorization_id||' · '||actor||' · '||source FROM authorization_audit WHERE job_id=?1 UNION ALL SELECT at,'guard:'||action,coalesce(evidence,'') FROM review_guard_audit WHERE job_id=?1 ORDER BY at DESC LIMIT 60`,
 	}
 	for k, q := range queries {
-		rows, err := panelRows(tx, q, id)
+		rows, err := store.Rows(tx, q, id)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +183,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	}
 	effects := false
 	for _, r := range out["runs"].([]Event) {
-		if panelFlag(r["tool_seen"]) {
+		if store.Flag(r["tool_seen"]) {
 			effects = true
 		}
 		if r.Str("session_id") != "" {
@@ -190,7 +191,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 		}
 	}
 	for _, s := range out["steps"].([]Event) {
-		s["detail_available"] = panelFlag(s["detail_available"])
+		s["detail_available"] = store.Flag(s["detail_available"])
 		s["operation"] = panelText(s.Str("operation"), 1000)
 		s["verified_note"] = panelText(s.Str("verified_note"), 2000)
 	}
@@ -201,19 +202,19 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 		r["notes"] = panelText(r.Str("notes"), 2000)
 	}
 	for _, a := range out["authorizations"].([]Event) {
-		if base.In(a.Str("status"), "pending", "granted") && panelTime(a["expires_at"]) <= panelNow() {
+		if base.In(a.Str("status"), "pending", "granted") && store.Float(a["expires_at"]) <= store.Now() {
 			a["status"] = "expired"
 		}
-		a["slack_command"] = fmt.Sprintf("autorizar #%d #%d", id, panelNum(a["id"]))
+		a["slack_command"] = fmt.Sprintf("autorizar #%d #%d", id, store.Int(a["id"]))
 	}
-	flags, err := panelOne(tx, `SELECT coalesce((SELECT version FROM authorization_versions WHERE job_id=?1),0) version,EXISTS(SELECT 1 FROM history_acceptance WHERE job_id=?1) reviewed,(SELECT job_id FROM steering_messages WHERE source_job_id=?1) parent`, id)
+	flags, err := store.One(tx, `SELECT coalesce((SELECT version FROM authorization_versions WHERE job_id=?1),0) version,EXISTS(SELECT 1 FROM history_acceptance WHERE job_id=?1) reviewed,(SELECT job_id FROM steering_messages WHERE source_job_id=?1) parent`, id)
 	if err != nil {
 		return nil, err
 	}
 	out["authorization_version"] = flags["version"]
-	out["history_reviewed"] = panelFlag(flags["reviewed"])
+	out["history_reviewed"] = store.Flag(flags["reviewed"])
 	out["steering_parent_id"] = flags["parent"]
-	lease, err := panelOne(tx, "SELECT owner,expires_at,notes FROM job_leases WHERE job_id=? AND expires_at>?", id, panelNow())
+	lease, err := store.One(tx, "SELECT owner,expires_at,notes FROM job_leases WHERE job_id=? AND expires_at>?", id, store.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +233,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	out["can_reconcile"] = validReview(job.Str("status")) && len(lease) == 0 && flags["parent"] == nil
 	out["effects_possible"] = effects
 	out["history_complete"] = !effects || len(out["steps"].([]Event)) > 0
-	shared, err := panelOne(tx, "SELECT * FROM shared_handoffs WHERE conversation=?", job["conversation"])
+	shared, err := store.One(tx, "SELECT * FROM shared_handoffs WHERE conversation=?", job["conversation"])
 	if err != nil {
 		return nil, err
 	}
@@ -253,19 +254,19 @@ func panelEvidence(db *sql.DB, id int64) (Event, error) {
 	if err = tx.QueryRow("SELECT 1 FROM jobs WHERE id=?", id).Scan(&exists); err != nil {
 		return nil, err
 	}
-	rows, err := panelRows(tx, `SELECT s.id,s.updated,p.input_text AS input,p.output_text AS output,p.cwd,p.kind,p.redacted,p.input_truncated,p.output_truncated,coalesce(p.note,'Comando e saída não foram gravados nesta execução.') AS note,p.run_id IS NOT NULL AS captured FROM execution_steps s LEFT JOIN execution_payloads p ON p.run_id=s.run_id AND p.provider_id=s.provider_id AND p.job_id=s.job_id WHERE s.job_id=? ORDER BY s.id`, id)
+	rows, err := store.Rows(tx, `SELECT s.id,s.updated,p.input_text AS input,p.output_text AS output,p.cwd,p.kind,p.redacted,p.input_truncated,p.output_truncated,coalesce(p.note,'Comando e saída não foram gravados nesta execução.') AS note,p.run_id IS NOT NULL AS captured FROM execution_steps s LEFT JOIN execution_payloads p ON p.run_id=s.run_id AND p.provider_id=s.provider_id AND p.job_id=s.job_id WHERE s.job_id=? ORDER BY s.id`, id)
 	if err != nil {
 		return nil, err
 	}
 	for _, s := range rows {
 		for _, k := range []string{"captured", "redacted", "input_truncated", "output_truncated"} {
-			s[k] = panelFlag(s[k])
+			s[k] = store.Flag(s[k])
 		}
 	}
 	return Event{"job_id": id, "steps": rows}, nil
 }
 func panelWorkers(db *sql.DB, p Event) (Event, error) {
-	n := panelNum(p["workers"])
+	n := store.Int(p["workers"])
 	if n < 1 || n > maxWorkers {
 		return nil, panelError("Escolha um número inteiro positivo de workers.")
 	}
@@ -282,10 +283,10 @@ func panelWorkers(db *sql.DB, p Event) (Event, error) {
 		return nil, panelError("O limite mudou. Atualize o painel.")
 	}
 	if n != prev {
-		if err = panelExec(tx, "INSERT OR REPLACE INTO config VALUES('workers',?)", n); err != nil {
+		if err = store.Exec(tx, "INSERT OR REPLACE INTO config VALUES('workers',?)", n); err != nil {
 			return nil, err
 		}
-		if err = panelExec(tx, "INSERT INTO panel_audit(at,action,before_value,after_value) VALUES(?,'parallelism',?,?)", panelNow(), prev, n); err != nil {
+		if err = store.Exec(tx, "INSERT INTO panel_audit(at,action,before_value,after_value) VALUES(?,'parallelism',?,?)", store.Now(), prev, n); err != nil {
 			return nil, err
 		}
 	}
@@ -297,7 +298,7 @@ var panelPath = regexp.MustCompile("^/api/jobs/([1-9][0-9]*)(/review)?$")
 func panelHandler(root string, db *sql.DB, port int) http.Handler {
 	nonce := base.Random()
 	// Reads of several tables never hold the write lock of the queue.
-	reads, err := openReadOnly(filepath.Join(root, "engine.sqlite3"))
+	reads, err := store.OpenReadOnly(filepath.Join(root, "engine.sqlite3"))
 	if err != nil {
 		reads = db
 	}
@@ -385,7 +386,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 				return
 			}
 			if path == "/api/settings/updates" {
-				err = transaction(db, func(tx *sql.Tx) error {
+				err = store.Tx(db, func(tx *sql.Tx) error {
 					msg, e := updateCommand(tx, root, p.Str("command"))
 					result = Event{"message": msg}
 					return e

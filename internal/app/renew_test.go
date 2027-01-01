@@ -12,6 +12,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 type renewCase struct {
@@ -74,7 +75,7 @@ func (c *renewCase) expire(t *testing.T, delivered bool) {
 				return slack.Receipt{OK: delivered, TS: renewTS}, nil
 			}, time.Now)
 			if err == nil {
-				_, err = c.db.Exec("UPDATE task_authorizations SET expires_at=?", panelNow()-1)
+				_, err = c.db.Exec("UPDATE task_authorizations SET expires_at=?", store.Now()-1)
 			}
 			if err != nil {
 				t.Error(err)
@@ -88,7 +89,7 @@ func (c *renewCase) expire(t *testing.T, delivered bool) {
 func (c *renewCase) run(t *testing.T) {
 	t.Helper()
 	var j *Job
-	panelDo(t, c.db, func(tx *sql.Tx) (err error) { j, err = claim(tx, unixNow()+10); return err })
+	panelDo(t, c.db, func(tx *sql.Tx) (err error) { j, err = claim(tx, store.Now()+10); return err })
 	if j == nil {
 		t.Fatal("nothing to run")
 	}
@@ -113,7 +114,7 @@ func (c *renewCase) count(t *testing.T, q string) (n int) {
 	return
 }
 func renewPayload(update Event) Event {
-	button := Event{"type": "button", "action_id": "approval_renew", "value": "1", "block_id": "approval_1", "action_ts": fmt.Sprint(panelNow())}
+	button := Event{"type": "button", "action_id": "approval_renew", "value": "1", "block_id": "approval_1", "action_ts": fmt.Sprint(store.Now())}
 	return Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM}, "message": Event{"ts": renewTS, "user": botUser}, "container": Event{"type": "message", "channel_id": botDM, "message_ts": renewTS}, "actions": []Event{button}}
 }
 
@@ -209,7 +210,7 @@ func TestRenewRefusals(t *testing.T) {
 func TestRenewTwice(t *testing.T) {
 	c := renewFixture(t, true)
 	panelDo(t, c.db, func(tx *sql.Tx) error {
-		if err := panelExec(tx, "UPDATE review_guard SET armed_cause=?", causeLapsed); err != nil {
+		if err := store.Exec(tx, "UPDATE review_guard SET armed_cause=?", causeLapsed); err != nil {
 			return err
 		}
 		return recordGuardFailure(tx, 1, 77, causeLapsed)

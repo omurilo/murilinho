@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // Check every connection, including the ones opened after the initial Ping.
@@ -21,7 +22,7 @@ func TestSQLiteWorkerPool(t *testing.T) {
 	if err := os.Mkdir(root, 0700); err != nil {
 		t.Fatal(err)
 	}
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,7 @@ func TestSQLiteWorkerPool(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	ro, err := openReadOnly(filepath.Join(root, "engine.sqlite3"))
+	ro, err := store.OpenReadOnly(filepath.Join(root, "engine.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,7 @@ func exerciseWorkers(t *testing.T, root string, limit, rounds int) {
 			t.Fatal(err)
 		}
 	}
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	must(err)
 	defer db.Close()
 	must(initDB(db))
@@ -220,7 +221,7 @@ func exerciseWorkers(t *testing.T, root string, limit, rounds int) {
 		t.Fatal("mismatched counts", done, runs, unique)
 	}
 	must(db.Close())
-	ro, err := openReadOnly(filepath.Join(root, "engine.sqlite3"))
+	ro, err := store.OpenReadOnly(filepath.Join(root, "engine.sqlite3"))
 	must(err)
 	defer ro.Close()
 	var intact string

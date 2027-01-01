@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 // Why a released conversation still asks. The owner sees the reason, and one of
@@ -41,7 +42,7 @@ func clusterReleased(q interface {
 }
 
 func releaseCluster(tx *sql.Tx, conversation string) error {
-	_, err := tx.Exec("INSERT OR REPLACE INTO config(key,value) VALUES(?,?)", clusterKey(conversation), panelNow())
+	_, err := tx.Exec("INSERT OR REPLACE INTO config(key,value) VALUES(?,?)", clusterKey(conversation), store.Now())
 	return err
 }
 

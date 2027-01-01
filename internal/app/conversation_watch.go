@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 var watchConversation = regexp.MustCompile(`(?is)^acompanhar\s+(thread|dm)(?:\s+(.+))?$`)
@@ -62,7 +63,7 @@ func conversationCommand(tx *sql.Tx, id int64, e Event, text string) (string, er
 	}
 	if strings.EqualFold(text, "acompanhamentos") {
 		rows, err := tx.Query(`SELECT job,case when root='' then 'DM' else 'Thread' end,destination,expires FROM agent_thread_watch WHERE due>0 AND expires>?1
- UNION ALL SELECT job,'PR',thread,expires FROM agent_watches WHERE next>0 AND expires>?1 ORDER BY 1 DESC LIMIT 25`, unixNow())
+ UNION ALL SELECT job,'PR',thread,expires FROM agent_watches WHERE next>0 AND expires>?1 ORDER BY 1 DESC LIMIT 25`, store.Now())
 		if err != nil {
 			return "", err
 		}
@@ -101,7 +102,7 @@ func registerConversation(tx *sql.Tx, id int64, e Event, ch, root string) (strin
 	if !menuStamp.MatchString(eventThread(e)) || !menuStamp.MatchString(e.Str("ts")) {
 		return "Envie o pedido na DM do bot.", nil
 	}
-	now := unixNow()
+	now := store.Now()
 	var active int64
 	err := tx.QueryRow("SELECT job FROM agent_thread_watch WHERE channel=? AND root=? AND due>0 AND expires>? LIMIT 1", ch, root, now).Scan(&active)
 	if err == nil {
