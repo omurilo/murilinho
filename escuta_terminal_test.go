@@ -341,7 +341,7 @@ func TestPlaceListener(t *testing.T) {
 		z.Close()
 		return b.Bytes()
 	}
-	good := []string{"escuta-asr", "en-es-it-pt.tzf", "silero_vad.onnx", "TinyASR-LICENSE"}
+	good := []string{"escuta-asr", "escuta-janela", "en-es-it-pt.tzf", "silero_vad.onnx", "TinyASR-LICENSE"}
 	dir := t.TempDir()
 	for range 2 {
 		if err := placeListener(dir, pack(good...)); err != nil {
@@ -365,7 +365,7 @@ func TestPlaceListener(t *testing.T) {
 // The engine must not turn on a microphone without the owner knowing.
 func TestRecordingAsks(t *testing.T) {
 	for command, held := range map[string]bool{
-		"~/.murilinho/murilinho escuta record --app Slack": true, "script -qc './murilinho escuta gravar' x": true, "parec --raw > /tmp/a": true,
+		"~/.murilinho/murilinho escuta record --app Slack": true, "script -qc './murilinho escuta gravar' x": true, "parec --raw > /tmp/a": true, "./murilinho escuta open": true,
 		"pw-record /tmp/a.wav": true, "ffmpeg -f pulse -i default /tmp/a.wav": true, "ffmpeg -i video.mp4 som.wav": false, "go test -run Escuta": false, "git log --grep escuta": false,
 	} {
 		if got := gateRecord.MatchString(command); got != held {

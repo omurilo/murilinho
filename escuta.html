@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Murilinho Escuta</title>
+<style>
+:root{font:15px/1.5 ui-sans-serif,system-ui,"Segoe UI",sans-serif;color-scheme:light dark;--ground:light-dark(#f6f4f5,#100c0e);--card:light-dark(#fff,#191316);--raise:light-dark(#faf7f8,#211a1d);--ink:light-dark(#241c1f,#f4edef);--muted:light-dark(#6b5d62,#b9a5ab);--line:light-dark(#e9e1e4,#2e2529);--edge:light-dark(#d6cbcf,#463a3f);--soft:light-dark(#fdeaf2,#361526);--brand:light-dark(#9b1253,#ffb0d2);--warn:light-dark(#a8460a,#f5b549);--bad:light-dark(#b42318,#ff8f84)}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--ground);color:var(--ink);display:grid;grid-template-columns:270px minmax(0,1fr);min-height:100vh}
+h1,h2,p{margin:0}h1{font-size:27px;font-weight:650;letter-spacing:-.02em;line-height:1.2}h2{font-size:16px;font-weight:620}p,small{color:var(--muted)}small{font-size:13px}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer;min-height:40px;padding:8px 15px;border:1px solid var(--edge);border-radius:10px;background:var(--card);font-weight:550}button:hover{background:var(--raise)}button:disabled{opacity:.5;cursor:default}button.main{background:#c01667;border-color:#c01667;color:#fff}button.main:hover{background:#9b1253}button.sure{background:#b42318;border-color:#b42318;color:#fff}button.link{border:0;background:none;color:var(--brand);padding:4px 8px;min-height:32px}
+:focus-visible{outline:3px solid #e41b7b88;outline-offset:2px}input[type=text],select,textarea{width:100%;background:var(--card);border:1px solid var(--edge);border-radius:10px;padding:9px 12px;min-height:42px}input[type=checkbox]{width:19px;height:19px;accent-color:#c01667;flex:none;margin:2px 0 0}textarea{line-height:1.6;resize:vertical}
+aside{background:var(--card);border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh;overflow-y:auto}.brand{display:flex;gap:10px;align-items:center;font-weight:680;font-size:17px;padding:0 6px}.brand i{width:30px;height:30px;border-radius:9px;background:#c01667;display:flex;gap:3px;align-items:center;justify-content:center}.brand i b{width:3px;border-radius:2px;background:#fff}
+.list{display:grid;gap:3px}.list button{border-color:transparent;text-align:left;display:grid;gap:1px;background:none}.list button:hover{background:var(--raise)}.list button[aria-pressed=true]{background:var(--soft)}.list small{font-weight:400}
+aside footer{margin-top:auto;display:grid;gap:8px;border-top:1px solid var(--line);padding:14px 6px 0}
+main{padding:34px clamp(16px,4vw,54px);max-width:900px;width:100%}.view{display:grid;gap:20px}.field{display:grid;gap:6px;font-weight:550}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.check{display:flex;gap:11px;align-items:flex-start;line-height:1.45}.two{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;display:grid;gap:13px}.warn{color:var(--warn)}.note{background:var(--soft);border-radius:10px;padding:11px 15px;color:var(--ink);margin-bottom:20px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.live{display:flex;gap:12px;align-items:center}.live i{width:13px;height:13px;border-radius:50%;background:#e0245e}.live.paused i{background:var(--warn)}.live b{margin-left:auto;font-size:25px;font-variant-numeric:tabular-nums}
+#lines{min-height:260px;max-height:50vh;overflow-y:auto;align-content:start}#lines p{color:inherit}#partial{font-style:italic;color:var(--muted)}
+.phrase{display:grid;grid-template-columns:40px 1fr;gap:10px;align-items:start}.phrase button{min-height:34px;padding:0;border-radius:50%;width:34px}.phrase p{color:inherit;overflow-wrap:anywhere}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line)}.tabs button{border:0;border-radius:0;background:none;color:var(--muted)}.tabs button[aria-selected=true]{color:var(--brand);box-shadow:inset 0 -3px #c01667}
+@media(max-width:760px){body{display:block}aside{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}.list{max-height:210px;overflow-y:auto}main{padding:22px 16px}aside footer{margin:0}}
+</style></head><body>
+<aside><div class="brand"><i aria-hidden="true"><b style="height:8px"></b><b style="height:17px"></b><b style="height:11px"></b></i>Murilinho Escuta</div>
+<button class="main" id="new">Nova escuta</button><div class="list" id="sessions" role="group" aria-label="Sessões salvas"></div>
+<footer><button id="storage">Cópias e Google Drive</button><button class="link" id="quit">Fechar o Escuta</button><small>Tudo fica cifrado neste computador.</small></footer></aside>
+<main><div class="note" id="note" role="status" hidden><span></span><button class="link">Entendi</button></div>
+
+<section class="view" id="start" hidden><div><h1>Nova escuta</h1><p>Entre na chamada antes. Só o aplicativo escolhido é ouvido.</p></div>
+<p class="warn" id="missing" hidden></p>
+<div class="two"><label class="field">Aplicativo da chamada<select id="app"></select></label><label class="field">Idioma<select id="lang"><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option><option value="it">Italiano</option></select></label></div>
+<div class="row"><button id="again">Atualizar a lista</button><small id="apps"></small></div>
+<label class="field">Nomes e termos que vão aparecer<input type="text" id="terms" maxlength="480" placeholder="Ana Prado, checkout, PIX"></label>
+<label class="check"><input type="checkbox" id="mic"><span>Gravar também o meu microfone<br><small>Silenciar o microfone na chamada não silencia o Escuta.</small></span></label>
+<div class="box"><p>Outras abas e avisos do mesmo aplicativo entram na gravação. Ela termina sozinha em duas horas, ou quando o aplicativo fecha.</p><label class="check"><input type="checkbox" id="consent"><b>Todas as pessoas da chamada sabem e concordam em ser gravadas.</b></label></div>
+<div class="row"><button class="main" id="record" disabled>Começar a gravar</button></div></section>
+
+<section class="view" id="live" hidden><div class="live" id="status"><i></i><h1></h1><b></b></div><p id="what"></p><div class="box" id="lines" aria-live="polite"></div><p id="partial"></p><div class="row"><button id="pause">Pausar</button><button class="main" id="finish">Encerrar e revisar</button></div></section>
+
+<section class="view" id="review" hidden><div><h1></h1><p id="about"></p></div>
+<div class="tabs" role="tablist"><button role="tab" data-tab="listen" aria-selected="true">Ouvir e conferir</button><button role="tab" data-tab="edit" aria-selected="false">Corrigir o texto</button></div>
+<div class="view" data-pane="listen" id="phrases"></div>
+<div class="view" data-pane="edit" hidden><textarea id="text" rows="16" aria-label="Texto da sessão"></textarea><div class="row"><button class="main" id="save" disabled>Salvar correções</button><button id="undo" disabled>Desfazer</button><button id="original">Voltar ao original</button><small>O original sempre fica guardado.</small></div></div>
+<div class="box"><h2>Pedir algo ao Murilinho</h2><p>Gera um arquivo assinado com o pedido e a transcrição. Anexe na DM do bot. Nada é enviado daqui.</p><input type="text" id="request" aria-label="Pedido" placeholder="Crie os cards do que foi decidido"><div class="row"><button class="main" id="prepare">Salvar o pedido</button></div></div>
+<div class="box"><h2>Guardar e compartilhar</h2><p>O texto assinado é legível. Confira quem vai receber. A cópia cifrada só abre neste computador.</p><div class="row"><button id="export">Salvar texto assinado</button><button id="key">Salvar chave pública</button><button id="pack">Salvar cópia cifrada</button><button id="send" hidden>Enviar cópia ao Drive</button><button id="delete" data-sure="Apagar mesmo? Não tem volta">Apagar sessão</button></div></div></section>
+
+<section class="view" id="copies" hidden><div><h1>Cópias e Google Drive</h1><p>As cópias vão cifradas e só abrem com a chave deste computador. Para levar a conversa a outra máquina, salve o texto da sessão.</p></div>
+<div class="box"><h2>Google Drive</h2><p id="driveText"></p><div class="row"><button class="main" id="connect">Conectar</button><button id="listCopies">Ver cópias</button></div><div class="list" id="copyList"></div></div>
+<div class="box"><h2>De um arquivo</h2><p>Escolha um arquivo .mespack salvo daqui. Uma sessão que já existe não é substituída.</p><input type="file" id="file" accept=".mespack" aria-label="Arquivo da cópia"><div class="row"><button id="restore">Restaurar</button></div></div></section>
+</main><script>
+const $=s=>document.querySelector(s),el=(tag,text,props={})=>Object.assign(document.createElement(tag),{textContent:text,...props});
+let state=null,view='',open=null,saved='',handled='',ended=false;
+async function api(path,body,raw){
+ const r=await fetch('/api/'+path,body===undefined?{}:{method:'POST',headers:{'X-Murilinho-Escuta':'1',...(raw?{}:{'Content-Type':'application/json'})},body:raw?body:JSON.stringify(body)});
+ if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'Não deu certo. Tente de novo.');
+ return r;
+}
+const get=async p=>(await api(p)).json(),post=async(p,b={})=>(await api(p,b)).json();
+function tell(text){$('#note').hidden=!text;$('#note span').textContent=text}
+// Um botão em ação fica travado, e o erro aparece no topo.
+function on(id,fn){$(id).onclick=async()=>{const b=$(id);if(b.dataset.sure&&!b.classList.contains('sure')){const old=b.textContent;b.classList.add('sure');b.textContent=b.dataset.sure;setTimeout(()=>{b.classList.remove('sure');b.textContent=old},4000);return}
+ b.disabled=true;try{await fn()}catch(e){tell(e.message);scrollTo(0,0)}finally{b.disabled=false;if(id==='#record')ready();if(id==='#save'||id==='#undo')dirty()}}}
+function show(name){view=name;for(const s of ['start','live','review','copies'])$('#'+s).hidden=s!==name;paintList()}
+const when=t=>new Date(t*1000).toLocaleString('pt-BR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}),clock=n=>[n/3600,n/60%60,n%60].map(v=>String(Math.floor(v)).padStart(2,'0')).join(':');
+const unsaved=()=>view==='review'&&$('#text').value!==saved;
+function leave(){if(!unsaved())return true;tell('Salve ou desfaça as correções antes de sair desta sessão.');return false}
+function paintList(){const box=$('#sessions'),list=state?.sessions||[],mark=JSON.stringify([list,open?.id,view]);if(box.mark===mark)return;box.mark=mark;box.replaceChildren(...list.map(s=>{const b=el('button','');b.append(el('b',s.source),el('small',when(s.when)+' · '+s.phrases+(s.phrases===1?' frase':' frases')+(s.revised?' · revisada':'')));b.setAttribute('aria-pressed',view==='review'&&open?.id===s.id);b.onclick=()=>leave()&&(tell(''),openSession(s.id)).catch(e=>tell(e.message));return b}));if(!list.length)box.append(el('small','As sessões salvas aparecem aqui.'))}
+async function openSession(id,tab='listen'){
+ const s=await get('session/'+id);open={id,...s};saved=s.text;$('#review h1').textContent=s.source;$('#about').textContent=when(s.when)+' · '+s.phrases.length+(s.phrases.length===1?' frase':' frases')+(s.closed?'':' · interrompida, o fim pode estar incompleto')+(s.revised?' · revisada':'');
+ $('#text').value=s.text;$('#phrases').replaceChildren(...s.phrases.map((p,i)=>{const d=el('div','',{className:'phrase'}),b=el('button','▶',{title:'Ouvir'}),t=el('div','');b.setAttribute('aria-label','Ouvir a frase '+(i+1));b.onclick=()=>play(id,i).catch(e=>tell(e.message));t.append(el('small',p.at+' · '+p.track),el('p',p.text));d.append(b,t);return d}));
+ if(!s.phrases.length)$('#phrases').append(el('p','Nenhuma fala reconhecida. Confira o aplicativo e o idioma.'));dirty();pane(tab);show('review');
+}
+let player=null;async function play(id,i){const blob=await(await api('audio/'+id+'/'+i)).blob();player?.pause();if(player)URL.revokeObjectURL(player.src);player=new Audio(URL.createObjectURL(blob));await player.play()}
+function pane(name){document.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==name);document.querySelectorAll('[data-tab]').forEach(t=>t.setAttribute('aria-selected',t.dataset.tab===name))}
+function dirty(){const d=$('#text').value!==saved;$('#save').disabled=$('#undo').disabled=!d;for(const id of ['#export','#prepare'])$(id).disabled=d}
+function file(data,name){const a=el('a','',{href:URL.createObjectURL(data instanceof Blob?data:new Blob([data],{type:'text/plain'})),download:name});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000)}
+const ready=()=>$('#record').disabled=!$('#app').value||!$('#consent').checked||!!state?.missing.length;
+async function apps(){const {apps}=await get('sources'),old=$('#app').value;$('#app').replaceChildren(...(apps.length>1?[el('option','Escolher…',{value:''})]:[]),...apps.map(a=>el('option',a,{value:a})));if(apps.includes(old))$('#app').value=old;$('#apps').textContent=apps.length?'Aparecem só os que estão com som agora.':'Nenhum aplicativo está com som. Entre na chamada e atualize.';ready()}
+function begin(){open=null;$('#consent').checked=false;show('start');apps().catch(e=>tell(e.message))}
+function paint(s){
+ const first=!state;state=s;$('#missing').hidden=!s.missing.length;$('#missing').textContent='Faltam programas de som: '+s.missing.join(' e ')+'. Instale o pacote pulseaudio-utils.';
+ $('#send').hidden=!s.drive;$('#listCopies').hidden=!s.drive;$('#connect').textContent=s.drive?'Trocar de conta':'Conectar';$('#connect').disabled=!s.rclone||s.working;$('#driveText').textContent=!s.rclone?'Instale o programa rclone para usar o Drive.':s.working?'Trabalhando. Isso pode levar alguns minutos.':s.drive?'Conectado. O acesso alcança só arquivos criados pelo rclone.':'Você escolhe a conta no navegador. O acesso alcança só arquivos criados pelo rclone.';
+ const busy=s.phase!=='idle';$('#new').disabled=$('#storage').disabled=$('#quit').disabled=busy;document.querySelectorAll('#sessions button').forEach(b=>b.disabled=busy);document.title=(s.phase==='recording'?'● ':s.phase==='paused'?'Ⅱ ':'')+'Murilinho Escuta';
+ if(busy){if(view!=='live'){handled='';show('live')}
+  const names={starting:'Preparando',recording:'Gravando',paused:'Pausado',finishing:'Salvando'};$('#status').className='live '+s.phase;$('#status h1').textContent=names[s.phase]||s.phase;$('#status b').textContent=clock(s.seconds);$('#what').textContent=s.app?'Ouvindo '+s.app+(s.mic?' e o seu microfone.':'.'):'';
+  const box=$('#lines'),end=box.scrollHeight-box.scrollTop-box.clientHeight<40,mark=s.lines.length+(s.lines.at(-1)||'');if(box.mark!==mark){box.mark=mark;box.replaceChildren(...(s.lines.length?s.lines:['Esperando alguém falar…']).map(l=>el('p',l)));if(end)box.scrollTop=box.scrollHeight}
+  $('#partial').textContent=s.partial;$('#pause').textContent=s.phase==='paused'?'Continuar':'Pausar';$('#pause').disabled=$('#finish').disabled=!['recording','paused'].includes(s.phase);
+ }else{if(view==='live'&&s.last&&handled!==s.last){handled=s.last;if(s.note)tell(s.note);openSession(s.last).catch(e=>{tell(e.message);begin()})}else if(view==='live')begin();else if(first)begin()}
+ paintList();
+}
+async function poll(){if(ended)return;try{paint(await get('state'));$('#note').dataset.lost!=='1'||(tell(''),delete $('#note').dataset.lost)}catch(e){$('#note').dataset.lost='1';tell('O Escuta não está respondendo. Abra de novo pelo menu de aplicativos.')}setTimeout(poll,state?.phase!=='idle'?700:2000)}
+$('#note button').onclick=()=>tell('');$('#new').onclick=()=>{if(leave()){tell('');begin()}};$('#storage').onclick=()=>{if(leave()){tell('');open=null;show('copies')}};
+for(const id of ['#app','#consent'])$(id).onchange=ready;for(const id of ['#app','#mic'])$(id).addEventListener('change',()=>{$('#consent').checked=false;ready()});
+document.querySelectorAll('[data-tab]').forEach(t=>t.onclick=()=>pane(t.dataset.tab));$('#text').oninput=dirty;
+on('#again',apps);
+on('#record',async()=>{tell('');$('#lines').mark='';await post('start',{app:$('#app').value,lang:$('#lang').value,terms:$('#terms').value,mic:$('#mic').checked,consent:$('#consent').checked});paint(await get('state'))});
+on('#pause',()=>post('pause'));on('#finish',()=>post('finish'));
+on('#save',async()=>{await post('session/'+open.id+'/save',{text:$('#text').value});await openSession(open.id,'edit')});on('#undo',()=>{$('#text').value=saved});on('#original',()=>{$('#text').value=open.original;dirty()});
+on('#export',async()=>file((await post('session/'+open.id+'/export')).text,'transcricao.txt'));
+on('#prepare',async()=>{const request=$('#request').value.trim();if(!request)throw Error('Escreva o que o Murilinho deve fazer.');file((await post('session/'+open.id+'/export',{request})).text,'pedido.txt');tell('Anexe o pedido.txt na DM do bot. Nada foi enviado.')});
+on('#key',async()=>file((await get('key')).key,'escuta-publica.txt'));on('#pack',async()=>file(await(await api('pack/'+open.id)).blob(),'sessao.mespack'));
+on('#send',async()=>{tell('Enviando a cópia cifrada.');await post('session/'+open.id+'/drive');tell('Cópia enviada ao Drive.')});on('#delete',async()=>{await post('session/'+open.id+'/delete',{confirm:true});saved=$('#text').value;paint(await get('state'));begin();tell('Sessão apagada.')});
+on('#connect',async()=>{tell('Escolha a conta no navegador que vai abrir.');await post('drive/connect');tell('Google Drive conectado.');paint(await get('state'))});
+on('#listCopies',async()=>{const {copies}=await get('drive');$('#copyList').replaceChildren(...copies.map(c=>{const b=el('button','');b.append(el('b','Restaurar'),el('small','Enviada em '+when(c.when)));b.onclick=async()=>{b.disabled=true;tell('Baixando e conferindo a cópia.');try{const r=await post('drive/restore',{name:c.name});paint(await get('state'));await openSession(r.id);tell('Sessão restaurada.')}catch(e){tell(e.message)}finally{b.disabled=false}};return b}));if(!copies.length)$('#copyList').append(el('small','Nenhuma cópia nesta conta.'))});
+on('#restore',async()=>{const f=$('#file').files[0];if(!f)throw Error('Escolha o arquivo da cópia.');const r=await(await api('restore',f,true)).json();paint(await get('state'));await openSession(r.id);tell('Sessão restaurada.')});
+on('#quit',async()=>{if(!leave())return;await post('close');ended=true;document.body.replaceChildren(el('main','Escuta fechado.'))});
+addEventListener('beforeunload',e=>{if(unsaved())e.preventDefault()});poll();
+</script></body></html>

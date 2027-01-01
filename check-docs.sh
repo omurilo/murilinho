@@ -4,7 +4,7 @@
 set -euo pipefail
 base="${1:?informe o commit de base}"
 changed="$(git diff --name-only "$base"...HEAD)"
-code="$(grep -Ev '_test\.go$' <<<"$changed" | grep -E '\.go$|^escuta/|^(monitor\.html|especialistas\.md|schema\.sql|instalar\.sh|Instalar\.command|slack-manifest\.json|PERSONA\.example\.md)$' || true)"
+code="$(grep -Ev '_test\.go$' <<<"$changed" | grep -E '\.go$|^escuta/|^(monitor\.html|escuta\.html|especialistas\.md|schema\.sql|instalar\.sh|Instalar\.command|slack-manifest\.json|PERSONA\.example\.md)$' || true)"
 docs="$(grep -E '^docs/|^(README|SLACK|RELEASE)\.md$' <<<"$changed" || true)"
 if [[ -z "$code" ]]; then echo "A PR não muda o programa."; exit 0; fi
 if [[ -n "$docs" ]]; then echo "Documentação na PR:"; echo "$docs"; exit 0; fi

@@ -55,12 +55,14 @@ Por causa da terceira regra, exemplos e testes usam identificadores fictícios, 
 | `Murilinho-macOS-arm64.zip`, `Murilinho-macOS-Intel.zip` | Instalador para abrir com dois cliques no Mac |
 | `Murilinho-Instalador-SISTEMA-ARQUITETURA.tar.gz` | O mesmo conteúdo, para o `instalar.sh` baixar. `darwin` e `linux`, em `arm64` e `amd64` |
 | `murilinho-SISTEMA-ARQUITETURA.zip` | Executável avulso, usado pelo atualizador |
-| `murilinho-escuta-linux-ARQUITETURA.zip` | Transcritor do Escuta para Linux, compilado pelo CI em `escuta/linux` |
+| `murilinho-escuta-linux-ARQUITETURA.zip` | Transcritor e janela do Escuta para Linux, compilados pelo CI em `escuta/linux` |
 | `instalar.sh` | Instalador dos dois sistemas. Sozinho, baixa o pacote certo |
 | `Murilinho-Go.zip` | Código correspondente àquela versão |
 | `SHA256SUMS` | Soma de cada arquivo |
 
 O script recusa rodar se houver arquivos de perfil na pasta do código. Ele roda `go vet` e `go test`, compila para os quatro alvos sem CGO, e confere o formato e os metadados de cada executável. O Escuta só entra no do Mac com Apple Silicon.
+
+As imagens da janela do Escuta vêm de `MURILINHO_DEMO_ESCUTA=1 go test -v -run TestDemoWindow -timeout 1h .`, com sessões inventadas.
 
 Da pasta `docs/`, só o guia do Escuta vai no pacote de código.
 
@@ -69,7 +71,7 @@ Da pasta `docs/`, só o guia do Escuta vai no pacote de código.
 `.github/workflows/docs.yml` confere se a PR traz a documentação. `.github/workflows/release.yml` roda em PRs, na `main` e em tags `v*`.
 
 - **verify:** Gitleaks, `check-release.sh`, `go mod verify`, `package.sh`, Gitleaks sobre `dist/` e `go test -race`.
-- **escuta-linux:** compila o transcritor em máquinas x64 e ARM e confere que ele abre e responde.
+- **escuta-linux:** compila o transcritor e a janela em máquinas x64 e ARM e confere que os dois abrem.
 - **publish:** só em tags. Confere as somas, assina cada pacote avulso com a chave de release, valida as assinaturas contra a chave pública do próprio pacote e cria a release. Tags `-rc` saem como prévia.
 
 O processo completo está no [RELEASE.md](../RELEASE.md).

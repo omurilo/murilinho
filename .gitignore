@@ -4,6 +4,7 @@
 !go.sum
 !schema.sql
 !monitor.html
+!/escuta.html
 !README.md
 !/PERSONA.example.md
 !/especialistas.md
@@ -45,6 +46,7 @@ migration_test.go
 !/escuta/linux/Cargo.toml
 !/escuta/linux/Cargo.lock
 !/escuta/linux/build.sh
+!/escuta/linux/janela.c
 !/escuta/linux/src/
 /escuta/linux/src/*
 !/escuta/linux/src/main.rs
