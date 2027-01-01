@@ -44,6 +44,9 @@ func (a *attempt) permit(ctx context.Context, stopTurn context.CancelFunc, req *
 		a.permitTests(ctx, req)
 	case a.role.reader:
 		a.permitReader(ctx, req)
+		if a.works != nil {
+			return a.serveTools(ctx, req, messenger{onlyWork: true}, func(context.Context, Event) bool { return false })
+		}
 	case !a.role.readOnly:
 		return a.permitOwner(ctx, stopTurn, req)
 	}
@@ -83,6 +86,9 @@ func (a *attempt) permitReader(ctx context.Context, req *ProviderRequest) {
 	req.Auto = func(method string, p Event) bool {
 		if !delegated(r.DB, e) {
 			return false
+		}
+		if name, ok := strings.CutPrefix(p.str("tool_name"), "mcp__"+messageServer+"__"); ok && method == claudeTool {
+			return workTool(name)
 		}
 		if guestPrivate(r.Root, job, method, p) {
 			p["_private"] = true
@@ -184,18 +190,26 @@ func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, 
 	}
 	req.Controls = func() []Event { return controls(r.DB, j.ID) }
 	req.Ack = func(id, state string) error { return a.ack(id, state) }
+	pause := &held{}
+	req.Held = pause.sum
+	m := messenger{stop: stopTurn, consult: j.Consult || a.e.ownerPresent()}
+	return a.serveTools(ctx, req, m, func(ctx context.Context, p Event) bool {
+		return pause.while(func() bool { return ask(ctx, messageMethod, p) })
+	})
+}
+
+// serveTools starts the controller's side of the local tool server.
+func (a *attempt) serveTools(ctx context.Context, req *ProviderRequest, m messenger, approve func(context.Context, Event) bool) func() {
+	r := a.r
 	bin, err := os.Executable()
 	if err != nil {
 		return func() {}
 	}
-	pause := &held{}
-	req.Messages, req.Held = messageCommand(bin, r.Root, a.run), pause.sum
-	serving, stopServing := context.WithCancel(ctx)
-	m := messenger{db: r.DB, api: (Slack{Root: r.Root}).request, root: r.Root, job: j.ID, run: a.run, origin: a.e, stop: stopTurn, consult: j.Consult || a.e.ownerPresent()}
-	m.approve = func(p Event) bool {
-		return pause.while(func() bool { return ask(serving, messageMethod, p) })
-	}
+	req.Messages = messageCommand(bin, r.Root, a.run)
+	m.db, m.api, m.root, m.job, m.run, m.origin, m.works = r.DB, (Slack{Root: r.Root}).request, r.Root, a.j.ID, a.run, a.e, a.works
+	serving, stop := context.WithCancel(ctx)
+	m.approve = func(p Event) bool { return approve(serving, p) }
 	served := make(chan struct{})
 	go func() { defer close(served); m.serve(serving) }()
-	return func() { stopServing(); <-served }
+	return func() { stop(); <-served }
 }

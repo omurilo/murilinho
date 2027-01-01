@@ -64,6 +64,35 @@ Com `leitura`, os pedidos da pessoa rodam com ferramentas só para consulta, em 
 
 A Home do proprietário e `cota status` consultam o Codex em segundo plano e mostram a última medição disponível do Claude. O comando funciona sem iniciar uma conversa com IA. A [integração do agente](SLACK.md#agente-no-slack) explica as fontes de consumo, a ativação e os atalhos. Use `agente ajuda` na DM para conhecer os comandos.
 
+### Especialistas
+
+Quando o pedido tem várias etapas, o bot escolhe um especialista e segue as fases dele. O cartão de progresso mostra em que fase está, e a resposta termina dizendo quem conduz e o que falta.
+
+| Especialista | Para que serve | Quem pode pedir |
+| --- | --- | --- |
+| desenvolvedor | Escrever e corrigir código | Você e quem tem `implementar` |
+| investigador | Achar a causa de um erro ou atender suporte. Só lê | Você e quem tem acesso delegado |
+| revisor | Revisar a PR de outra pessoa. Só lê | Você e quem tem acesso delegado |
+| arquiteto | Comparar caminhos e propor uma solução. Só lê | Você e quem tem acesso delegado |
+| operador | Mergear em lote, publicar, aplicar e migrar | Só você |
+
+`especialistas` lista todos. Na thread, `especialista NOME` troca e `especialista nenhum` encerra o trabalho. Perguntas e recados continuam sem fase.
+
+No desenvolvedor e no operador, o modelo do pedido planeja e os subagentes executam. Com `modelo planejamento NOME`, o plano vai para um modelo mais forte. O bot segue o plano direto e só pergunta antes quando há uma decisão sua, algo sem volta ou quando você pede para ver. Merge, deploy e mensagens continuam com as aprovações de sempre.
+
+Para mudar um especialista ou criar outro, grave `especialistas/NOME.md` na pasta do perfil, com `quando`, `acesso` (`escrita` ou `leitura`), `delegado` (`leitura`, `implementar` ou `não`), as fases e as instruções:
+
+```
+# dados
+quando: consultar o armazém de dados
+acesso: leitura
+delegado: leitura
+- medir | Medir | números com a consulta usada | texto
+- responder | Responder | conclusão em linguagem simples | texto
+
+Confira o período antes de comparar.
+```
+
 ## Operar no Terminal
 
 O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura pelo Slack é reservada à DM do dono, sem anexos ou edições. O bot testa a página externa de login antes de entregar o acesso. Se uma das mensagens efêmeras não aparecer, envie `túnel abrir` novamente ou use `./murilinho remote access` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
@@ -248,6 +277,7 @@ Envie `modelos` na DM para ver a lista do motor atual, com um botão para cada m
 | `modelo opus sempre` | Novos pedidos |
 | `modelo status` | Mostra a escolha atual |
 | `modelo padrão` | Desfaz a escolha |
+| `modelo planejamento fable` | Modelo que faz o plano dos trabalhos no Claude. Aceita `aqui`, `sempre`, `status` e `padrão` |
 | `modelo subagentes sonnet` | Modelo só dos subagentes do Claude. Aceita `aqui`, `sempre`, `status` e `padrão` |
 
 Sem `aqui` ou `sempre`, vale para a conversa quando enviado em uma thread, e para os novos pedidos fora dela. Cada motor guarda a própria escolha. Sem escolha, o Codex usa o Sol mais novo da lista e o Claude usa o padrão do Claude Code. No Terminal, use `murilinho model list|status|default|NOME`.

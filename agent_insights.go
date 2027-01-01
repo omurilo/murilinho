@@ -108,6 +108,17 @@ func (r Runtime) livePlan(id, run int64, stage string) Event {
 		}
 		list = append(list, Event{"task_id": fmt.Sprintf("tool_%d", g.id), "title": g.label, "status": g.status})
 	}
+	if w := r.jobWork(id); w != nil {
+		now := ""
+		if active || strings.HasPrefix(stage, "Aguardando aprovação") {
+			now = groups[0].label
+			if strings.HasPrefix(stage, "Aguardando aprovação") {
+				now = "aguardando aprovação"
+			}
+		}
+		plan["tasks"] = workTasks(w, now)
+		return plan
+	}
 	// Keep the approval prompt visible, but avoid a second generic spinner.
 	remaining := tasks[1:]
 	if active && len(remaining) == 2 && !strings.HasPrefix(stage, "Aguardando aprovação") {

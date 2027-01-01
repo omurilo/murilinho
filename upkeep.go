@@ -32,6 +32,18 @@ var migrations = []string{
 	"",
 	`CREATE INDEX IF NOT EXISTS execution_payloads_updated ON execution_payloads(updated);
 CREATE INDEX IF NOT EXISTS progress_at ON progress(at);`,
+	`CREATE TABLE IF NOT EXISTS works(
+ id INTEGER PRIMARY KEY, conversation TEXT NOT NULL, requester TEXT NOT NULL, specialist TEXT NOT NULL, title TEXT NOT NULL,
+ parent INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, plan TEXT NOT NULL DEFAULT '{}', plan_state TEXT NOT NULL DEFAULT '',
+ note TEXT NOT NULL DEFAULT '', job_id INTEGER NOT NULL, touched INTEGER NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS works_thread ON works(conversation,requester,status,id);
+CREATE TABLE IF NOT EXISTS work_phases(
+ work_id INTEGER NOT NULL, pos INTEGER NOT NULL, name TEXT NOT NULL, title TEXT NOT NULL, exit TEXT NOT NULL, proof TEXT NOT NULL,
+ state TEXT NOT NULL, evidence TEXT NOT NULL DEFAULT '', checked INTEGER NOT NULL DEFAULT 0, job_id INTEGER NOT NULL,
+ started REAL NOT NULL DEFAULT 0, finished REAL NOT NULL DEFAULT 0, rounds INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(work_id,pos));
+CREATE TABLE IF NOT EXISTS work_events(
+ id INTEGER PRIMARY KEY, work_id INTEGER NOT NULL, job_id INTEGER NOT NULL, at REAL NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS work_events_work ON work_events(work_id,id);`,
 }
 
 // schemaFloor is the oldest schema number a controller must know to use this

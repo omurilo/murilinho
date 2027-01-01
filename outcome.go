@@ -56,6 +56,9 @@ func (a *attempt) finish(ctx context.Context, out engineResult, err error) (stri
 		}
 	}
 	cause := a.stopCause(err, public)
+	if cause == "" {
+		public += a.workFooter()
+	}
 	if j.Background && public != "" {
 		public = fmt.Sprintf("Consulta #%d · %s", j.ID, public)
 	}

@@ -109,7 +109,7 @@ func TestBuildRequest(t *testing.T) {
 		accessSend(t, db, ownerSays("acesso dar <@ureader> implementar 7d"))
 		push := "cd " + repo + " && git push origin fix/x"
 		guestRun(t, db, root, gateUnsafe, func(q ProviderRequest, _ int64) string {
-			if !q.Reader || !q.Builder || q.ReadOnly || q.Session != "" || len(q.Messages) > 0 {
+			if !q.Reader || !q.Builder || q.ReadOnly || q.Session != "" || len(q.Messages) == 0 {
 				t.Error("engine access", q.Reader, q.Builder, q.ReadOnly)
 			}
 			if !strings.Contains(q.Prompt, "PEDIDO DELEGADO PARA IMPLEMENTAR") || strings.Contains(q.Prompt, "SOMENTE LEITURA") || strings.Contains(q.Prompt, "murilinho_slack") {

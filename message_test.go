@@ -231,7 +231,7 @@ func TestMessageRelay(t *testing.T) {
 	if r := ask("initialize", Event{"protocolVersion": "2025-06-18"}); r["protocolVersion"] != "2025-06-18" {
 		t.Fatal(r)
 	}
-	if r := ask("tools/list", nil); len(slackItems(r["tools"])) != 7 {
+	if r := ask("tools/list", nil); len(slackItems(r["tools"])) != 10 {
 		t.Fatal(r)
 	}
 	r := ask("tools/call", Event{"name": messageSend, "arguments": Event{"destino": "CGERAL0001", "texto": "oi"}})

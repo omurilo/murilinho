@@ -40,13 +40,16 @@ var messageTarget = regexp.MustCompile("^[CGDUW][A-Z0-9]{5,}$")
 var messageTS = regexp.MustCompile(`^[0-9]{9,11}\.[0-9]{6}$`)
 var messageCrowd = regexp.MustCompile(`<!(channel|here|everyone|subteam)`)
 
-func messageTools() []Event {
+func messageTools(onlyWork bool) []Event {
 	field := func(text string) Event { return Event{"type": "string", "description": text} }
 	as := Event{"type": "string", "enum": []string{"bot", "dono"}, "description": "bot é o padrão. Use dono só quando o proprietário pedir para mandar em nome dele."}
 	tool := func(name, text string, required []string, props Event) Event {
 		return Event{"name": name, "description": text, "inputSchema": Event{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "_meta": Event{"anthropic/alwaysLoad": true}}
 	}
-	return append(reminderTools(tool, field), []Event{
+	if onlyWork {
+		return workTools(tool, field)
+	}
+	return append(append(workTools(tool, field), reminderTools(tool, field)...), []Event{
 		tool(messageFind, "Procura pessoas e canais do Slack pelo nome e devolve os IDs. Não envia nada. Se houver mais de um resultado possível, pergunte ao proprietário.", []string{"nome"}, Event{"nome": field("Nome, apelido ou canal")}),
 		tool(messageSend, "Envia uma mensagem no Slack para uma pessoa, canal ou thread. O controlador mostra destino e texto ao proprietário quando precisa de aprovação e só depois envia. Não use para responder o pedido atual, porque a resposta final já é publicada. Para anexar um arquivo, grave-o antes na pasta de saída do pedido e informe o nome em arquivo.", []string{"destino", "texto"}, Event{
 			"destino":   field("ID do Slack: U… para pessoa, C… ou G… para canal"),
@@ -69,11 +72,22 @@ func messageTool(method, name string) bool {
 		return false
 	}
 	tool, ok := strings.CutPrefix(name, "mcp__"+messageServer+"__")
-	return ok && panelIn(tool, messageFind, messageSend, messageEdit, messageDelete, reminderSet, reminderList, reminderCancel)
+	return ok && (workTool(tool) || panelIn(tool, messageFind, messageSend, messageEdit, messageDelete, reminderSet, reminderList, reminderCancel))
 }
 
 func messageCommand(bin, root string, run int64) []string {
 	return []string{bin, "mcp", root, fmt.Sprint(run)}
+}
+
+// onlyWorks reports a run of another person, who gets the work tools alone.
+// This only trims the list: the controller refuses the others by itself.
+func onlyWorks(db *sql.DB, run int64) bool {
+	var raw string
+	if db.QueryRow("SELECT j.event FROM job_runs r JOIN jobs j ON j.id=r.job_id WHERE r.id=?", run).Scan(&raw) != nil {
+		return true
+	}
+	e := panelDecode(raw)
+	return !slackOwnerRequest(e) && !e.ownerPresent()
 }
 
 // serveMessages is a minimal MCP server over stdio.
@@ -105,7 +119,7 @@ func serveMessages(ctx context.Context, db *sql.DB, run int64, in io.Reader, out
 		case "ping":
 			reply(id, "result", Event{})
 		case "tools/list":
-			reply(id, "result", Event{"tools": messageTools()})
+			reply(id, "result", Event{"tools": messageTools(onlyWorks(db, run))})
 		case "tools/call":
 			wg.Add(1)
 			go func() {
@@ -192,6 +206,8 @@ type messenger struct {
 	consult  bool   // a consultation always asks before sending
 	approve  func(Event) bool
 	stop     func() // ends the run when an approval expires, so it can be renewed
+	works    *workDesk
+	onlyWork bool // another person's request: no message and no reminder
 }
 
 // serve handles one request at a time until the engine stops.
@@ -232,6 +248,15 @@ func (m messenger) next(ctx context.Context) {
 
 func (m messenger) handle(ctx context.Context, id int64, request Event) (string, error) {
 	in := providerObject(request["input"])
+	if workTool(request.str("tool")) {
+		if m.works == nil {
+			return "", errors.New("Este pedido não usa trabalhos. Siga sem eles.")
+		}
+		return m.works.handle(ctx, request.str("tool"), in)
+	}
+	if m.onlyWork {
+		return "", errors.New("Ferramenta indisponível para este pedido.")
+	}
 	switch request.str("tool") {
 	case messageFind:
 		return m.find(ctx, in.str("nome"))
