@@ -7,6 +7,14 @@ import (
 	"testing"
 )
 
+// open sets the mode whatever the umask: the release is built with a closed one.
+func open(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCredentialsFolder(t *testing.T) {
 	root := t.TempDir()
 	if found, err := keepCredentials(root); err != nil || len(found) != 0 {
@@ -21,6 +29,8 @@ func TestCredentialsFolder(t *testing.T) {
 		if err := os.WriteFile(path, []byte(text), 0644); err != nil {
 			t.Fatal(err)
 		}
+		open(t, path, 0644)
+		open(t, filepath.Dir(path), 0755)
 		return path
 	}
 	cookie := write("grafana/cookies.txt", "valor-de-teste")
@@ -33,6 +43,7 @@ func TestCredentialsFolder(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("valor-de-teste"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	open(t, outside, 0644)
 	if err := os.Symlink(outside, filepath.Join(dir, "vault", "atalho")); err != nil {
 		t.Fatal(err)
 	}
