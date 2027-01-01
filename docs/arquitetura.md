@@ -203,6 +203,22 @@ Cota esgotada sem efeitos pendentes não vai para revisão: o motor fica em paus
 - Limite de taxa: mantém o estado e tenta de novo depois.
 - Qualquer outra falha: `delivery_uncertain`, sem repetição automática.
 
+## Painel
+
+Uma página só (`monitor.html`), sem dependência externa, servida em `127.0.0.1` e, com o túnel, por trás da senha do acesso remoto.
+
+| Rota | O que traz |
+| --- | --- |
+| `GET /api/state` | Fila, pedidos recentes, aprovações pendentes e saúde. A página consulta a cada 2 s |
+| `GET /api/works`, `/api/works/N` | Trabalhos por situação e o detalhe de um, com fases, plano e pedidos (`panel_work.go`) |
+| `GET /api/metrics?days=7\|14\|30\|90` | Métricas do período, guardadas por 1 minuto (`panel_metrics.go`) |
+| `GET /api/admin`, `/api/people?q=` | Acessos, lembretes, acompanhamentos e especialistas (`panel_admin.go`) |
+| `POST /api/admin` | Muda um deles, com as mesmas regras dos comandos do Slack |
+
+As leituras maiores usam uma conexão só de leitura, para não segurar a trava de escrita da fila.
+
+O dinheiro gasto não aparece: o custo que os motores informam soma a sessão inteira a cada execução.
+
 ## Banco de dados
 
 SQLite em `engine.sqlite3`, modo WAL, driver `modernc.org/sqlite` (sem CGO). O esquema base está em `schema.sql`. As mudanças seguintes são migrações numeradas em `upkeep.go`, aplicadas em ordem, uma vez cada, com o número guardado em `PRAGMA user_version`. Antes de migrar um banco com histórico, o controlador guarda uma cópia. Migração publicada não se edita: crie a próxima.

@@ -1,0 +1,428 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// The panel edits what the chat commands already edit, with the same rules.
+// Any program of this Mac can reach the panel, the engine included. So what
+// gives someone power, or speaks for the owner, needs the panel password.
+// Taking away, cancelling and postponing do not.
+var panelSlack = func(root string) slackRequest { return Slack{Root: root}.request }
+
+func panelPassword(root string, p Event) error {
+	pass := p.str("approval_password")
+	delete(p, "approval_password")
+	if pass == "" || utf8.RuneCountInString(pass) > 200 {
+		return panelError("Confirme a senha do painel.")
+	}
+	result, err := panelVerify(root, Event{"action": "verify", "candidate": pass})
+	if err != nil || result["verified"] != true {
+		return panelError("Senha não confirmada. Verifique o acesso remoto ou use a DM do bot.")
+	}
+	return nil
+}
+
+var panelVerify = remoteRPC
+
+// directory remembers names for an hour. Without Slack the ID is shown.
+type directory struct {
+	mu    sync.Mutex
+	names map[string]string
+	at    map[string]time.Time
+	list  []Event
+	full  time.Time
+}
+
+var slackPeople = &directory{names: map[string]string{}, at: map[string]time.Time{}}
+
+func (p *directory) name(ctx context.Context, root, id string) string {
+	p.mu.Lock()
+	name, at := p.names[id], p.at[id]
+	p.mu.Unlock()
+	if time.Since(at) < time.Hour {
+		return name
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	keep := time.Hour
+	r, err := panelSlack(root)(ctx, "bot_token", "users.info", Event{"user": id})
+	if got := personName(slackMap(r["user"])); err == nil && got != "" {
+		name = got
+	} else {
+		keep = time.Minute
+		if name == "" {
+			name = id
+		}
+	}
+	p.mu.Lock()
+	p.names[id], p.at[id] = name, time.Now().Add(keep-time.Hour)
+	p.mu.Unlock()
+	return name
+}
+
+func (p *directory) search(ctx context.Context, root, text string) ([]Event, error) {
+	words := strings.Fields(plainText(strings.ToLower(text)))
+	if len(words) == 0 || utf8.RuneCountInString(text) < 2 || utf8.RuneCountInString(text) > 60 {
+		return []Event{}, nil
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if time.Since(p.full) > time.Hour {
+		ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+		defer cancel()
+		list, params := []Event{}, Event{"limit": 1000}
+		for range 20 {
+			r, err := panelSlack(root)(ctx, "bot_token", "users.list", params)
+			if err != nil {
+				return nil, panelError("Não consegui consultar as pessoas no Slack agora.")
+			}
+			for _, u := range slackItems(r["members"]) {
+				if u.has("deleted") || u.has("is_bot") || u.str("id") == owner || u.str("id") == botUser || !slackID.MatchString(u.str("id")) {
+					continue
+				}
+				list = append(list, Event{"id": u.str("id"), "name": personName(u), "title": slackMap(u["profile"]).str("title"), "find": plainText(strings.ToLower(u.str("name") + " " + personName(u) + " " + slackMap(u["profile"]).str("display_name")))})
+			}
+			next := slackNext(r)
+			if next == "" || next == params.str("cursor") {
+				break
+			}
+			params["cursor"] = next
+		}
+		p.list, p.full = list, time.Now()
+	}
+	out := []Event{}
+	for _, u := range p.list {
+		ok := true
+		for _, w := range words {
+			ok = ok && strings.Contains(u.str("find"), w)
+		}
+		if ok {
+			out = append(out, Event{"id": u["id"], "name": u["name"], "title": panelText(u.str("title"), 80)})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].str("name") < out[j].str("name") })
+	return out[:min(len(out), 12)], nil
+}
+
+func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	now := unixNow()
+	access, err := panelRows(tx, "SELECT user,capability,expires_at,created FROM access_grants WHERE expires_at=0 OR expires_at>? ORDER BY created DESC", now)
+	if err != nil {
+		return nil, err
+	}
+	audit, err := panelRows(tx, "SELECT at,action,user,capability,expires_at,source FROM access_audit WHERE action IN ('grant','revoke') ORDER BY id DESC LIMIT 20")
+	if err != nil {
+		return nil, err
+	}
+	uses, err := panelRows(tx, "SELECT user,count(*) n,max(at) last FROM access_audit WHERE action='use' AND at>? GROUP BY user", now-30*86400)
+	if err != nil {
+		return nil, err
+	}
+	reminders, err := panelRows(tx, "SELECT id,job_id,event,note,due,status,created FROM reminders WHERE status='pending' OR due>? ORDER BY status='pending' DESC,CASE WHEN status='pending' THEN due ELSE -due END LIMIT 60", now-7*86400)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range reminders {
+		e := panelDecode(r.str("event"))
+		delete(r, "event")
+		r["text"], r["note"], r["permalink"] = panelText(e.str("text"), 500), panelText(r.str("note"), reminderNote), slackLink(e.str("channel"), e.thread())
+	}
+	watches, err := panelRows(tx, `SELECT job id,'pr' kind,url target,state,expires,next>0 AND expires>?1 active,thread FROM agent_watches WHERE expires>?2
+ UNION ALL SELECT job,CASE WHEN root='' THEN 'dm' ELSE 'thread' END,channel||':'||root,'',expires,due>0 AND expires>?1,destination FROM agent_thread_watch WHERE expires>?2 ORDER BY 6 DESC,1 DESC LIMIT 60`, now, now-7*86400)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range watches {
+		if w.str("kind") != "pr" {
+			ch, root, _ := strings.Cut(w.str("target"), ":")
+			w["target"] = slackLink(ch, root)
+		}
+		w["permalink"] = slackLink(botDM, w.str("thread"))
+		delete(w, "thread")
+		w["active"] = panelTime(w["active"]) != 0
+	}
+	tx.Rollback()
+	used := map[string]Event{}
+	for _, u := range uses {
+		used[u.str("user")] = u
+	}
+	for _, list := range [][]Event{access, audit} {
+		for _, a := range list {
+			a["name"] = slackPeople.name(ctx, root, a.str("user"))
+		}
+	}
+	for _, a := range access {
+		if u := used[a.str("user")]; u != nil {
+			a["uses"], a["last_use"] = u["n"], u["last"]
+		}
+		a["note"] = capabilityNote(a.str("capability"))
+	}
+	caps := []Event{}
+	for _, c := range capabilityOrder {
+		caps = append(caps, Event{"name": c, "note": capabilityNote(c)})
+	}
+	specs, problems := specialists(root)
+	list := []Event{}
+	for _, s := range specs {
+		var phases []string
+		for _, p := range s.phases {
+			phases = append(phases, p.title)
+		}
+		list = append(list, Event{"name": s.name, "when": s.when, "reads": s.reads, "delegated": s.delegated, "phases": phases})
+	}
+	remote, _ := panelVerify(root, Event{"action": "status"})
+	return Event{"now": now, "access": access, "audit": audit, "capabilities": caps, "reminders": reminders, "watches": watches, "specialists": list, "specialist_problems": problems, "password_ready": remote["approval_verification"] == true}, nil
+}
+
+func slackLink(channel, ts string) string {
+	if !slackID.MatchString(channel) {
+		return ""
+	}
+	out := "https://slack.com/archives/" + channel
+	if messageTS.MatchString(ts) {
+		out += "/p" + strings.ReplaceAll(ts, ".", "")
+	}
+	return out
+}
+
+// panelPost writes in the bot DM, so what is created here has a thread there.
+func panelPost(ctx context.Context, root, text string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	r, err := panelSlack(root)(ctx, "bot_token", "chat.postMessage", Event{"channel": botDM, "text": text, "unfurl_links": false})
+	if ts := r.str("ts"); err == nil && messageTS.MatchString(ts) {
+		return ts, nil
+	}
+	return "", panelError("Não consegui abrir a conversa no Slack. Nada foi criado.")
+}
+
+func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, error) {
+	message := ""
+	var err error
+	switch p.str("section") + " " + p.str("action") {
+	case "access grant":
+		message, err = grantAccess(db, root, p)
+	case "access revoke":
+		user, capability := strings.ToUpper(p.str("user")), p.str("capability")
+		if _, ok := capabilities[capability]; !ok || !slackID.MatchString(user) {
+			return nil, panelError("Acesso inválido.")
+		}
+		err = transaction(db, func(tx *sql.Tx) error {
+			_, err := accessCommand(tx, []string{"", "tirar", strings.ToLower(user), capability, "", ""}, "panel")
+			return err
+		})
+		message = "Acesso retirado. Vale já para as próximas ações, inclusive de pedidos em andamento."
+	case "reminder create":
+		message, err = createReminder(ctx, db, root, p)
+	case "reminder update":
+		message, err = updateReminder(db, root, p)
+	case "reminder cancel":
+		message, err = reminderDrop(db, fmt.Sprint(panelNum(p["id"])))
+	case "watch create":
+		message, err = createWatch(ctx, db, root, p)
+	case "watch renew", "watch stop":
+		message, err = changeWatch(db, p)
+	default:
+		return nil, panelError("Ação inválida.")
+	}
+	if err != nil {
+		var known panelError
+		if !errors.As(err, &known) && strings.HasSuffix(err.Error(), ".") {
+			// The rules shared with the chat explain themselves in full sentences.
+			err = panelError(err.Error())
+		}
+		return nil, err
+	}
+	out, err := panelAdmin(ctx, db, root)
+	if err == nil {
+		out["message"] = message
+	}
+	return out, err
+}
+
+func grantAccess(db *sql.DB, root string, p Event) (string, error) {
+	user, capability, term := strings.ToUpper(p.str("user")), p.str("capability"), p.str("term")
+	if !slackID.MatchString(user) || !strings.ContainsAny(user[:1], "UW") || user == owner || user == botUser {
+		return "", panelError("Escolha uma pessoa da lista.")
+	}
+	if _, ok := capabilities[capability]; !ok {
+		return "", panelError("Escolha um acesso da lista.")
+	}
+	m := []string{"", "dar", strings.ToLower(user), capability, "", ""}
+	if term != "" {
+		got := accessCmd.FindStringSubmatch("acesso dar <@" + strings.ToLower(user) + "> " + capability + " " + term)
+		if got == nil {
+			return "", panelError("Use um prazo como 2h ou 7d.")
+		}
+		m = got
+	}
+	if err := panelPassword(root, p); err != nil {
+		return "", err
+	}
+	return "Acesso concedido.", transaction(db, func(tx *sql.Tx) error {
+		reply, err := accessCommand(tx, m, "panel")
+		if err == nil && !strings.Contains(reply, "agora tem") {
+			return panelError(reply)
+		}
+		return err
+	})
+}
+
+func panelWhen(p Event) (time.Time, error) {
+	at, err := reminderTime(strings.Replace(p.str("when"), "T", " ", 1), time.Now())
+	if err != nil {
+		return at, panelError(err.Error())
+	}
+	return at, nil
+}
+
+func reminderWords(text string, limit int) (string, error) {
+	text = strings.TrimSpace(text)
+	switch {
+	case text == "":
+		return "", panelError("Escreva o que fazer na hora.")
+	case utf8.RuneCountInString(text) > limit:
+		return "", panelError(fmt.Sprintf("O texto passa de %d caracteres. Resuma.", limit))
+	case sensitiveText.MatchString(text) || credentialShape.MatchString(text):
+		return "", panelError("O texto parece conter uma credencial. Nada foi gravado.")
+	}
+	return text, nil
+}
+
+// createReminder writes a request in the name of the owner for a later time.
+func createReminder(ctx context.Context, db *sql.DB, root string, p Event) (string, error) {
+	text, err := reminderWords(p.str("text"), 2000)
+	if err != nil {
+		return "", err
+	}
+	at, err := panelWhen(p)
+	if err != nil {
+		return "", err
+	}
+	if err = panelPassword(root, p); err != nil {
+		return "", err
+	}
+	var waiting int
+	if err = db.QueryRow("SELECT count(*) FROM reminders WHERE status='pending'").Scan(&waiting); err != nil {
+		return "", err
+	}
+	if waiting >= reminderPending {
+		return "", panelError("Já há muitos lembretes na fila. Cancele algum antes.")
+	}
+	ts, err := panelPost(ctx, root, "⏰ Lembrete criado no painel para "+at.Format("02/01 15:04")+"\n> "+strings.ReplaceAll(text, "\n", "\n> "))
+	if err != nil {
+		return "", err
+	}
+	e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": ts, "thread_ts": ts, "text": text}
+	e["_reminder"] = Event{"source": 0, "note": "Criado pelo proprietário no painel.", "chain": 0}
+	return "Lembrete criado para " + at.Format("02/01 15:04") + ".", transaction(db, func(tx *sql.Tx) error {
+		_, err := tx.Exec("INSERT INTO reminders(job_id,event,motor,note,due,status,created) VALUES(0,?,?,?,?,'pending',?)", jsonText(e), getConf(tx, "motor", "codex"), "Criado pelo proprietário no painel.", at.Unix(), unixNow())
+		return err
+	})
+}
+
+func updateReminder(db *sql.DB, root string, p Event) (string, error) {
+	id := panelNum(p["id"])
+	at, err := panelWhen(p)
+	if err != nil {
+		return "", err
+	}
+	var note string
+	if err = db.QueryRow("SELECT note FROM reminders WHERE id=? AND status='pending'", id).Scan(&note); err != nil {
+		return "", panelError("Este lembrete já disparou ou foi cancelado.")
+	}
+	if p.has("note") && strings.TrimSpace(p.str("note")) != strings.TrimSpace(note) {
+		if note, err = reminderWords(p.str("note"), reminderNote); err != nil {
+			return "", err
+		}
+		// The engine reads the note when the time comes.
+		if err = panelPassword(root, p); err != nil {
+			return "", err
+		}
+	}
+	return "Lembrete atualizado para " + at.Format("02/01 15:04") + ".", transaction(db, func(tx *sql.Tx) error {
+		res, err := tx.Exec("UPDATE reminders SET due=?,note=?,event=json_set(event,'$._reminder.note',?) WHERE id=? AND status='pending'", at.Unix(), note, note, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return panelError("Este lembrete já disparou ou foi cancelado.")
+		}
+		return nil
+	})
+}
+
+func createWatch(ctx context.Context, db *sql.DB, root string, p Event) (string, error) {
+	link := strings.TrimSpace(p.str("link"))
+	m := watchPR.FindStringSubmatch("acompanhar pr " + link)
+	ch, thread := "", ""
+	if m == nil {
+		ch, thread = watchTarget(Event{}, map[bool]string{true: "dm", false: "thread"}[p["whole_dm"] == true], link)
+		if ch == "" {
+			return "", panelError("Cole o link de uma PR do GitHub ou de uma mensagem do Slack.")
+		}
+	}
+	ts, err := panelPost(ctx, root, "👀 Acompanhamento criado no painel, por 24 h\n"+link)
+	if err != nil {
+		return "", err
+	}
+	out := "Acompanhamento criado por 24 h. Os avisos chegam na DM."
+	return out, transaction(db, func(tx *sql.Tx) error {
+		now := unixNow()
+		e := Event{"channel": botDM, "kind": "system_notice", "ts": ts, "thread_ts": ts}
+		res, err := tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'done','Acompanhamento criado no painel',?,?,?,'system_notice')", "notice:panel-watch:"+ts, jsonText(e), now, now, "system:panel-watch:"+ts)
+		if err != nil {
+			return err
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if m != nil {
+			_, err = tx.Exec("INSERT INTO agent_watches(job,url,thread,next,expires) VALUES(?,?,?,?,?)", id, m[1], ts, now, now+86400)
+			return err
+		}
+		reply, err := registerConversation(tx, id, e, ch, thread)
+		if err == nil && !strings.HasPrefix(reply, "Acompanhamento #") {
+			return panelError("Essa conversa já tem um acompanhamento ativo.")
+		}
+		return err
+	})
+}
+
+func changeWatch(db *sql.DB, p Event) (string, error) {
+	id, now := panelNum(p["id"]), unixNow()
+	message, next, expires := "Acompanhamento encerrado.", 0.0, now
+	if p.str("action") == "renew" {
+		message, next, expires = "Acompanhamento renovado por mais 24 h.", now, now+86400
+	}
+	return message, transaction(db, func(tx *sql.Tx) error {
+		changed := int64(0)
+		for _, q := range []string{"UPDATE agent_watches SET next=?,expires=?,revision=revision+1 WHERE job=?", "UPDATE agent_thread_watch SET due=?,expires=?,revision=revision+1 WHERE job=?"} {
+			res, err := tx.Exec(q, next, expires, id)
+			if err != nil {
+				return err
+			}
+			n, _ := res.RowsAffected()
+			changed += n
+		}
+		if changed != 1 {
+			return panelError("Acompanhamento não encontrado.")
+		}
+		return nil
+	})
+}

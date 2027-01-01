@@ -254,6 +254,17 @@ O bot também anexa um arquivo à mensagem, como um HTML ou PDF que ele gerou no
 
 As credenciais do Slack ficam no controlador e não chegam ao motor. Textos com formato de credencial conhecido são recusados. Se o Slack não confirmar o envio, o bot avisa e não repete.
 
+### Painel
+
+`./murilinho monitor` mostra o endereço do painel, e `túnel abrir` leva ele ao celular.
+
+- **Visão geral:** o que precisa de você, com o caminho para responder, e o que está rodando.
+- **Trabalhos:** cada trabalho com as fases, o plano, o que foi conferido e o que foi só declarado.
+- **Métricas:** pedidos, interrupções, tempos, decisões do avaliador, modelos, especialistas e causas de parada.
+- **Administração:** acessos delegados, lembretes e acompanhamentos, com criar, mudar e tirar.
+
+Dar acesso e criar lembrete pedem a senha do painel, a mesma que `túnel abrir` envia.
+
 ### Modos de permissão
 
 Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permission ask|dangerous|admin` no terminal.

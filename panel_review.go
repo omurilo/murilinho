@@ -279,14 +279,8 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 		}
 	}
 	if action == "authorization_grant" {
-		pass := p.str("approval_password")
-		delete(p, "approval_password")
-		if pass == "" || utf8.RuneCountInString(pass) > 200 {
-			return nil, panelError("Confirme a senha do painel.")
-		}
-		result, err := remoteRPC(root, Event{"action": "verify", "candidate": pass})
-		if err != nil || result["verified"] != true {
-			return nil, panelError("Senha não confirmada. Verifique o acesso remoto ou use a DM do bot.")
+		if err = panelPassword(root, p); err != nil {
+			return nil, err
 		}
 	}
 	tx, err := db.Begin()
