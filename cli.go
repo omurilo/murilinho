@@ -23,6 +23,7 @@ O perfil fica em ~/.murilinho. Para usar outra pasta, defina MURILINHO_HOME.
   update status | auto | manual | channel beta | channel stable
   upgrade | rollback     agendar troca com o controlador ativo
   setup                  conectar Slack e criar PERSONA.md
+  escuta install         instalar o app incluído no pacote para Mac
   app status | update    escopos do app do Slack
   start | serve          iniciar em segundo plano ou neste terminal
   home                   pasta do perfil em uso
@@ -174,6 +175,9 @@ func cli(args []string) error {
 	if args[0] == "version" || args[0] == "--version" {
 		fmt.Println(buildVersion, profileFormat)
 		return nil
+	}
+	if len(args) == 2 && args[0] == "escuta" && args[1] == "install" {
+		return installEscuta(ctx)
 	}
 	var root string
 	var err error

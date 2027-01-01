@@ -2,7 +2,7 @@
 
 Cada pessoa usa seu próprio app Slack, login de IA e perfil local. Para mudar o jeito de responder, edite **PERSONA.md**. A próxima execução lê o arquivo novamente.
 
-[Murilinho Escuta](docs/escuta.md) · app opcional para transcrever chamadas no Mac, revisar trechos e preparar pedidos com contexto.
+[Murilinho Escuta](docs/escuta.md) · app incluído no pacote para transcrever chamadas no Mac, revisar trechos e preparar pedidos com contexto.
 
 ## Primeira instalação no Mac com Apple Silicon
 
@@ -11,7 +11,9 @@ Cada pessoa usa seu próprio app Slack, login de IA e perfil local. Para mudar o
 3. Descompacte o pacote, abra **Instalar.command** e conecte o Slack nos campos ocultos. O executável local não é notarizado. Se o macOS bloquear o programa, use o processo de distribuição aprovado pela sua equipe.
 4. O editor vai abrir **PERSONA.md**. Salve, volte ao Terminal e pressione Enter. Na DM do bot, envie `fila status` e depois uma pergunta curta.
 
-Tudo fica em `~/.murilinho`: o executável, `PERSONA.md`, `automation.json`, as credenciais e o histórico. A pasta começa com ponto, então o Finder não a mostra. Para abrir, use `open ~/.murilinho` no Terminal.
+No macOS 15 ou posterior, a instalação e a atualização oficial do controlador também instalam **Murilinho Escuta** em `~/Applications` (Aplicativos da sua conta). Os modelos vêm no pacote. Abra o app uma vez para ativar os atalhos do painel. Nenhuma gravação começa automaticamente. Uma cópia já existente em Aplicativos da conta ou do sistema é preservada.
+
+O perfil do bot fica em `~/.murilinho`: o executável, `PERSONA.md`, `automation.json`, as credenciais e o histórico. A pasta começa com ponto, então o Finder não a mostra. Para abrir, use `open ~/.murilinho` no Terminal.
 
 O instalador pode ser aberto novamente para editar a persona e iniciar a mesma versão. O computador precisa estar ligado e conectado. Para iniciar após reiniciar o Mac, abra o instalador novamente ou use `~/.murilinho/murilinho start`.
 

@@ -9,6 +9,9 @@ export GOOS="${host%/*}" GOARCH="${host#*/}"
 for entry in identity.json engine.sqlite3 bot_token token app_token events.log; do
   [[ ! -e "$entry" ]] || { echo "Perfil detectado na pasta de código. Distribuição interrompida."; exit 1; }
 done
+# Pin the reviewed, standalone macOS build. An offline build may supply the same ZIP.
+escuta_zip="${ESCUTA_ZIP:-}"
+if [[ -n "$escuta_zip" && "$escuta_zip" != /* ]]; then escuta_zip="$PWD/$escuta_zip"; fi
 mkdir -p dist
 stage="$(mktemp -d "$PWD/dist/build.XXXXXXXX")"
 kit=Murilinho-Instalador
@@ -16,7 +19,7 @@ src=Murilinho-Go
 mkdir "$stage/$kit" "$stage/$src"
 files=(LICENSE NOTICE README.md SLACK.md slack-manifest.json Instalar.command)
 [[ -x Instalar.command ]] || exit 1
-code=(escuta.go escuta_test.go panel_work.go panel_metrics.go panel_admin.go panel_admin_test.go specialist.go specialist_work.go specialist_run.go specialist_test.go click.go click_test.go owner_dm_test.go conversation_watch.go conversation_watch_test.go read_rules.go read_rules_test.go line.go line_test.go upkeep.go upkeep_test.go sites.go sites_test.go routine.go routine_test.go engine_path.go policy.go policy_test.go attempt.go outcome.go reminder.go reminder_test.go release_asked.go release_asked_test.go parallel_auto.go parallel_auto_test.go progress_labels.go agent_insights.go agent_actions.go agent_commands.go agent_home.go agent_progress.go agent_watch.go agent_test.go claude_usage.go claude_direct.go claude_direct_test.go activity.go activity_test.go timelimit.go timelimit_test.go release_effect.go release_effect_test.go release_own.go release_own_test.go release_reach.go release_reach_test.go narrate.go narrate_test.go missed_test.go handover.go handover_test.go release_talk.go release_talk_test.go models.go models_test.go home.go home_test.go gate.go gate_test.go renew.go renew_test.go access.go access_test.go access_build.go access_build_test.go automation.go automation_test.go release.go release_key.go upgrade.go updates.go updates_test.go adopt.go adopt_test.go approval.go native.go native_slack.go native_test.go permission.go permission_test.go notice.go notice_test.go message.go message_test.go work.go work_test.go slack_app.go slack_app_test.go files.go files_test.go cli.go cli_test.go commands.go parallel.go parallel_test.go consumer.go consumer_test.go daemon_test.go delivery.go delivery_test.go event.go integration_test.go menu.go menu_test.go main.go observe.go panel.go panel_review.go panel_test.go provider.go provider_claude.go provider_codex.go provider_isolation_test.go provider_quota.go quota_status.go provider_test.go queue.go queue_test.go remote.go report.go runtime.go scheduler.go scheduler_test.go service.go store_test.go slack.go slack_context.go slack_test.go thread_delivery_test.go tunnel.go tunnel_test.go watcher.go watcher_mirror.go watcher_poll.go watcher_socket.go watcher_test.go worker.go)
+code=(escuta_install.go escuta_install_test.go escuta.go escuta_test.go panel_work.go panel_metrics.go panel_admin.go panel_admin_test.go specialist.go specialist_work.go specialist_run.go specialist_test.go click.go click_test.go owner_dm_test.go conversation_watch.go conversation_watch_test.go read_rules.go read_rules_test.go line.go line_test.go upkeep.go upkeep_test.go sites.go sites_test.go routine.go routine_test.go engine_path.go policy.go policy_test.go attempt.go outcome.go reminder.go reminder_test.go release_asked.go release_asked_test.go parallel_auto.go parallel_auto_test.go progress_labels.go agent_insights.go agent_actions.go agent_commands.go agent_home.go agent_progress.go agent_watch.go agent_test.go claude_usage.go claude_direct.go claude_direct_test.go activity.go activity_test.go timelimit.go timelimit_test.go release_effect.go release_effect_test.go release_own.go release_own_test.go release_reach.go release_reach_test.go narrate.go narrate_test.go missed_test.go handover.go handover_test.go release_talk.go release_talk_test.go models.go models_test.go home.go home_test.go gate.go gate_test.go renew.go renew_test.go access.go access_test.go access_build.go access_build_test.go automation.go automation_test.go release.go release_key.go upgrade.go updates.go updates_test.go adopt.go adopt_test.go approval.go native.go native_slack.go native_test.go permission.go permission_test.go notice.go notice_test.go message.go message_test.go work.go work_test.go slack_app.go slack_app_test.go files.go files_test.go cli.go cli_test.go commands.go parallel.go parallel_test.go consumer.go consumer_test.go daemon_test.go delivery.go delivery_test.go event.go integration_test.go menu.go menu_test.go main.go observe.go panel.go panel_review.go panel_test.go provider.go provider_claude.go provider_codex.go provider_isolation_test.go provider_quota.go quota_status.go provider_test.go queue.go queue_test.go remote.go report.go runtime.go scheduler.go scheduler_test.go service.go store_test.go slack.go slack_context.go slack_test.go thread_delivery_test.go tunnel.go tunnel_test.go watcher.go watcher_mirror.go watcher_poll.go watcher_socket.go watcher_test.go worker.go)
 for name in "${files[@]}" "${code[@]}" go.mod go.sum schema.sql monitor.html PERSONA.example.md especialistas.md .gitignore package.sh RELEASE.md check-release.sh; do
   [[ -f "$name" && ! -L "$name" ]] || exit 1
   cp "$name" "$stage/$src/"
@@ -38,6 +41,23 @@ for license in LICENSE LICENSE-SQLITE LICENSE-3RD-PARTY.md; do
   cat "$sqlite_dir/$license" >> NOTICE
 done
 cp NOTICE "$stage/$kit/NOTICE"
+if [[ -n "$escuta_zip" ]]; then
+  cp "$escuta_zip" escuta-payload.zip
+else
+  curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 180 \
+    https://github.com/omurilo/murilinho/releases/download/v1.2.0/Murilinho-Escuta-macOS-arm64.zip -o escuta-payload.zip
+fi
+echo "1ac0afb21695b13132bba9fcf793812326ad7d138842fdace7ea90d3b673e62c  escuta-payload.zip" | shasum -a 256 -c -
+cat > escuta_payload.go <<'GO'
+package main
+
+import _ "embed"
+
+//go:embed escuta-payload.zip
+var packagedEscuta []byte
+
+func init() { escutaBundle = packagedEscuta }
+GO
 go vet ./...
 go test ./...
 if [[ "$host" != darwin/arm64 ]]; then
@@ -48,6 +68,8 @@ version="${RELEASE_VERSION:-dev}"
 if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then version="$GITHUB_REF_NAME"; fi
 [[ "$version" == dev || "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || exit 1
 GOOS=darwin GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags="-s -w -X main.buildVersion=$version" -o "$stage/$kit/murilinho" .
+# Generated inputs are only for the binary. The source archive stays rebuildable.
+mv escuta_payload.go escuta-payload.zip "$stage/"
 cd "$stage"
 go version -m "$kit/murilinho" > build-info
 for setting in CGO_ENABLED=0 GOOS=darwin GOARCH=arm64; do
@@ -58,6 +80,10 @@ bash -n "$kit/Instalar.command"
 zip -Xqr Murilinho-macOS-arm64.zip "$kit"
 zip -Xqr Murilinho-Go.zip "$src"
 zip -Xqj murilinho-darwin-arm64.zip "$kit/murilinho" "$kit/LICENSE" "$kit/NOTICE"
+mkdir inputs
+mv escuta-payload.zip inputs/
+# Older controllers accept up to 48 MiB compressed and 96 MiB extracted.
+[[ $(wc -c < murilinho-darwin-arm64.zip) -le 50331648 && $(wc -c < "$kit/murilinho") -le 100663296 ]]
 shasum -a 256 *.zip > SHA256SUMS
 shasum -a 256 -c SHA256SUMS
 mkdir verify

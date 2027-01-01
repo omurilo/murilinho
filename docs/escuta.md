@@ -1,8 +1,10 @@
 # Murilinho Escuta · prévia para Mac
 
-App opcional para Apple Silicon e macOS 15 ou posterior. Funciona com o controlador desligado. A transcrição roda no Mac com [TinyASR](https://github.com/dkaraush/tinyasr). O instalador do bot não inclui o app nem os modelos.
+App para Apple Silicon e macOS 15 ou posterior. Funciona com o controlador desligado. A transcrição roda no Mac com [TinyASR](https://github.com/dkaraush/tinyasr). A distribuição oficial do controlador inclui o app e os modelos. A primeira instalação e a inicialização após a atualização instalam o app em `~/Applications`. Se já existir em `/Applications` ou `~/Applications`, a cópia atual é mantida. Para tentar de novo, rode `./murilinho escuta install` na pasta do controlador. O comando funciona sem rede e não abre a captura.
 
-## Compilar
+Abra o app uma vez para registrar os atalhos do painel. Ele tem assinatura ad hoc e não é notarizado. A captura de áudio e o microfone continuam dependendo das permissões do macOS. A integração direta com o Drive ainda requer rclone e autorização da conta.
+
+## Compilar separadamente para desenvolvimento
 
 Com Xcode ou Command Line Tools recentes, Rust e Cargo instalados, rode na raiz dos fontes. Use uma pasta separada para as dependências. Revise a versão e as licenças do TinyASR e dos modelos antes de distribuir qualquer build.
 

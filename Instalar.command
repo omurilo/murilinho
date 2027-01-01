@@ -26,6 +26,11 @@ if [[ -e ./murilinho ]]; then
 else
   install -m 700 "$base/murilinho" ./murilinho
 fi
+if ./murilinho escuta install; then
+  echo "Murilinho Escuta disponível em Aplicativos. Abra o app para ativar os atalhos."
+else
+  echo "O bot pode continuar. Para tentar instalar o Escuta depois, use ./murilinho escuta install."
+fi
 if [[ ! -e identity.json ]]; then
   echo "O assistente cria o app do Slack e pede as credenciais em campos ocultos. Detalhes em SLACK.md."
   ./murilinho setup
