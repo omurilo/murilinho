@@ -278,6 +278,12 @@ func TestDemoWindow(t *testing.T) {
 			news: func(context.Context) <-chan struct{} { return nil }, alive: func(int) bool { return true }, rec: escutaRecording{Created: float64(time.Now().Unix() - escutaEpoch), Source: app}}
 		return x, a.save(x.rec)
 	}
+	if app := os.Getenv("MURILINHO_DEMO_APP"); app != "" {
+		if err := c.w.native(context.Background(), app); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
 	for {
 		fmt.Println("JANELA", c.w.address())
 		time.Sleep(20 * time.Second)

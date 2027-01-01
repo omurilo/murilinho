@@ -341,7 +341,7 @@ func TestPlaceListener(t *testing.T) {
 		z.Close()
 		return b.Bytes()
 	}
-	good := []string{"escuta-asr", "en-es-it-pt.tzf", "silero_vad.onnx", "TinyASR-LICENSE"}
+	good := []string{"escuta-asr", "escuta-janela", "en-es-it-pt.tzf", "silero_vad.onnx", "TinyASR-LICENSE"}
 	dir := t.TempDir()
 	for range 2 {
 		if err := placeListener(dir, pack(good...)); err != nil {

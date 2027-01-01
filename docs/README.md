@@ -28,7 +28,7 @@ O Murilinho é um controlador em Go, de um único processo e um único pacote (`
 | Mensagens e arquivos | `message.go`, `files.go`, `work.go` |
 | Trabalhos e especialistas | `especialistas.md`, `specialist.go`, `specialist_work.go`, `specialist_run.go` |
 | Painel e acesso remoto | `panel.go`, `panel_work.go`, `panel_metrics.go`, `panel_admin.go`, `activity.go`, `panel_review.go`, `monitor.html`, `remote.go`, `tunnel.go`, `observe.go`, `report.go` |
-| Escuta | `escuta/` (app do Mac e transcritor do Linux), `escuta_cli.go`, `escuta_record.go`, `escuta_store.go`, `escuta_drive.go`, `escuta_window.go` e `escuta.html` (janela do Linux), `escuta_install.go` |
+| Escuta | `escuta/` (app do Mac, transcritor e janela do Linux), `escuta_cli.go`, `escuta_record.go`, `escuta_store.go`, `escuta_drive.go`, `escuta_window.go` e `escuta.html` (app do Linux), `escuta_install.go` |
 | Atualização e release | `updates.go`, `upgrade.go`, `release.go`, `release_key.go`, `instalar.sh`, `package.sh`, `check-release.sh`, `check-docs.sh` |
 
 ## Como manter

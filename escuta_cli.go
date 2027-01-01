@@ -28,7 +28,7 @@ import (
 const escutaUsage = `Murilinho Escuta · transcreve chamadas neste computador
 
   escuta install            baixar e instalar o transcritor
-  escuta open               abrir a janela, no navegador
+  escuta open               abrir o app
   escuta record             gravar e transcrever um aplicativo, no terminal
       --app NOME            aplicativo que está com som
       --mic                 gravar também o microfone, em trilha separada
@@ -90,7 +90,12 @@ func escutaCLI(ctx context.Context, args []string) error {
 	case "record":
 		return d.record(args[1:])
 	case "open":
-		return d.openWindow(ctx)
+		err := d.openWindow(ctx)
+		if err != nil && !d.tty {
+			// Opened from the menu, there is no terminal to read the reason.
+			_ = exec.Command("notify-send", "-i", "murilinho-escuta", "Murilinho Escuta", "Não abriu: "+err.Error()+".").Run()
+		}
+		return err
 	}
 	return d.manage(ctx, action, args[1:])
 }
@@ -549,8 +554,9 @@ func (d escutaDesk) export(a *escutaArchive, args []string) error {
 	return err
 }
 
-// listenerFiles is all that the package of the transcriber may bring.
-var listenerFiles = map[string]os.FileMode{"escuta-asr": 0700, "en-es-it-pt.tzf": 0600, "silero_vad.onnx": 0600, "TinyASR-LICENSE": 0600}
+// listenerFiles is all that the package may bring: the transcriber, its models
+// and the window.
+var listenerFiles = map[string]os.FileMode{"escuta-asr": 0700, "escuta-janela": 0700, "en-es-it-pt.tzf": 0600, "silero_vad.onnx": 0600, "TinyASR-LICENSE": 0600}
 
 // installListener downloads the transcriber of this version, signed with the
 // key of the releases.
@@ -577,6 +583,10 @@ func installListener(ctx context.Context) error {
 		if err = placeShortcut(filepath.Dir(folder), exe); err != nil {
 			fmt.Println("Não consegui criar o atalho no menu. Use murilinho escuta open.")
 		}
+	}
+	if err := (escutaDesk{folder: folder}).opens(); err != nil && err.Error() == noLibrary {
+		fmt.Println("Instalado, mas " + noLibrary + ". No terminal, o murilinho escuta record já funciona.")
+		return nil
 	}
 	fmt.Println("Pronto. Abra Murilinho Escuta no menu de aplicativos ou rode murilinho escuta open.")
 	return nil

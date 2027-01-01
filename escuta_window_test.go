@@ -411,3 +411,44 @@ func TestListenerOld(t *testing.T) {
 		t.Fatal("old")
 	}
 }
+
+// The app receives the address by its input, comes to the front when asked, and
+// a failure says what is missing.
+func TestWindowNative(t *testing.T) {
+	c := windowFixture(t)
+	dir := t.TempDir()
+	program := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	log := filepath.Join(dir, "log")
+	good := program("boa", `while read -r l; do echo "$l" >> "`+log+`"; done`)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	if c.w.raise() {
+		t.Fatal("nothing to raise")
+	}
+	go func() { done <- c.w.native(ctx, good) }()
+	for i := 0; !c.w.raise(); i++ {
+		if i > 200 {
+			t.Fatal("never opened")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(log)
+	if lines := strings.Split(string(b), "\n"); !strings.HasPrefix(lines[0], c.srv.URL+"/?codigo=") || lines[1] != "mostrar" {
+		t.Fatal(string(b))
+	}
+	for path, want := range map[string]string{program("sem-biblioteca", "exit 127"): "libwebkit2gtk", program("sem-tela", "exit 3"): "tela", filepath.Join(dir, "nada"): "escuta install"} {
+		if err := c.w.native(context.Background(), path); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatal(path, err)
+		}
+	}
+}

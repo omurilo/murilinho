@@ -1,5 +1,7 @@
 #!/bin/bash
-# Compila o transcritor do Escuta para Linux e monta o pacote com os modelos.
+# Compila o transcritor e a janela do Escuta para Linux e monta o pacote com os
+# modelos. A janela usa o GTK e o WebKit do sistema, por isso é compilada na
+# própria arquitetura.
 # Uso: build.sh SAIDA.zip [amd64|arm64]
 set -euo pipefail
 umask 022
@@ -24,7 +26,9 @@ trap 'rm -rf -- "$stage"' EXIT
 install -m 755 "target/$target/release/escuta-asr" "$stage/"
 for name in en-es-it-pt.tzf silero_vad.onnx; do gzip -dc "tinyasr/models/$name.gz" > "$stage/$name"; done
 cp tinyasr/LICENSE "$stage/TinyASR-LICENSE"
+# shellcheck disable=SC2046
+cc -O2 -Wall -Wextra -Werror -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE -pie -Wl,-z,relro,-z,now -s -o "$stage/escuta-janela" janela.c $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 gio-unix-2.0)
 file "$stage/escuta-asr" | grep -q 'static'
 rm -f "$out"
-(cd "$stage" && zip -Xq "$out" escuta-asr en-es-it-pt.tzf silero_vad.onnx TinyASR-LICENSE)
+(cd "$stage" && zip -Xq "$out" escuta-asr escuta-janela en-es-it-pt.tzf silero_vad.onnx TinyASR-LICENSE)
 echo "$out"
