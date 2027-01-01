@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 func recordProject(tx *sql.Tx, e Event, id int64, h Event) error {
@@ -15,7 +16,7 @@ func recordProject(tx *sql.Tx, e Event, id int64, h Event) error {
 	}
 	facts := base.Pick(h, "summary", "decisions", "references", "pending", "completed")
 	_, err := tx.Exec(`INSERT OR REPLACE INTO agent_project_history
- SELECT ?,name,source,? FROM agent_notes WHERE kind='memória' AND name=? AND source=? AND body<>''`, id, base.JSON(facts), ref.Str("name"), panelNum(ref["source"]))
+ SELECT ?,name,source,? FROM agent_notes WHERE kind='memória' AND name=? AND source=? AND body<>''`, id, base.JSON(facts), ref.Str("name"), store.Int(ref["source"]))
 	return err
 }
 func projectFacts(tx *sql.Tx, name string, origin int64) ([]Event, error) {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 // In a released conversation the evaluator decides about commands. The rules of
@@ -85,7 +86,7 @@ func (g *commandGate) ownWords(events []Event, conversation string) (said []stri
 }
 
 func (g *commandGate) note(verdict, detail string, start time.Time) {
-	_, _ = g.db.Exec("INSERT INTO gate_decisions(job_id,run_id,at,verdict,detail,ms) VALUES(?,?,?,?,?,?)", g.job, g.run, panelNow(), verdict, detail, time.Since(start).Milliseconds())
+	_, _ = g.db.Exec("INSERT INTO gate_decisions(job_id,run_id,at,verdict,detail,ms) VALUES(?,?,?,?,?,?)", g.job, g.run, store.Now(), verdict, detail, time.Since(start).Milliseconds())
 }
 
 // decideReleased judges an action of the owner's request in a released

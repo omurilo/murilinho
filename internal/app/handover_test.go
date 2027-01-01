@@ -16,12 +16,13 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 func handoverStore(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	root := t.TempDir()
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +84,7 @@ func TestHandoverKeepsRunningRequest(t *testing.T) {
 		if _, err := livePID(root); err == nil {
 			t.Error("a antiga ainda se apresenta como ativa")
 		}
-		db2, err := openStore(root, false)
+		db2, err := store.Open(root, false)
 		if err != nil {
 			return err
 		}
@@ -294,7 +295,7 @@ func TestHandoverHelper(t *testing.T) {
 	if role == "" {
 		t.Skip("só roda como subprocesso")
 	}
-	db, err := openStore(root, false)
+	db, err := store.Open(root, false)
 	if err != nil {
 		t.Fatal(err)
 	}

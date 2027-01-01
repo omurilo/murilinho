@@ -14,6 +14,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func TestAgentQuota(t *testing.T) {
@@ -163,7 +164,7 @@ func TestAgentPeerIsolation(t *testing.T) {
 			return err
 		}
 		var err error
-		j, err = claim(tx, unixNow())
+		j, err = claim(tx, store.Now())
 		return err
 	})
 	if j == nil || j.Motor != "claude" {
@@ -359,7 +360,7 @@ func TestHomeDecisionBoundToNotice(t *testing.T) {
 	if _, err := db.Exec("UPDATE jobs SET status='running' WHERE id=1; INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(42,1,0,1,1,'test')"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,provider_run_id,scope,status,created,expires_at,actor,source,proposal) VALUES(3,1,42,?,'pending',1,?,?,'provider','{}')", nativeScope, unixNow()+300, owner); err != nil {
+	if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,provider_run_id,scope,status,created,expires_at,actor,source,proposal) VALUES(3,1,42,?,'pending',1,?,?,'provider','{}')", nativeScope, store.Now()+300, owner); err != nil {
 		t.Fatal(err)
 	}
 	const ts = "1700000000.000001"
@@ -416,7 +417,7 @@ func TestAgentOptInReview(t *testing.T) {
 			return err
 		}
 		var err error
-		j, err = claim(tx, unixNow())
+		j, err = claim(tx, store.Now())
 		return err
 	})
 	if j == nil || j.Motor != "codex" {

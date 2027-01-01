@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 const maxWorkers = 1<<31 - 1
@@ -24,13 +25,6 @@ func summaryText(s Summary) string {
 		pause = "Sem pausa por cota."
 	}
 	return fmt.Sprintf("Motor: %s · paralelismo: %d\nEm execução: %d · aguardando: %d · revisão necessária: %d\n%s", s.Motor, s.Workers, s.Counts["running"], s.Counts["pending"]+s.Counts["retry_wait"], s.Counts["needs_review"], pause)
-}
-func getConf(tx *sql.Tx, k, def string) string {
-	var s string
-	if tx.QueryRow("SELECT value FROM config WHERE key=?", k).Scan(&s) != nil {
-		return def
-	}
-	return s
 }
 func command(tx *sql.Tx, id int64, e Event) (string, error) {
 	action, reason := eventDecision(e)
@@ -105,7 +99,7 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		line, err := queueText(tx, unixNow())
+		line, err := queueText(tx, store.Now())
 		return summaryText(s) + line, err
 	case "economy":
 		var n, in, cached, out, ignored, batched int
@@ -137,7 +131,7 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 				return "", err
 			}
 		}
-		return fmt.Sprintf("Steering %s · janela de %s segundos.", map[string]string{"1": "ligado", "0": "desligado"}[getConf(tx, "steering_enabled", "1")], getConf(tx, "steering_window_seconds", "30")), nil
+		return fmt.Sprintf("Steering %s · janela de %s segundos.", map[string]string{"1": "ligado", "0": "desligado"}[store.Conf(tx, "steering_enabled", "1")], store.Conf(tx, "steering_window_seconds", "30")), nil
 	}
 	if keyType == "specialist" {
 		root, err := os.Getwd()
@@ -193,7 +187,7 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 	if standaloneAgentEvent(e) {
 		return nil
 	}
-	if getConf(tx, "steering_enabled", "1") == "1" {
+	if store.Conf(tx, "steering_enabled", "1") == "1" {
 		if err := steer(tx, id, e, "message", ""); err != nil {
 			return err
 		}
@@ -203,8 +197,8 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 func steer(tx *sql.Tx, id int64, e Event, kind, model string) error {
 	var parent int64
 	var active bool
-	window, _ := strconv.Atoi(getConf(tx, "steering_window_seconds", "30"))
-	now := unixNow()
+	window, _ := strconv.Atoi(store.Conf(tx, "steering_window_seconds", "30"))
+	now := store.Now()
 	err := tx.QueryRow(`SELECT j.id,l.active FROM jobs j JOIN live_turns l ON j.id=l.job_id JOIN jobs s ON s.id=? WHERE j.status='running' AND j.conversation=s.conversation AND j.id<s.id AND json_extract(j.event,'$.user')=json_extract(s.event,'$.user') AND ((?='model' AND j.motor='codex') OR (?='message' AND j.motor=s.motor AND s.created BETWEEN l.started-5 AND l.started+?)) ORDER BY j.id LIMIT 1`, id, kind, kind, window).Scan(&parent, &active)
 	if err == sql.ErrNoRows {
 		return nil

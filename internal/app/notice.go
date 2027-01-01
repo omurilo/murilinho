@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // A run grant ends with its execution and is recorded in the same audit trail.
@@ -250,7 +251,7 @@ func (r Runtime) waiting(ctx context.Context, e Event, job int64, n *narrator, a
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if where != "aqui" && slackOwnerRequest(e) {
-		go r.point(ctx, (slack.Client{Root: r.Root}).Do, e, job, panelNow())
+		go r.point(ctx, (slack.Client{Root: r.Root}).Do, e, job, store.Now())
 	}
 	return ask()
 }
@@ -269,7 +270,7 @@ func (r Runtime) follow(ctx context.Context, j Job, run int64, released func() b
 		if talkUntil(r.DB, j.Conversation) == 0 || !released() {
 			continue
 		}
-		_ = transaction(r.DB, func(tx *sql.Tx) error {
+		_ = store.Tx(r.DB, func(tx *sql.Tx) error {
 			var aid int64
 			if err := tx.QueryRow("SELECT id FROM task_authorizations WHERE job_id=? AND provider_run_id=? AND scope=? AND status='pending'", j.ID, run, nativeScope).Scan(&aid); err != nil {
 				return err
@@ -312,7 +313,7 @@ func (r Runtime) settle(ctx context.Context, api slack.Request) error {
  JOIN jobs n ON n.event_key='notice:approval:'||a.id AND n.kind='system_notice' AND n.status='done'
  WHERE a.scope=? AND a.status IN ('granted','consumed','denied','revoked') AND a.created>? AND json_extract(n.event,'$.delivery_ts') IS NOT NULL
  AND json_extract(n.event,'$._tidy')=1 AND coalesce(json_extract(n.event,'$._settle_after'),0)<=?
- ORDER BY a.id LIMIT 1`, nativeScope, panelNow()-86400, panelNow()).Scan(&notice, &raw, &aid, &job, &status, &source, &tries)
+ ORDER BY a.id LIMIT 1`, nativeScope, store.Now()-86400, store.Now()).Scan(&notice, &raw, &aid, &job, &status, &source, &tries)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -328,7 +329,7 @@ func (r Runtime) settle(ctx context.Context, api slack.Request) error {
 		return nil
 	}
 	if slack.Unanswered(err) {
-		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._settle_after',?) WHERE id=?", panelNow()+slack.Retry(err), notice)
+		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._settle_after',?) WHERE id=?", store.Now()+slack.Retry(err), notice)
 		return err
 	}
 	var problem *slack.Problem
@@ -337,7 +338,7 @@ func (r Runtime) settle(ctx context.Context, api slack.Request) error {
 		_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._tidy',0) WHERE id=?", notice)
 		return err
 	}
-	_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._settle_tries',?,'$._settle_after',?) WHERE id=?", tries+1, panelNow()+float64(tries+1)*30, notice)
+	_, err = r.DB.Exec("UPDATE jobs SET event=json_set(event,'$._settle_tries',?,'$._settle_after',?) WHERE id=?", tries+1, store.Now()+float64(tries+1)*30, notice)
 	return err
 }
 

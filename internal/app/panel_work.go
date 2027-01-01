@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 // The panel shows works, not only messages: what waits for the owner comes
@@ -39,7 +40,7 @@ func workView(tx *sql.Tx, w *work) (Event, error) {
 	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE conversation=?1 AND id>=?2 AND status IN ('running','pending','retry_wait') AND kind!='system_notice'),
  EXISTS(SELECT 1 FROM jobs WHERE conversation=?1 AND id>=?2 AND status='needs_review'),
  coalesce((SELECT a.id FROM task_authorizations a JOIN jobs j ON j.id=a.job_id WHERE j.conversation=?1 AND j.id>=?2 AND a.status='pending' AND a.expires_at>?3 ORDER BY a.id DESC LIMIT 1),0),
- coalesce((SELECT max(id) FROM jobs WHERE conversation=?1 AND id>=?2 AND kind!='system_notice'),?2)`, w.conversation, w.job, unixNow()).Scan(&running, &review, &aid, &job)
+ coalesce((SELECT max(id) FROM jobs WHERE conversation=?1 AND id>=?2 AND kind!='system_notice'),?2)`, w.conversation, w.job, store.Now()).Scan(&running, &review, &aid, &job)
 	if err != nil {
 		return nil, err
 	}
@@ -73,13 +74,13 @@ func workView(tx *sql.Tx, w *work) (Event, error) {
 }
 
 func listWorks(tx *sql.Tx, where string, args ...any) ([]Event, error) {
-	rows, err := panelRows(tx, "SELECT id FROM works "+where, args...)
+	rows, err := store.Rows(tx, "SELECT id FROM works "+where, args...)
 	if err != nil {
 		return nil, err
 	}
 	out := []Event{}
 	for _, r := range rows {
-		w, err := readWork(tx, "WHERE id=?", panelNum(r["id"]))
+		w, err := readWork(tx, "WHERE id=?", store.Int(r["id"]))
 		if err != nil {
 			return nil, err
 		}
@@ -114,7 +115,7 @@ func panelWorks(ctx context.Context, db *sql.DB, root string) (Event, error) {
 			w["requester"] = slackPeople.name(ctx, root, w.Str("requester"))
 		}
 	}
-	return Event{"now": unixNow(), "works": works}, nil
+	return Event{"now": store.Now(), "works": works}, nil
 }
 
 func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, error) {
@@ -145,7 +146,7 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 		}
 	}
 	out["plan"] = plan
-	events, err := panelRows(tx, "SELECT at,job_id,kind,text FROM work_events WHERE work_id=? AND kind NOT LIKE 'caution_%' ORDER BY id DESC LIMIT 120", id)
+	events, err := store.Rows(tx, "SELECT at,job_id,kind,text FROM work_events WHERE work_id=? AND kind NOT LIKE 'caution_%' ORDER BY id DESC LIMIT 120", id)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +154,7 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 		e["text"] = panelText(e.Str("text"), 1000)
 	}
 	out["events"] = events
-	jobs, err := panelRows(tx, `SELECT j.id,j.status,j.created,j.event,(SELECT count(*) FROM execution_steps s WHERE s.job_id=j.id) steps,
+	jobs, err := store.Rows(tx, `SELECT j.id,j.status,j.created,j.event,(SELECT count(*) FROM execution_steps s WHERE s.job_id=j.id) steps,
  (SELECT sum(r.finished-r.started) FROM job_runs r WHERE r.job_id=j.id) seconds
  FROM jobs j WHERE j.id IN (SELECT job_id FROM work_events WHERE work_id=?) ORDER BY j.id DESC LIMIT 60`, id)
 	if err != nil {

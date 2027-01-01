@@ -11,11 +11,12 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func TestDMHelpAndQuota(t *testing.T) {
 	root := t.TempDir()
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func TestDMHelpAndQuota(t *testing.T) {
 	reads := 0
 	read := func(context.Context, string, []string) Event {
 		reads++
-		must(transaction(db, func(tx *sql.Tx) error {
+		must(store.Tx(db, func(tx *sql.Tx) error {
 			_, err := tx.Exec("UPDATE config SET value=value WHERE key='motor'")
 			return err
 		}))

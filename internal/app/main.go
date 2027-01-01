@@ -4,29 +4,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"murilinho/internal/base"
-
-	_ "modernc.org/sqlite"
+	"murilinho/internal/store"
 )
-
-func openReadOnly(path string) (*sql.DB, error) {
-	p, err := filepath.Abs(path)
-	if err != nil {
-		return nil, err
-	}
-	u := url.URL{Scheme: "file", Path: p, RawQuery: "mode=ro&_pragma=busy_timeout(3000)&_pragma=query_only(1)"}
-	db, err := sql.Open("sqlite", u.String())
-	if err == nil {
-		db.SetMaxOpenConns(1)
-	}
-	return db, err
-}
 
 type Summary struct {
 	Motor   string
@@ -155,7 +140,7 @@ func inspect(action, path string) error {
 			return err
 		}
 	}
-	db, err := openReadOnly(path)
+	db, err := store.OpenReadOnly(path)
 	if err != nil {
 		return err
 	}

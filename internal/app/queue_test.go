@@ -6,16 +6,18 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"murilinho/internal/store"
 )
 
 func fixture(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := openStore(t.TempDir(), true)
+	db, err := store.Open(t.TempDir(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	_, err = db.Exec(schema + "INSERT INTO config VALUES('offset','0'),('motor','codex');")
+	_, err = db.Exec(store.Schema + "INSERT INTO config VALUES('offset','0'),('motor','codex');")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +145,7 @@ func TestReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.Close()
-	ro, err := openReadOnly(p)
+	ro, err := store.OpenReadOnly(p)
 	if err != nil {
 		t.Fatal(err)
 	}

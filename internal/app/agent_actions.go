@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func plain(s string) Event { return Event{"type": "plain_text", "text": s} }
@@ -126,7 +127,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 				if err == nil {
 					if n, _ := res.RowsAffected(); n == 1 {
 						hint := "Avaliação registrada. Para salvar uma preferência de estilo, envie preferência NOME = texto na DM."
-						_ = transaction(w.db, func(tx *sql.Tx) error {
+						_ = store.Tx(w.db, func(tx *sql.Tx) error {
 							if suggestion := feedbackHint(tx, id, key); suggestion != "" {
 								hint = "Avaliação registrada. Para adotar esta sugestão, envie na DM\n" + suggestion
 							}
@@ -148,7 +149,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 		}
 	}
 	if actionKey == "" {
-		if !menuStamp.MatchString(ts) || unixNow()-slack.Time(ts) > 120 || slack.Time(ts) > unixNow()+30 {
+		if !menuStamp.MatchString(ts) || store.Now()-slack.Time(ts) > 120 || slack.Time(ts) > store.Now()+30 {
 			return false
 		}
 		actionKey = ts

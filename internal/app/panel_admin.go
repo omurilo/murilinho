@@ -13,6 +13,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // The panel edits what the chat commands already edit, with the same rules.
@@ -122,20 +123,20 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	now := unixNow()
-	access, err := panelRows(tx, "SELECT user,capability,expires_at,created FROM access_grants WHERE expires_at=0 OR expires_at>? ORDER BY created DESC", now)
+	now := store.Now()
+	access, err := store.Rows(tx, "SELECT user,capability,expires_at,created FROM access_grants WHERE expires_at=0 OR expires_at>? ORDER BY created DESC", now)
 	if err != nil {
 		return nil, err
 	}
-	audit, err := panelRows(tx, "SELECT at,action,user,capability,expires_at,source FROM access_audit WHERE action IN ('grant','revoke') ORDER BY id DESC LIMIT 20")
+	audit, err := store.Rows(tx, "SELECT at,action,user,capability,expires_at,source FROM access_audit WHERE action IN ('grant','revoke') ORDER BY id DESC LIMIT 20")
 	if err != nil {
 		return nil, err
 	}
-	uses, err := panelRows(tx, "SELECT user,count(*) n,max(at) last FROM access_audit WHERE action='use' AND at>? GROUP BY user", now-30*86400)
+	uses, err := store.Rows(tx, "SELECT user,count(*) n,max(at) last FROM access_audit WHERE action='use' AND at>? GROUP BY user", now-30*86400)
 	if err != nil {
 		return nil, err
 	}
-	reminders, err := panelRows(tx, "SELECT id,job_id,event,note,due,status,created FROM reminders WHERE status='pending' OR due>? ORDER BY status='pending' DESC,CASE WHEN status='pending' THEN due ELSE -due END LIMIT 60", now-7*86400)
+	reminders, err := store.Rows(tx, "SELECT id,job_id,event,note,due,status,created FROM reminders WHERE status='pending' OR due>? ORDER BY status='pending' DESC,CASE WHEN status='pending' THEN due ELSE -due END LIMIT 60", now-7*86400)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +145,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 		delete(r, "event")
 		r["text"], r["note"], r["permalink"] = panelText(e.Str("text"), 500), panelText(r.Str("note"), reminderNote), slackLink(e.Str("channel"), eventThread(e))
 	}
-	watches, err := panelRows(tx, `SELECT job id,'pr' kind,url target,state,expires,next>0 AND expires>?1 active,thread FROM agent_watches WHERE expires>?2
+	watches, err := store.Rows(tx, `SELECT job id,'pr' kind,url target,state,expires,next>0 AND expires>?1 active,thread FROM agent_watches WHERE expires>?2
  UNION ALL SELECT job,CASE WHEN root='' THEN 'dm' ELSE 'thread' END,channel||':'||root,'',expires,due>0 AND expires>?1,destination FROM agent_thread_watch WHERE expires>?2 ORDER BY 6 DESC,1 DESC LIMIT 60`, now, now-7*86400)
 	if err != nil {
 		return nil, err
@@ -156,7 +157,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 		}
 		w["permalink"] = slackLink(botDM, w.Str("thread"))
 		delete(w, "thread")
-		w["active"] = panelTime(w["active"]) != 0
+		w["active"] = store.Float(w["active"]) != 0
 	}
 	tx.Rollback()
 	used := map[string]Event{}
@@ -224,7 +225,7 @@ func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, 
 		if _, ok := capabilities[capability]; !ok || !slackID.MatchString(user) {
 			return nil, panelError("Acesso inválido.")
 		}
-		err = transaction(db, func(tx *sql.Tx) error {
+		err = store.Tx(db, func(tx *sql.Tx) error {
 			_, err := accessCommand(tx, []string{"", "tirar", strings.ToLower(user), capability, "", ""}, "panel")
 			return err
 		})
@@ -234,7 +235,7 @@ func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, 
 	case "reminder update":
 		message, err = updateReminder(db, root, p)
 	case "reminder cancel":
-		message, err = reminderDrop(db, fmt.Sprint(panelNum(p["id"])))
+		message, err = reminderDrop(db, fmt.Sprint(store.Int(p["id"])))
 	case "watch create":
 		message, err = createWatch(ctx, db, root, p)
 	case "watch renew", "watch stop":
@@ -276,7 +277,7 @@ func grantAccess(db *sql.DB, root string, p Event) (string, error) {
 	if err := panelPassword(root, p); err != nil {
 		return "", err
 	}
-	return "Acesso concedido.", transaction(db, func(tx *sql.Tx) error {
+	return "Acesso concedido.", store.Tx(db, func(tx *sql.Tx) error {
 		reply, err := accessCommand(tx, m, "panel")
 		if err == nil && !strings.Contains(reply, "agora tem") {
 			return panelError(reply)
@@ -332,14 +333,14 @@ func createReminder(ctx context.Context, db *sql.DB, root string, p Event) (stri
 	}
 	e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": ts, "thread_ts": ts, "text": text}
 	e["_reminder"] = Event{"source": 0, "note": "Criado pelo proprietário no painel.", "chain": 0}
-	return "Lembrete criado para " + at.Format("02/01 15:04") + ".", transaction(db, func(tx *sql.Tx) error {
-		_, err := tx.Exec("INSERT INTO reminders(job_id,event,motor,note,due,status,created) VALUES(0,?,?,?,?,'pending',?)", base.JSON(e), getConf(tx, "motor", "codex"), "Criado pelo proprietário no painel.", at.Unix(), unixNow())
+	return "Lembrete criado para " + at.Format("02/01 15:04") + ".", store.Tx(db, func(tx *sql.Tx) error {
+		_, err := tx.Exec("INSERT INTO reminders(job_id,event,motor,note,due,status,created) VALUES(0,?,?,?,?,'pending',?)", base.JSON(e), store.Conf(tx, "motor", "codex"), "Criado pelo proprietário no painel.", at.Unix(), store.Now())
 		return err
 	})
 }
 
 func updateReminder(db *sql.DB, root string, p Event) (string, error) {
-	id := panelNum(p["id"])
+	id := store.Int(p["id"])
 	at, err := panelWhen(p)
 	if err != nil {
 		return "", err
@@ -357,7 +358,7 @@ func updateReminder(db *sql.DB, root string, p Event) (string, error) {
 			return "", err
 		}
 	}
-	return "Lembrete atualizado para " + at.Format("02/01 15:04") + ".", transaction(db, func(tx *sql.Tx) error {
+	return "Lembrete atualizado para " + at.Format("02/01 15:04") + ".", store.Tx(db, func(tx *sql.Tx) error {
 		res, err := tx.Exec("UPDATE reminders SET due=?,note=?,event=json_set(event,'$._reminder.note',?) WHERE id=? AND status='pending'", at.Unix(), note, note, id)
 		if err != nil {
 			return err
@@ -384,8 +385,8 @@ func createWatch(ctx context.Context, db *sql.DB, root string, p Event) (string,
 		return "", err
 	}
 	out := "Acompanhamento criado por 24 h. Os avisos chegam na DM."
-	return out, transaction(db, func(tx *sql.Tx) error {
-		now := unixNow()
+	return out, store.Tx(db, func(tx *sql.Tx) error {
+		now := store.Now()
 		e := Event{"channel": botDM, "kind": "system_notice", "ts": ts, "thread_ts": ts}
 		res, err := tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'done','Acompanhamento criado no painel',?,?,?,'system_notice')", "notice:panel-watch:"+ts, base.JSON(e), now, now, "system:panel-watch:"+ts)
 		if err != nil {
@@ -408,12 +409,12 @@ func createWatch(ctx context.Context, db *sql.DB, root string, p Event) (string,
 }
 
 func changeWatch(db *sql.DB, p Event) (string, error) {
-	id, now := panelNum(p["id"]), unixNow()
+	id, now := store.Int(p["id"]), store.Now()
 	message, next, expires := "Acompanhamento encerrado.", 0.0, now
 	if p.Str("action") == "renew" {
 		message, next, expires = "Acompanhamento renovado por mais 24 h.", now, now+86400
 	}
-	return message, transaction(db, func(tx *sql.Tx) error {
+	return message, store.Tx(db, func(tx *sql.Tx) error {
 		changed := int64(0)
 		for _, q := range []string{"UPDATE agent_watches SET next=?,expires=?,revision=revision+1 WHERE job=?", "UPDATE agent_thread_watch SET due=?,expires=?,revision=revision+1 WHERE job=?"} {
 			res, err := tx.Exec(q, next, expires, id)

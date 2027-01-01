@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func updateStatus(tx *sql.Tx, root string) string {
@@ -23,7 +24,7 @@ func updateStatus(tx *sql.Tx, root string) string {
 	if kind != "local" {
 		return release.Version + " · instalação externa ou de desenvolvimento. Use um release dentro do perfil privado (modo 700)."
 	}
-	return fmt.Sprintf("%s · %s · canal %s · %s", release.Version, getConf(tx, "update_mode", "manual"), getConf(tx, "update_channel", "estável"), getConf(tx, "update_result", "Aguardando consulta."))
+	return fmt.Sprintf("%s · %s · canal %s · %s", release.Version, store.Conf(tx, "update_mode", "manual"), store.Conf(tx, "update_channel", "estável"), store.Conf(tx, "update_result", "Aguardando consulta."))
 }
 func updateCommand(tx *sql.Tx, root, cmd string) (string, error) {
 	cmd = strings.NewReplacer("atualizacao", "atualização", "estavel", "estável").Replace(cmd)
@@ -33,7 +34,7 @@ func updateCommand(tx *sql.Tx, root, cmd string) (string, error) {
 	if cmd == "atualização status" || installKind(root) != "local" {
 		return updateStatus(tx, root), nil
 	}
-	if getConf(tx, "update_request", "") != "" || getConf(tx, "update_busy", "") != "" {
+	if store.Conf(tx, "update_request", "") != "" || store.Conf(tx, "update_busy", "") != "" {
 		return "Atualização em andamento. Consulte atualização status.", nil
 	}
 	switch cmd {
@@ -60,8 +61,8 @@ func (r Runtime) updateNotice(ctx context.Context, msg string) {
 type updatePlan struct{ action, channel, mode, last, previous, digest string }
 
 func (r Runtime) takeUpdate(now int64) (p updatePlan, err error) {
-	err = transaction(r.DB, func(tx *sql.Tx) error {
-		p.action = getConf(tx, "update_request", "")
+	err = store.Tx(r.DB, func(tx *sql.Tx) error {
+		p.action = store.Conf(tx, "update_request", "")
 		var due int64
 		if e := tx.QueryRow("SELECT coalesce((SELECT value FROM config WHERE key='update_next'),0)").Scan(&due); e != nil {
 			return e
@@ -72,11 +73,11 @@ func (r Runtime) takeUpdate(now int64) (p updatePlan, err error) {
 		if p.action == "" {
 			p.action = "check"
 		}
-		p.channel = getConf(tx, "update_channel", "estável")
-		p.mode = getConf(tx, "update_mode", "manual")
-		p.last = getConf(tx, "update_notified", "")
-		p.previous = getConf(tx, "previous_tag", "")
-		p.digest = getConf(tx, "previous_digest", "")
+		p.channel = store.Conf(tx, "update_channel", "estável")
+		p.mode = store.Conf(tx, "update_mode", "manual")
+		p.last = store.Conf(tx, "update_notified", "")
+		p.previous = store.Conf(tx, "previous_tag", "")
+		p.digest = store.Conf(tx, "previous_digest", "")
 		_, e := tx.Exec("INSERT OR REPLACE INTO config VALUES('update_request',''),('update_busy','1'),('update_result','Verificando versão…'),('update_next',?)", now+21600)
 		return e
 	})

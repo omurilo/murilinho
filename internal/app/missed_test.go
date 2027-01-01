@@ -9,12 +9,13 @@ import (
 	"time"
 
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // A reply sent to an old thread while the bot was down must reach the queue once.
 func TestMissedReplyInOldThread(t *testing.T) {
 	root := t.TempDir()
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestMissedReplyInOldThread(t *testing.T) {
 
 func TestMissedKeepsCursorOnFailure(t *testing.T) {
 	root := t.TempDir()
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}

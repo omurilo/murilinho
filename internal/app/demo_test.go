@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // TestDemoPanel serves the panel of an invented profile, for the pictures of
@@ -45,7 +46,7 @@ func TestDemoPanel(t *testing.T) {
 	panelVerify = func(string, Event) (Event, error) { return Event{"approval_verification": true}, nil }
 	go func() {
 		for {
-			_, _ = db.Exec("INSERT OR REPLACE INTO config VALUES('heartbeat',?)", unixNow())
+			_, _ = db.Exec("INSERT OR REPLACE INTO config VALUES('heartbeat',?)", store.Now())
 			time.Sleep(2 * time.Second)
 		}
 	}()
@@ -63,7 +64,7 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		id, _ := r.LastInsertId()
 		return id
 	}
-	now := unixNow()
+	now := store.Now()
 	do("DELETE FROM jobs")
 	do("INSERT OR REPLACE INTO config VALUES('motor','claude'),('workers','8'),('permission_mode','perigoso')")
 	n := int64(400)

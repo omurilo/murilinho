@@ -11,6 +11,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func TestNativeSlackButtons(t *testing.T) {
@@ -68,7 +69,7 @@ func TestNativeSlackButtons(t *testing.T) {
 				}
 				button = base.Items(p.Blocks[1]["elements"])[index]
 				button["block_id"] = p.Blocks[1]["block_id"]
-				button["action_ts"] = fmt.Sprint(panelNow())
+				button["action_ts"] = fmt.Sprint(store.Now())
 				return slack.Receipt{OK: true, TS: ts}, nil
 			}, time.Now)
 			if err != nil || !ok {

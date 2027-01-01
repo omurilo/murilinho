@@ -19,6 +19,7 @@ import (
 	"murilinho/internal/escuta"
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 
 	"golang.org/x/term"
 )
@@ -213,7 +214,7 @@ func cli(args []string) error {
 		if err != nil {
 			return errors.New("uso interno do motor")
 		}
-		db, err := openStore(args[1], false)
+		db, err := store.Open(args[1], false)
 		if err != nil {
 			return err
 		}
@@ -256,7 +257,7 @@ func cli(args []string) error {
 			} else {
 				fmt.Println("Controlador Go inativo · perfil", root)
 			}
-			if db, err := openReadOnly(path); err == nil {
+			if db, err := store.OpenReadOnly(path); err == nil {
 				if text := retiringText(db, root); text != "" {
 					fmt.Println(text)
 				}
@@ -322,7 +323,7 @@ func cli(args []string) error {
 	if err = loadIdentity(root); err != nil {
 		return err
 	}
-	db, err := openStore(root, false)
+	db, err := store.Open(root, false)
 	if err != nil {
 		return err
 	}
@@ -330,7 +331,7 @@ func cli(args []string) error {
 	s := slack.Client{Root: root}
 	switch action {
 	case "atualização", "atualizacao", "atualizar", "rollback":
-		return transaction(db, func(tx *sql.Tx) error {
+		return store.Tx(db, func(tx *sql.Tx) error {
 			msg, e := updateCommand(tx, root, strings.Join(args, " "))
 			if e == nil {
 				fmt.Println(msg)
@@ -352,7 +353,7 @@ func cli(args []string) error {
 		}
 		return err
 	case "backup":
-		reply, err := backupCommand(ctx, db, args[1:])
+		reply, err := store.BackupCommand(ctx, db, args[1:])
 		if err == nil {
 			fmt.Println(reply)
 		}
@@ -392,7 +393,7 @@ func cli(args []string) error {
 		}
 		return err
 	case "motor", "economy", "parallel", "steering", "permissao", "permissão", "approval-ttl", "gate", "sites":
-		return transaction(db, func(tx *sql.Tx) error {
+		return store.Tx(db, func(tx *sql.Tx) error {
 			if action == "gate" {
 				m := gateCmd.FindStringSubmatch(strings.TrimSpace("gate " + strings.ToLower(arg)))
 				if m == nil {
@@ -435,7 +436,7 @@ func cli(args []string) error {
 						return err
 					}
 				}
-				fmt.Println("Motor ativo:", getConf(tx, "motor", "codex"))
+				fmt.Println("Motor ativo:", store.Conf(tx, "motor", "codex"))
 				return nil
 			}
 			if action == "permissao" || action == "permissão" {

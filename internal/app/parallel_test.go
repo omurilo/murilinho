@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 const third = `{"channel":"DBOTDM","kind":"request","user":"UOWNER","ts":"3","thread_ts":"1","text":"mais um"}`
@@ -26,7 +27,7 @@ func parallelPress(id int64, action string) Event {
 	v := fmt.Sprint(id)
 	return Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM},
 		"container": Event{"type": "message", "channel_id": botDM, "message_ts": "9.1", "is_ephemeral": true}, "response_url": "https://hooks.slack.com/actions/T/1/x",
-		"actions": []Event{{"type": "button", "action_id": action, "block_id": "parallel_" + v, "value": v, "action_ts": fmt.Sprint(panelNow())}}}
+		"actions": []Event{{"type": "button", "action_id": action, "block_id": "parallel_" + v, "value": v, "action_ts": fmt.Sprint(store.Now())}}}
 }
 
 func TestParallelChoice(t *testing.T) {

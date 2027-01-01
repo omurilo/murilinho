@@ -12,12 +12,13 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func panelFixture(t *testing.T) (*sql.DB, string, Event) {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := openStore(dir, true)
+	db, err := store.Open(dir, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -26,14 +27,14 @@ func panelFixture(t *testing.T) (*sql.DB, string, Event) {
 		t.Fatal(err)
 	}
 	e := Event{"kind": "request", "user": owner, "channel": botDM, "text": "ajustar regra", "ts": "1"}
-	if _, err = db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(1,?,?,'request',?,'needs_review','codex',?,?)", eventKey(e), base.JSON(e), eventConversation(e), panelNow(), panelNow()); err != nil {
+	if _, err = db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(1,?,?,'request',?,'needs_review','codex',?,?)", eventKey(e), base.JSON(e), eventConversation(e), store.Now(), store.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return db, dir, e
 }
 func panelDo(t *testing.T, db *sql.DB, fn func(tx *sql.Tx) error) {
 	t.Helper()
-	if err := transaction(db, fn); err != nil {
+	if err := store.Tx(db, fn); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -43,7 +44,7 @@ func TestPanelAuthorizedResume(t *testing.T) {
 	if err != nil || d["authorization_version"] != int64(1) {
 		t.Fatal(err)
 	}
-	if _, err = db.Exec("INSERT INTO history_acceptance VALUES(1,?)", panelNow()); err != nil {
+	if _, err = db.Exec("INSERT INTO history_acceptance VALUES(1,?)", store.Now()); err != nil {
 		t.Fatal(err)
 	}
 	e["text"] = "autorizar #1 #1"

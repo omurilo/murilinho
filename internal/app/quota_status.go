@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 type limitReader func(context.Context, string, []string) Event
@@ -70,7 +71,7 @@ func quotaText(motor string, result Event, pauses []string, now time.Time) strin
 
 func quotaStatus(ctx context.Context, db *sql.DB, root, motor string, read limitReader) (string, error) {
 	var summary Summary
-	if err := transaction(db, func(tx *sql.Tx) error { var err error; summary, err = status(tx); return err }); err != nil {
+	if err := store.Tx(db, func(tx *sql.Tx) error { var err error; summary, err = status(tx); return err }); err != nil {
 		return "", err
 	}
 	zone, err := time.LoadLocation("America/Sao_Paulo")
@@ -116,6 +117,6 @@ func (r Runtime) completeQuota(ctx context.Context, read limitReader) error {
 			return err
 		}
 	}
-	_, err = r.DB.ExecContext(ctx, "UPDATE jobs SET status='ready',response=?,updated=? WHERE id=? AND status='local_quota'", body, unixNow(), id)
+	_, err = r.DB.ExecContext(ctx, "UPDATE jobs SET status='ready',response=?,updated=? WHERE id=? AND status='local_quota'", body, store.Now(), id)
 	return err
 }

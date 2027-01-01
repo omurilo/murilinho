@@ -17,6 +17,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 const (
@@ -212,7 +213,7 @@ func scanOutbox(root string, job int64) (files []outgoing, held []string) {
 }
 func queueFiles(tx *sql.Tx, job int64, files []outgoing) error {
 	for _, f := range files {
-		if _, err := tx.Exec("INSERT OR IGNORE INTO job_files(job_id,path,name,size,digest,updated) VALUES(?,?,?,?,?,?)", job, f.path, f.name, f.size, f.digest, unixNow()); err != nil {
+		if _, err := tx.Exec("INSERT OR IGNORE INTO job_files(job_id,path,name,size,digest,updated) VALUES(?,?,?,?,?,?)", job, f.path, f.name, f.size, f.digest, store.Now()); err != nil {
 			return err
 		}
 	}
@@ -225,7 +226,7 @@ func (r Runtime) sendFiles(ctx context.Context, api slack.Request) error {
 	var id, job, size int64
 	var path, name, digest, raw string
 	err := r.DB.QueryRow(`SELECT f.id,f.job_id,f.path,f.name,f.size,f.digest,j.event FROM job_files f JOIN jobs j ON j.id=f.job_id
- WHERE f.status='pending' AND f.not_before<=? AND j.status='done' ORDER BY f.id LIMIT 1`, unixNow()).Scan(&id, &job, &path, &name, &size, &digest, &raw)
+ WHERE f.status='pending' AND f.not_before<=? AND j.status='done' ORDER BY f.id LIMIT 1`, store.Now()).Scan(&id, &job, &path, &name, &size, &digest, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -233,7 +234,7 @@ func (r Runtime) sendFiles(ctx context.Context, api slack.Request) error {
 		return err
 	}
 	save := func(status, cause, file string, delay time.Duration) error {
-		_, err := r.DB.Exec("UPDATE job_files SET status=?,error=nullif(?,''),file_id=nullif(?,''),not_before=?,updated=? WHERE id=?", status, cause, file, unixNow()+delay.Seconds(), unixNow(), id)
+		_, err := r.DB.Exec("UPDATE job_files SET status=?,error=nullif(?,''),file_id=nullif(?,''),not_before=?,updated=? WHERE id=?", status, cause, file, store.Now()+delay.Seconds(), store.Now(), id)
 		return err
 	}
 	var e Event

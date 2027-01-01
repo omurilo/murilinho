@@ -9,21 +9,22 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func guardAudit(tx *sql.Tx, id int64, action, evidence string) error {
-	return panelExec(tx, "INSERT INTO review_guard_audit(job_id,generation,action,at,evidence) VALUES(?,coalesce((SELECT generation FROM review_guard WHERE job_id=?),0),?,?,?)", id, id, action, panelNow(), evidence)
+	return store.Exec(tx, "INSERT INTO review_guard_audit(job_id,generation,action,at,evidence) VALUES(?,coalesce((SELECT generation FROM review_guard WHERE job_id=?),0),?,?,?)", id, id, action, store.Now(), evidence)
 }
 func recordGuardFailure(tx *sql.Tx, jobID, runID int64, cause string) error {
 	if cause == "reconciled" || cause == "review_resume" {
 		return nil
 	}
 	cause = panelClean(cause, 1000)
-	g, err := panelOne(tx, "SELECT armed_cause,last_run FROM review_guard WHERE job_id=?", jobID)
+	g, err := store.One(tx, "SELECT armed_cause,last_run FROM review_guard WHERE job_id=?", jobID)
 	if err != nil {
 		return err
 	}
-	if runID != 0 && panelNum(g["last_run"]) == runID {
+	if runID != 0 && store.Int(g["last_run"]) == runID {
 		return nil
 	}
 	action := "failure"
@@ -32,7 +33,7 @@ func recordGuardFailure(tx *sql.Tx, jobID, runID int64, cause string) error {
 	if blocked {
 		action = "repeat_blocked"
 	}
-	err = panelExec(tx, `INSERT INTO review_guard(job_id,generation,cause,repeat_blocked,last_run) VALUES(?,1,?,?,?)
+	err = store.Exec(tx, `INSERT INTO review_guard(job_id,generation,cause,repeat_blocked,last_run) VALUES(?,1,?,?,?)
  ON CONFLICT(job_id) DO UPDATE SET generation=generation+1,cause=excluded.cause,repeat_blocked=excluded.repeat_blocked,last_run=excluded.last_run,evidence=NULL`, jobID, cause, blocked, runID)
 	if err != nil {
 		return err
@@ -40,11 +41,11 @@ func recordGuardFailure(tx *sql.Tx, jobID, runID int64, cause string) error {
 	return guardAudit(tx, jobID, action, "")
 }
 func guardInfo(tx *sql.Tx, id int64) (Event, error) {
-	g, err := panelOne(tx, "SELECT generation,cause,repeat_blocked FROM review_guard WHERE job_id=?", id)
+	g, err := store.One(tx, "SELECT generation,cause,repeat_blocked FROM review_guard WHERE job_id=?", id)
 	if err != nil {
 		return nil, err
 	}
-	blocked := panelFlag(g["repeat_blocked"])
+	blocked := store.Flag(g["repeat_blocked"])
 	g["repeat_blocked"] = blocked
 	g["evidence_required"] = blocked
 	g["message"] = ""
@@ -54,11 +55,11 @@ func guardInfo(tx *sql.Tx, id int64) (Event, error) {
 	return g, nil
 }
 func resumeChecks(tx *sql.Tx, job Event, auto bool) (string, error) {
-	id := panelNum(job["id"])
+	id := store.Int(job["id"])
 	if !validReview(job.Str("status")) {
 		return "Confira o estado do pedido em Detalhes.", nil
 	}
-	info, err := panelOne(tx, `SELECT
+	info, err := store.One(tx, `SELECT
  EXISTS(SELECT 1 FROM job_leases WHERE job_id=?1 AND expires_at>?2) reserved,
  EXISTS(SELECT 1 FROM steering_messages WHERE source_job_id=?1) steering,
  EXISTS(SELECT 1 FROM job_runs WHERE job_id=?1 AND tool_seen=1) effects,
@@ -71,11 +72,11 @@ func resumeChecks(tx *sql.Tx, job Event, auto bool) (string, error) {
  (SELECT mode FROM job_reviews WHERE job_id=?1) mode,
  (SELECT last_error FROM job_reviews WHERE job_id=?1) last_error,
  (SELECT repeat_blocked FROM review_guard WHERE job_id=?1) blocked,
- (SELECT cause FROM review_guard WHERE job_id=?1) cause`, id, panelNow(), job["conversation"])
+ (SELECT cause FROM review_guard WHERE job_id=?1) cause`, id, store.Now(), job["conversation"])
 	if err != nil {
 		return "", err
 	}
-	flag := func(k string) bool { return panelFlag(info[k]) }
+	flag := func(k string) bool { return store.Flag(info[k]) }
 	switch {
 	case flag("blocked"):
 		return repeatReason, nil
@@ -108,7 +109,7 @@ func resumeChecks(tx *sql.Tx, job Event, auto bool) (string, error) {
 	return "", nil
 }
 func enqueueReview(tx *sql.Tx, job Event, aid int64, mode string) error {
-	id := panelNum(job["id"])
+	id := store.Int(job["id"])
 	e := base.Parse(job.Str("event"))
 	if e == nil {
 		return panelError("Evento inválido.")
@@ -119,17 +120,17 @@ func enqueueReview(tx *sql.Tx, job Event, aid int64, mode string) error {
 		e["_auto_resume_authorization_id"] = aid
 	}
 	if mode == "resume" {
-		if err := panelExec(tx, `INSERT INTO review_guard(job_id,cause,armed_cause) VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET armed_cause=coalesce(nullif(cause,''),excluded.armed_cause),evidence=NULL`, id, job["error"], job["error"]); err != nil {
+		if err := store.Exec(tx, `INSERT INTO review_guard(job_id,cause,armed_cause) VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET armed_cause=coalesce(nullif(cause,''),excluded.armed_cause),evidence=NULL`, id, job["error"], job["error"]); err != nil {
 			return err
 		}
 		if err := guardAudit(tx, id, "resume", ""); err != nil {
 			return err
 		}
 	}
-	if err := panelExec(tx, `INSERT INTO job_reviews(job_id,mode,version) VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET mode=excluded.mode,version=version+excluded.version`, id, mode, aid > 0); err != nil {
+	if err := store.Exec(tx, `INSERT INTO job_reviews(job_id,mode,version) VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET mode=excluded.mode,version=version+excluded.version`, id, mode, aid > 0); err != nil {
 		return err
 	}
-	res, err := tx.Exec("UPDATE jobs SET status='pending',error='review_resume',event=?,not_before=0,updated=? WHERE id=? AND status=?", base.JSON(e), panelNow(), id, job["status"])
+	res, err := tx.Exec("UPDATE jobs SET status='pending',error='review_resume',event=?,not_before=0,updated=? WHERE id=? AND status=?", base.JSON(e), store.Now(), id, job["status"])
 	if err != nil {
 		return err
 	}
@@ -150,7 +151,7 @@ func autoResume(tx *sql.Tx, job Event, aid int64) (string, error) {
 	} else if err = enqueueReview(tx, job, aid, "resume"); err != nil {
 		return "", err
 	}
-	return msg, guardAudit(tx, panelNum(job["id"]), action, fmt.Sprintf("Autorização #%d. %s", aid, msg))
+	return msg, guardAudit(tx, store.Int(job["id"]), action, fmt.Sprintf("Autorização #%d. %s", aid, msg))
 }
 func panelResolution(tx *sql.Tx, id int64, p Event) (string, error) {
 	g, err := guardInfo(tx, id)
@@ -172,7 +173,7 @@ func panelResolution(tx *sql.Tx, id int64, p Event) (string, error) {
 		}
 		safe[k] = s
 	}
-	previous, err := panelRows(tx, "SELECT evidence FROM review_guard_audit WHERE job_id=? AND action='resolution'", id)
+	previous, err := store.Rows(tx, "SELECT evidence FROM review_guard_audit WHERE job_id=? AND action='resolution'", id)
 	if err != nil {
 		return "", err
 	}
@@ -182,7 +183,7 @@ func panelResolution(tx *sql.Tx, id int64, p Event) (string, error) {
 		}
 	}
 	notes := base.JSON(safe)
-	if err = panelExec(tx, "UPDATE review_guard SET repeat_blocked=0,evidence=? WHERE job_id=?", notes, id); err != nil {
+	if err = store.Exec(tx, "UPDATE review_guard SET repeat_blocked=0,evidence=? WHERE job_id=?", notes, id); err != nil {
 		return "", err
 	}
 	return notes, guardAudit(tx, id, "resolution", notes)
@@ -252,8 +253,8 @@ func verifyPanelOwner(ctx context.Context, db *sql.DB, id int64, call func(conte
 			continue
 		}
 		e["user"] = owner
-		e["_authorization_identity_verified_at"] = panelNow()
-		return transaction(db, func(tx *sql.Tx) error {
+		e["_authorization_identity_verified_at"] = store.Now()
+		return store.Tx(db, func(tx *sql.Tx) error {
 			result, err := tx.Exec("UPDATE jobs SET event=? WHERE id=? AND event=?", base.JSON(e), id, raw)
 			if err != nil {
 				return err
@@ -261,7 +262,7 @@ func verifyPanelOwner(ctx context.Context, db *sql.DB, id int64, call func(conte
 			if n, _ := result.RowsAffected(); n != 1 {
 				return panelError("Pedido alterado durante a verificação.")
 			}
-			return panelExec(tx, "INSERT INTO review_audit(job_id,at,action,notes) VALUES(?,?,'identity_verified','Autoria confirmada no Slack pela mensagem exata.')", id, panelNow())
+			return store.Exec(tx, "INSERT INTO review_audit(job_id,at,action,notes) VALUES(?,?,'identity_verified','Autoria confirmada no Slack pela mensagem exata.')", id, store.Now())
 		})
 	}
 	return panelError("A mensagem original não confirmou a autoria.")
@@ -291,7 +292,7 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 		return nil, err
 	}
 	defer tx.Rollback()
-	job, err := panelOne(tx, "SELECT * FROM jobs WHERE id=?", id)
+	job, err := store.One(tx, "SELECT * FROM jobs WHERE id=?", id)
 	if err != nil {
 		return nil, err
 	}
@@ -308,9 +309,9 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 			return nil, panelError("Proposta alterada. Atualize antes de decidir.")
 		}
 		if action == "authorization_propose" {
-			_, err = proposeGrant(tx, id, p.Str("proposal"), panelNum(p["ttl_minutes"]), 0, "")
+			_, err = proposeGrant(tx, id, p.Str("proposal"), store.Int(p["ttl_minutes"]), 0, "")
 		} else {
-			msg, err = decideGrant(tx, id, panelNum(p["authorization_id"]), strings.TrimPrefix(action, "authorization_"), "panel", "")
+			msg, err = decideGrant(tx, id, store.Int(p["authorization_id"]), strings.TrimPrefix(action, "authorization_"), "panel", "")
 		}
 	} else {
 		err = reviewMutation(tx, job, p, preview)
@@ -334,7 +335,7 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 	return out, nil
 }
 func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
-	id := panelNum(job["id"])
+	id := store.Int(job["id"])
 	action := p.Str("action")
 	if !validReview(job.Str("status")) || !base.In(action, "resume", "reconcile", "save", "complete", "validate_context", "record_resolution") {
 		return panelError("Estado ou ação inválida.")
@@ -342,11 +343,11 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 	if preview != nil && preview["event"] != job["event"] {
 		return panelError("Contexto alterado durante a validação.")
 	}
-	review, err := panelOne(tx, "SELECT * FROM job_reviews WHERE job_id=?", id)
+	review, err := store.One(tx, "SELECT * FROM job_reviews WHERE job_id=?", id)
 	if err != nil {
 		return err
 	}
-	if !panelVersion(p, "version", panelNum(review["version"])) {
+	if !panelVersion(p, "version", store.Int(review["version"])) {
 		return panelError("Revisão alterada. Atualize o pedido.")
 	}
 	notes := p.Str("notes")
@@ -359,14 +360,14 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 	}
 	if base.In(action, "resume", "reconcile", "complete", "record_resolution") {
 		var used int
-		if err = tx.QueryRow("SELECT count(*) FROM job_leases WHERE job_id=? AND expires_at>?", id, panelNow()).Scan(&used); err != nil {
+		if err = tx.QueryRow("SELECT count(*) FROM job_leases WHERE job_id=? AND expires_at>?", id, store.Now()).Scan(&used); err != nil {
 			return err
 		}
 		if used != 0 {
 			return panelError("Pedido reservado.")
 		}
 	}
-	if err = panelExec(tx, "INSERT OR IGNORE INTO job_reviews(job_id) VALUES(?)", id); err != nil {
+	if err = store.Exec(tx, "INSERT OR IGNORE INTO job_reviews(job_id) VALUES(?)", id); err != nil {
 		return err
 	}
 	if action == "record_resolution" {
@@ -374,15 +375,15 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 		if err != nil {
 			return err
 		}
-		if err = panelExec(tx, "UPDATE job_reviews SET version=version+1 WHERE job_id=?", id); err != nil {
+		if err = store.Exec(tx, "UPDATE job_reviews SET version=version+1 WHERE job_id=?", id); err != nil {
 			return err
 		}
 	} else {
-		if err = panelExec(tx, "UPDATE job_reviews SET notes=?,reviewed_at=?,tool_permission_confirmed=?,version=version+1 WHERE job_id=?", notes, panelNow(), permission, id); err != nil {
+		if err = store.Exec(tx, "UPDATE job_reviews SET notes=?,reviewed_at=?,tool_permission_confirmed=?,version=version+1 WHERE job_id=?", notes, store.Now(), permission, id); err != nil {
 			return err
 		}
 		if p["reviewed"] == true {
-			if err = panelExec(tx, "INSERT OR REPLACE INTO history_acceptance VALUES(?,?)", id, panelNow()); err != nil {
+			if err = store.Exec(tx, "INSERT OR REPLACE INTO history_acceptance VALUES(?,?)", id, store.Now()); err != nil {
 				return err
 			}
 		}
@@ -391,7 +392,7 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 			return panelError("Etapas inválidas.")
 		}
 		for _, v := range steps {
-			r, err := tx.Exec("UPDATE execution_steps SET verified_at=?,verified_note=? WHERE id=? AND job_id=?", panelNow(), notes, panelNum(v), id)
+			r, err := tx.Exec("UPDATE execution_steps SET verified_at=?,verified_note=? WHERE id=? AND job_id=?", store.Now(), notes, store.Int(v), id)
 			if err != nil {
 				return err
 			}
@@ -402,10 +403,10 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 	}
 	switch action {
 	case "complete":
-		if err = panelExec(tx, "UPDATE job_reviews SET result=?,last_error=coalesce(last_error,?) WHERE job_id=?", "Concluído manualmente. "+notes, job["error"], id); err != nil {
+		if err = store.Exec(tx, "UPDATE job_reviews SET result=?,last_error=coalesce(last_error,?) WHERE job_id=?", "Concluído manualmente. "+notes, job["error"], id); err != nil {
 			return err
 		}
-		err = panelExec(tx, "UPDATE jobs SET status='done',error=NULL,updated=? WHERE id=?", panelNow(), id)
+		err = store.Exec(tx, "UPDATE jobs SET status='done',error=NULL,updated=? WHERE id=?", store.Now(), id)
 	case "validate_context":
 		if preview == nil {
 			return panelError("Contexto não validado.")
@@ -415,14 +416,14 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 			return x
 		}
 		if strings.HasPrefix(g.Str("cause"), "context:") {
-			if err = panelExec(tx, "UPDATE review_guard SET repeat_blocked=0 WHERE job_id=?", id); err != nil {
+			if err = store.Exec(tx, "UPDATE review_guard SET repeat_blocked=0 WHERE job_id=?", id); err != nil {
 				return err
 			}
 			if err = guardAudit(tx, id, "context_validated", ""); err != nil {
 				return err
 			}
 		}
-		err = panelExec(tx, "UPDATE job_reviews SET context_access=?,context_checked_at=? WHERE job_id=?", preview.Str("access"), panelNow(), id)
+		err = store.Exec(tx, "UPDATE job_reviews SET context_access=?,context_checked_at=? WHERE job_id=?", preview.Str("access"), store.Now(), id)
 	case "resume":
 		reason, x := resumeChecks(tx, job, false)
 		if x != nil {
@@ -452,5 +453,5 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 	if err != nil {
 		return err
 	}
-	return panelExec(tx, "INSERT INTO review_audit(job_id,at,action,notes) VALUES(?,?,?,?)", id, panelNow(), action, notes)
+	return store.Exec(tx, "INSERT INTO review_audit(job_id,at,action,notes) VALUES(?,?,?,?)", id, store.Now(), action, notes)
 }

@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // The work channel behaves like the bot DM for its owner. Authority always
@@ -40,16 +41,16 @@ func refreshWork(q interface {
 }
 
 func workCommand(tx *sql.Tx, e Event, m []string) (string, error) {
-	current := getConf(tx, "work_channel", "")
+	current := store.Conf(tx, "work_channel", "")
 	if m[1] == "status" {
 		if current == "" {
 			return "Sem canal de trabalho. No canal desejado, envie @bot canal aqui.", nil
 		}
-		state := map[string]string{"ok": "ouvindo", "": "aguardando a primeira leitura"}[getConf(tx, "work_channel_state", "")]
+		state := map[string]string{"ok": "ouvindo", "": "aguardando a primeira leitura"}[store.Conf(tx, "work_channel_state", "")]
 		if state == "" {
 			state = "sem acesso. Convide o bot para o canal e confira as permissões do app"
 		}
-		return "Canal de trabalho: <#" + current + "> · " + state + ". " + workAudience(getConf(tx, "work_channel_others", "")), nil
+		return "Canal de trabalho: <#" + current + "> · " + state + ". " + workAudience(store.Conf(tx, "work_channel_others", "")), nil
 	}
 	if !slackOwnerRequest(e) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 		return "Use uma mensagem nova, sem anexos.", nil

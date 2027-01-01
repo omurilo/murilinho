@@ -13,6 +13,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 // Permission modes apply only to requests authenticated as the owner. Guest,
@@ -54,7 +55,7 @@ func setPermission(tx *sql.Tx, v string) (string, error) {
 			return "", err
 		}
 	}
-	return "Permissão: " + permissionLabel(canonicalMode(getConf(tx, "permission_mode", modeRisk))), nil
+	return "Permissão: " + permissionLabel(canonicalMode(store.Conf(tx, "permission_mode", modeRisk))), nil
 }
 
 func autoApproved(mode, root, method string, p Event) bool {

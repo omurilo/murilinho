@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func checkLogin(ctx context.Context, client *http.Client, address string) bool {
@@ -142,6 +143,6 @@ func (r Runtime) handleTunnel(ctx context.Context, fn func(context.Context, stri
 			body = fn(ctx, r.Root, op)
 		}
 	}
-	_, err = r.DB.ExecContext(ctx, "UPDATE jobs SET status='ready',response=?,updated=? WHERE id=? AND status='local_tunnel'", body, unixNow(), id)
+	_, err = r.DB.ExecContext(ctx, "UPDATE jobs SET status='ready',response=?,updated=? WHERE id=? AND status='local_tunnel'", body, store.Now(), id)
 	return err
 }

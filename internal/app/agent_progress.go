@@ -7,12 +7,13 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func (w *slackWatcher) stopAgent(m Event) {
 	ts := m.Str("thread_ts")
 	stamp := slack.Time(m["event_ts"])
-	if !menuStamp.MatchString(ts) || stamp < unixNow()-120 || stamp > unixNow()+30 {
+	if !menuStamp.MatchString(ts) || stamp < store.Now()-120 || stamp > store.Now()+30 {
 		return
 	}
 	_, _ = w.db.Exec(`INSERT OR IGNORE INTO agent_stops SELECT r.id,? FROM job_runs r JOIN jobs j ON j.id=r.job_id

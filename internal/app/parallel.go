@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // A message that arrives after the steering window, while the same thread is
@@ -65,12 +66,12 @@ func (r Runtime) offer(ctx context.Context, call func(context.Context, string, m
 	if status != "pending" || busy == 0 || e.Str("channel") == "" || !panelOwner(e) {
 		next = "closed"
 	}
-	if _, err = r.DB.Exec("UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=? AND state='ask'", next, unixNow(), id); err != nil || next == "closed" {
+	if _, err = r.DB.Exec("UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=? AND state='ask'", next, store.Now(), id); err != nil || next == "closed" {
 		return err
 	}
 	if r.consults(ctx, id, e) {
 		// Its turn may have come while the model was reading.
-		_, err = r.DB.Exec("UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=?3 AND state='asking' AND EXISTS(SELECT 1 FROM jobs WHERE id=?3 AND status='pending')", stateConsult, unixNow(), id)
+		_, err = r.DB.Exec("UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=?3 AND state='asking' AND EXISTS(SELECT 1 FROM jobs WHERE id=?3 AND status='pending')", stateConsult, store.Now(), id)
 		return err
 	}
 	// Nothing to ask when the thread moved on in the meantime.
@@ -87,7 +88,7 @@ func (r Runtime) offer(ctx context.Context, call func(context.Context, string, m
 		next = "closed"
 	}
 	// A click may already have settled it.
-	_, err = r.DB.Exec("UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=? AND state='asking'", next, unixNow(), id)
+	_, err = r.DB.Exec("UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=? AND state='asking'", next, store.Now(), id)
 	return err
 }
 
@@ -109,7 +110,7 @@ func parallelClick(ctx context.Context, db *sql.DB, p Event) (bool, string) {
 	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != v || a.Str("block_id") != "parallel_"+v || !run && a.Str("action_id") != "parallel_wait" {
 		return false, ""
 	}
-	if age := panelNow() - slack.Time(a["action_ts"]); !(age >= -30 && age <= 120) {
+	if age := store.Now() - slack.Time(a["action_ts"]); !(age >= -30 && age <= 120) {
 		return false, ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
@@ -135,7 +136,7 @@ func parallelClick(ctx context.Context, db *sql.DB, p Event) (bool, string) {
 			next = "closed"
 		}
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=? AND state IN ('asking','asked')", next, panelNow(), id); err != nil || tx.Commit() != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=? AND state IN ('asking','asked')", next, store.Now(), id); err != nil || tx.Commit() != nil {
 		return false, ""
 	}
 	return true, p.Str("response_url")

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 // A work is what the owner asked for as a whole. It spans the requests of a
@@ -93,7 +94,7 @@ func (w *work) state() Event {
 }
 
 type rowsQuery interface {
-	rowQuery
+	store.Query
 	Query(string, ...any) (*sql.Rows, error)
 }
 
@@ -134,7 +135,7 @@ func currentWork(q rowsQuery, conversation, requester string) (*work, error) {
 }
 
 func workEvent(tx *sql.Tx, work, job int64, kind, text string) error {
-	_, err := tx.Exec("INSERT INTO work_events(work_id,job_id,at,kind,text) VALUES(?,?,?,?,?)", work, job, unixNow(), kind, workCut(text, 1000))
+	_, err := tx.Exec("INSERT INTO work_events(work_id,job_id,at,kind,text) VALUES(?,?,?,?,?)", work, job, store.Now(), kind, workCut(text, 1000))
 	return err
 }
 
@@ -142,7 +143,7 @@ func startPhases(tx *sql.Tx, id, job int64, s specialist) error {
 	if _, err := tx.Exec("DELETE FROM work_phases WHERE work_id=?", id); err != nil {
 		return err
 	}
-	now := unixNow()
+	now := store.Now()
 	for i, p := range s.phases {
 		state, started := "pending", 0.0
 		if i == 0 {
@@ -156,7 +157,7 @@ func startPhases(tx *sql.Tx, id, job int64, s specialist) error {
 }
 
 func createWork(tx *sql.Tx, conversation, requester string, job, parent int64, title string, s specialist) (int64, error) {
-	now := unixNow()
+	now := store.Now()
 	res, err := tx.Exec("INSERT INTO works(conversation,requester,specialist,title,parent,status,plan,plan_state,note,job_id,touched,created,updated) VALUES(?,?,?,?,?,?,'{}','','',?,?,?,?)", conversation, requester, s.name, title, parent, workRunning, job, job, now, now)
 	if err != nil {
 		return 0, err
@@ -174,7 +175,7 @@ func createWork(tx *sql.Tx, conversation, requester string, job, parent int64, t
 // switchWork changes the way of working and starts its phases over. What was
 // done stays in the history.
 func switchWork(tx *sql.Tx, w *work, job int64, s specialist) error {
-	if _, err := tx.Exec("UPDATE works SET specialist=?,status=?,plan='{}',plan_state='',note='',touched=?,updated=? WHERE id=?", s.name, workRunning, job, unixNow(), w.id); err != nil {
+	if _, err := tx.Exec("UPDATE works SET specialist=?,status=?,plan='{}',plan_state='',note='',touched=?,updated=? WHERE id=?", s.name, workRunning, job, store.Now(), w.id); err != nil {
 		return err
 	}
 	if err := startPhases(tx, w.id, job, s); err != nil {
@@ -237,7 +238,7 @@ func (k workDesk) handle(ctx context.Context, tool string, in Event) (string, er
 }
 
 func (k workDesk) change(fn func(*sql.Tx, *work) error) error {
-	return transaction(k.db, func(tx *sql.Tx) error {
+	return store.Tx(k.db, func(tx *sql.Tx) error {
 		w, err := currentWork(tx, eventConversation(k.origin), k.origin.Str("user"))
 		if err != nil {
 			return errors.New("Não consegui ler o trabalho. Siga sem ele.")
@@ -323,7 +324,7 @@ func (k workDesk) open(in Event) (string, error) {
 				return err
 			}
 		}
-		if _, err := tx.Exec("UPDATE works SET title=?,touched=?,updated=? WHERE id=?", title, k.job, unixNow(), id); err != nil {
+		if _, err := tx.Exec("UPDATE works SET title=?,touched=?,updated=? WHERE id=?", title, k.job, store.Now(), id); err != nil {
 			return err
 		}
 		out = fmt.Sprintf("Trabalho #%d aberto.", id)
@@ -405,7 +406,7 @@ func planReason(tx *sql.Tx, requester string, in, plan Event) (reason string, ca
 	case len(base.Strings(plan["sem_volta"])) > 0:
 		return "o plano tem um efeito que não pode ser desfeito", false, nil
 	case strings.TrimSpace(in.Str("incerteza")) != "":
-		habit, err := planHabit(tx, requester, unixNow())
+		habit, err := planHabit(tx, requester, store.Now())
 		if err != nil || habit {
 			return "", false, err
 		}
@@ -444,7 +445,7 @@ func (k workDesk) plan(in Event) (string, error) {
 		if w == nil || !w.plans() {
 			return errors.New("Não há trabalho aberto com fase de plano. Abra com " + workOpen + " se for o caso.")
 		}
-		now := unixNow()
+		now := store.Now()
 		state, status, note := planGuide, workRunning, ""
 		p := w.active()
 		planning := p != nil && p.proof == proofPlan
@@ -516,7 +517,7 @@ func (k workDesk) plan(in Event) (string, error) {
 
 // advance closes the current phase and opens the next one.
 func advance(tx *sql.Tx, w *work, p *phase, job int64, state, evidence string, checked bool) (string, error) {
-	now := unixNow()
+	now := store.Now()
 	if _, err := tx.Exec("UPDATE work_phases SET state=?,evidence=?,checked=?,job_id=?,finished=? WHERE work_id=? AND pos=?", state, workCut(evidence, 1000), checked, job, now, w.id, p.pos); err != nil {
 		return "", err
 	}
@@ -537,7 +538,7 @@ func advance(tx *sql.Tx, w *work, p *phase, job int64, state, evidence string, c
 }
 
 func closeWork(tx *sql.Tx, w *work, job int64, status, note string) (string, error) {
-	now := unixNow()
+	now := store.Now()
 	if _, err := tx.Exec("UPDATE works SET status=?,note=?,touched=?,updated=? WHERE id=?", status, note, job, now, w.id); err != nil {
 		return "", err
 	}
@@ -634,7 +635,7 @@ func (k workDesk) phase(ctx context.Context, in Event) (string, error) {
 		if now == nil || now.id != w.id || now.active() == nil || now.active().pos != p.pos || now.active().rounds != p.rounds {
 			return errors.New("O trabalho mudou enquanto a fase era conferida. Veja o estado e tente de novo.")
 		}
-		stamp := unixNow()
+		stamp := store.Now()
 		switch action {
 		case "concluir":
 			next, err := advance(tx, now, &p, k.job, "done", text, checked)
@@ -697,7 +698,7 @@ func (k workDesk) phase(ctx context.Context, in Event) (string, error) {
 // workReview notes that the independent reviewer was called, which is what
 // closes a review phase.
 func workReview(db *sql.DB, job int64, e Event) {
-	_ = transaction(db, func(tx *sql.Tx) error {
+	_ = store.Tx(db, func(tx *sql.Tx) error {
 		w, err := currentWork(tx, eventConversation(e), e.Str("user"))
 		if err != nil || w == nil {
 			return err

@@ -13,12 +13,13 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 func (r Runtime) observe(job, run int64, v Event) error {
 	kind := v.Str("type")
-	return transaction(r.DB, func(tx *sql.Tx) error {
-		now := unixNow()
+	return store.Tx(r.DB, func(tx *sql.Tx) error {
+		now := store.Now()
 		switch kind {
 		case "rate_limit_event":
 			return recordRateEvent(tx, obj(v["rate_limit_info"]), int64(now))
@@ -51,7 +52,7 @@ func (r Runtime) observe(job, run int64, v Event) error {
 func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
 	kind := item.Str("type")
 	id := item.Str("id")
-	now := unixNow()
+	now := store.Now()
 	if kind == "agent_message" || kind == "text" {
 		if !complete && kind != "text" {
 			return nil
@@ -159,7 +160,7 @@ func queueReview(tx *sql.Tx, j Job, cause string) error {
 	case cause == "reconciled":
 		msg = "Conferência concluída. Revise o resultado antes de continuar."
 	}
-	_, err = tx.Exec("INSERT OR IGNORE INTO review_notifications(key,job_id,reason,message,events,created) VALUES(?,?,?,?,?,?)", fmt.Sprintf("go-%d-%d-%s", j.ID, generation, cause), j.ID, cause, msg, base.JSON(j.Events), unixNow())
+	_, err = tx.Exec("INSERT OR IGNORE INTO review_notifications(key,job_id,reason,message,events,created) VALUES(?,?,?,?,?,?)", fmt.Sprintf("go-%d-%d-%s", j.ID, generation, cause), j.ID, cause, msg, base.JSON(j.Events), store.Now())
 	return err
 }
 
@@ -177,7 +178,7 @@ func (r Runtime) notify(ctx context.Context, s slack.Client) error {
  OR status IN ('pending','update_pending','uncertain') AND created>?1-86400
  AND EXISTS(SELECT 1 FROM jobs j WHERE j.id=n.job_id AND j.status IN ('needs_review','failed','uncertain'))
  AND NOT EXISTS(SELECT 1 FROM review_notifications x WHERE x.job_id=n.job_id AND x.rowid>n.rowid))
- ORDER BY created LIMIT 1`, unixNow()).Scan(&key, &id, &reason, &msg, &raw, &state, &ts, &created)
+ ORDER BY created LIMIT 1`, store.Now()).Scan(&key, &id, &reason, &msg, &raw, &state, &ts, &created)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -214,7 +215,7 @@ func (r Runtime) notify(ctx context.Context, s slack.Client) error {
 		}
 	}
 	save := func(status string, wait float64) error {
-		_, err := r.DB.Exec("UPDATE review_notifications SET status=?,not_before=? WHERE key=?", status, unixNow()+wait, key)
+		_, err := r.DB.Exec("UPDATE review_notifications SET status=?,not_before=? WHERE key=?", status, store.Now()+wait, key)
 		return err
 	}
 	finish := func(status, ts string) error {

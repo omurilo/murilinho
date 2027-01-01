@@ -17,6 +17,7 @@ while IFS= read -r -d '' entry; do
       "$path" =~ ^(cmd|internal)/([a-z][a-z0-9]*/)+[a-z][a-z0-9_]*\.go$ ||
       "$path" =~ ^internal/app/assets/[a-z][a-z-]*\.(sql|md|json)$ ||
       "$path" == internal/slack/slack-manifest.json ||
+      "$path" == internal/store/schema.sql ||
       "$path" =~ ^internal/(app|escuta)/web/[a-z]+\.html$ ||
       "$path" =~ ^scripts/[a-z-]+\.sh$ ||
       "$path" =~ ^install/(instalar\.sh|Instalar\.command)$ ||

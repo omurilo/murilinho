@@ -1,4 +1,4 @@
-package app
+package store
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 func upkeepFixture(t *testing.T) (*sql.DB, string) {
 	t.Helper()
 	root := t.TempDir()
-	db, err := openStore(root, true)
+	db, err := Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,16 +39,16 @@ func TestMigrate(t *testing.T) {
 		return len(files)
 	}
 	// A database from before the numbers, with history.
-	if _, err := db.Exec(schema + "INSERT INTO jobs(id,event_key,event,status,created,updated) VALUES(1,'a','{}','done',1,1)"); err != nil {
+	if _, err := db.Exec(Schema + "INSERT INTO jobs(id,event_key,event,status,created,updated) VALUES(1,'a','{}','done',1,1)"); err != nil {
 		t.Fatal(err)
 	}
-	if err := initDB(db); err != nil {
+	if err := Migrate(db); err != nil {
 		t.Fatal(err)
 	}
 	if v, err := schemaVersion(db); err != nil || v != len(migrations) || copies() != 1 {
 		t.Fatal(v, err, copies())
 	}
-	if err := initDB(db); err != nil || copies() != 1 {
+	if err := Migrate(db); err != nil || copies() != 1 {
 		t.Fatal("repetida", err, copies())
 	}
 	// A broken step leaves its number and its changes out.
@@ -63,14 +63,14 @@ func TestMigrate(t *testing.T) {
 	if _, err := db.Exec("UPDATE config SET value='99' WHERE key='schema_floor'"); err != nil {
 		t.Fatal(err)
 	}
-	if err := initDB(db); err == nil || !strings.Contains(err.Error(), "mais nova") {
+	if err := Migrate(db); err == nil || !strings.Contains(err.Error(), "mais nova") {
 		t.Fatal(err)
 	}
 }
 
 func TestBackupAndRetention(t *testing.T) {
 	db, root := upkeepFixture(t)
-	if err := initDB(db); err != nil {
+	if err := Migrate(db); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
@@ -84,8 +84,8 @@ func TestBackupAndRetention(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r, ctx := Runtime{Root: root, DB: db}, context.Background()
-	if err := r.upkeep(ctx, now); err != nil {
+	ctx := context.Background()
+	if err := Upkeep(ctx, db, now); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(root, "backups", "banco")
@@ -96,7 +96,7 @@ func TestBackupAndRetention(t *testing.T) {
 	if info, err := os.Stat(files[0]); err != nil || info.Mode().Perm() != 0600 {
 		t.Fatal(info, err)
 	}
-	copied, err := openReadOnly(files[0])
+	copied, err := OpenReadOnly(files[0])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestBackupAndRetention(t *testing.T) {
 	if upkeepCount(t, db, "SELECT count(*) FROM execution_payloads") != 2 || upkeepCount(t, db, "SELECT count(*) FROM execution_payloads WHERE job_id=1") != 0 || upkeepCount(t, db, "SELECT count(*) FROM progress") != 3 || upkeepCount(t, db, "SELECT count(*) FROM jobs WHERE response='resposta'") != 3 {
 		t.Fatal("retenção")
 	}
-	if err = r.upkeep(ctx, now.Add(time.Hour)); err != nil || len(dailyCopies(dir)) != 1 {
+	if err = Upkeep(ctx, db, now.Add(time.Hour)); err != nil || len(dailyCopies(dir)) != 1 {
 		t.Fatal("uma cópia por dia", err)
 	}
 	other := filepath.Join(dir, "minha-copia.sqlite3")
@@ -116,24 +116,24 @@ func TestBackupAndRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 9; i++ {
-		if err = r.upkeep(ctx, now.Add(time.Duration(i)*25*time.Hour)); err != nil {
+		if err = Upkeep(ctx, db, now.Add(time.Duration(i)*25*time.Hour)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if len(dailyCopies(dir)) != backupKeep || !base.Exists(other) {
 		t.Fatal("rodízio", dailyCopies(dir))
 	}
-	if _, err = backupCommand(ctx, db, []string{"dir", filepath.Join(root, "nao-existe")}); err == nil {
+	if _, err = BackupCommand(ctx, db, []string{"dir", filepath.Join(root, "nao-existe")}); err == nil {
 		t.Fatal("pasta inexistente")
 	}
 	disk := t.TempDir()
-	if reply, err := backupCommand(ctx, db, []string{"dir", disk}); err != nil || !strings.Contains(reply, disk) {
+	if reply, err := BackupCommand(ctx, db, []string{"dir", disk}); err != nil || !strings.Contains(reply, disk) {
 		t.Fatal(reply, err)
 	}
 	if err = os.Remove(disk); err != nil {
 		t.Fatal(err)
 	}
-	if err = r.upkeep(ctx, now.AddDate(1, 0, 0)); err == nil || base.Exists(disk) {
+	if err = Upkeep(ctx, db, now.AddDate(1, 0, 0)); err == nil || base.Exists(disk) {
 		t.Fatal("disco ausente deve falhar", err)
 	}
 }

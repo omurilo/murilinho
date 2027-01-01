@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 type fixtureAccount struct{ user, team string }
@@ -63,7 +64,7 @@ func TestIndependentProfileLifecycle(t *testing.T) {
 	if setupDemo("UOTHER", "TTEAM") == nil {
 		t.Fatal("rebound identity")
 	}
-	db, err := openStore(root, false)
+	db, err := store.Open(root, false)
 	must(err)
 	defer db.Close()
 	r := Runtime{Root: root, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
@@ -125,7 +126,7 @@ func TestIndependentProfileLifecycle(t *testing.T) {
 	}
 	must(r.intake())
 	must(db.Close())
-	reopened, err := openStore(root, false)
+	reopened, err := store.Open(root, false)
 	must(err)
 	defer reopened.Close()
 	must(initDB(reopened))

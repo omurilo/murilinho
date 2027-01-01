@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/store"
 )
 
 func TestDaemonOwnership(t *testing.T) {
@@ -17,7 +18,7 @@ func TestDaemonOwnership(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "remote.enabled"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	db, err := openStore(root, true)
+	db, err := store.Open(root, true)
 	if err != nil {
 		t.Fatal(err)
 	}

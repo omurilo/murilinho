@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/store"
 )
 
 // Everything belongs to the owner. A grant delegates one capability to one
@@ -31,7 +32,7 @@ type querier interface {
 
 func holds(q querier, user, capability string) bool {
 	var ok bool
-	return user != "" && user != owner && q.QueryRow("SELECT EXISTS(SELECT 1 FROM access_grants WHERE user=? AND capability=? AND (expires_at=0 OR expires_at>?))", user, capability, panelNow()).Scan(&ok) == nil && ok
+	return user != "" && user != owner && q.QueryRow("SELECT EXISTS(SELECT 1 FROM access_grants WHERE user=? AND capability=? AND (expires_at=0 OR expires_at>?))", user, capability, store.Now()).Scan(&ok) == nil && ok
 }
 
 // A third party reaches the bot only by its DM or by an explicit mention.
@@ -46,7 +47,7 @@ func delegated(q querier, e Event) bool {
 func builds(q querier, e Event) bool { return guestEvent(e) && holds(q, e.Str("user"), capBuild) }
 
 func accessAudit(tx *sql.Tx, action, user, capability string, expires float64, source string) error {
-	_, err := tx.Exec("INSERT INTO access_audit(at,action,user,capability,expires_at,source) VALUES(?,?,?,?,?,?)", panelNow(), action, user, capability, expires, source)
+	_, err := tx.Exec("INSERT INTO access_audit(at,action,user,capability,expires_at,source) VALUES(?,?,?,?,?,?)", store.Now(), action, user, capability, expires, source)
 	return err
 }
 
@@ -64,7 +65,7 @@ func accessCommand(tx *sql.Tx, m []string, source string) (string, error) {
 				return accessHelp(), nil
 			}
 		}
-		rows, err := panelRows(tx, "SELECT capability FROM access_grants WHERE user=? AND (?='tudo' OR capability=?)", user, capability, capability)
+		rows, err := store.Rows(tx, "SELECT capability FROM access_grants WHERE user=? AND (?='tudo' OR capability=?)", user, capability, capability)
 		if err != nil {
 			return "", err
 		}
@@ -91,10 +92,10 @@ func accessCommand(tx *sql.Tx, m []string, source string) (string, error) {
 		if d <= 0 {
 			return "Use um prazo como 30m, 2h ou 7d.", nil
 		}
-		expires = panelNow() + d.Seconds()
+		expires = store.Now() + d.Seconds()
 		until = "até " + time.Unix(int64(expires), 0).Format("02/01 15:04")
 	}
-	if _, err := tx.Exec("INSERT OR REPLACE INTO access_grants(user,capability,expires_at,created) VALUES(?,?,?,?)", user, capability, expires, panelNow()); err != nil {
+	if _, err := tx.Exec("INSERT OR REPLACE INTO access_grants(user,capability,expires_at,created) VALUES(?,?,?,?)", user, capability, expires, store.Now()); err != nil {
 		return "", err
 	}
 	if err := accessAudit(tx, "grant", user, capability, expires, source); err != nil {
@@ -116,7 +117,7 @@ func accessHelp() string {
 	return "Acessos que você pode delegar: " + strings.Join(capabilityOrder, ", ") + ". Exemplo: acesso dar @pessoa leitura 2h, ou acesso dar @pessoa implementar 7d para mudança de código e PR. Para retirar: acesso tirar @pessoa leitura, ou tudo."
 }
 func accessStatus(tx *sql.Tx) (string, error) {
-	rows, err := panelRows(tx, "SELECT user,capability,expires_at FROM access_grants WHERE expires_at=0 OR expires_at>? ORDER BY user,capability", panelNow())
+	rows, err := store.Rows(tx, "SELECT user,capability,expires_at FROM access_grants WHERE expires_at=0 OR expires_at>? ORDER BY user,capability", store.Now())
 	if err != nil {
 		return "", err
 	}
@@ -126,7 +127,7 @@ func accessStatus(tx *sql.Tx) (string, error) {
 	out := "Acessos delegados:"
 	for _, r := range rows {
 		until := "sem prazo"
-		if x := panelTime(r["expires_at"]); x > 0 {
+		if x := store.Float(r["expires_at"]); x > 0 {
 			until = "até " + time.Unix(int64(x), 0).Format("02/01 15:04")
 		}
 		out += fmt.Sprintf("\n<@%s> · %s · %s", r.Str("user"), r.Str("capability"), until)
@@ -183,7 +184,7 @@ func readerMayApprove(method string, p Event) bool {
 // Tells the owner that a person without access asked for something to be done.
 func ownerAsk(tx *sql.Tx, j Job, e Event) error {
 	place, thread := approvalPlace(Event{})
-	now := panelNow()
+	now := store.Now()
 	body := fmt.Sprintf("<@%s> me pediu algo que só você pode liberar · Pedido #%d", e.Str("user"), j.ID)
 	if v := noticeLine(e.Str("text"), 300); v != "" {
 		body += "\nPedido: " + v

@@ -21,6 +21,7 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
+	"murilinho/internal/store"
 )
 
 // The message tool must outlive the longest approval, or a late yes would send
@@ -139,7 +140,7 @@ func serveMessages(ctx context.Context, db *sql.DB, run int64, onlyWork bool, in
 
 func relayMessage(ctx context.Context, db *sql.DB, run int64, request Event) (bool, string) {
 	const closed = "O pedido já terminou. Nada foi enviado."
-	res, err := db.ExecContext(ctx, "INSERT INTO outgoing_messages(job_id,run_id,request,created,updated) SELECT job_id,id,?,?,? FROM job_runs WHERE id=? AND finished IS NULL", base.JSON(request), panelNow(), panelNow(), run)
+	res, err := db.ExecContext(ctx, "INSERT INTO outgoing_messages(job_id,run_id,request,created,updated) SELECT job_id,id,?,?,? FROM job_runs WHERE id=? AND finished IS NULL", base.JSON(request), store.Now(), store.Now(), run)
 	if err != nil {
 		return false, "O controlador não recebeu a solicitação. Nada foi enviado."
 	}
@@ -234,7 +235,7 @@ func (m messenger) next(ctx context.Context) {
 		return
 	}
 	// Claimed before acting: a message is never attempted twice.
-	res, err := m.db.Exec("UPDATE outgoing_messages SET status='working',updated=? WHERE id=? AND status='pending'", panelNow(), id)
+	res, err := m.db.Exec("UPDATE outgoing_messages SET status='working',updated=? WHERE id=? AND status='pending'", store.Now(), id)
 	if err != nil {
 		return
 	}
@@ -246,7 +247,7 @@ func (m messenger) next(ctx context.Context) {
 	if err != nil {
 		state, text = "failed", err.Error()
 	}
-	_, _ = m.db.Exec("UPDATE outgoing_messages SET status=?,result=?,updated=? WHERE id=?", state, text, panelNow(), id)
+	_, _ = m.db.Exec("UPDATE outgoing_messages SET status=?,result=?,updated=? WHERE id=?", state, text, store.Now(), id)
 }
 
 func (m messenger) handle(ctx context.Context, id int64, request Event) (string, error) {
