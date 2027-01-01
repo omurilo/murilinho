@@ -2,8 +2,10 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,6 +34,43 @@ func TestExclusiveConsumer(t *testing.T) {
 	if another, err := acquireConsumer(root); err == nil {
 		another.Close()
 		t.Fatal("processo ativo ignorado")
+	}
+}
+
+// The number of a dead run may already belong to another program. Only the run
+// that the marker speaks of holds the start.
+func TestOldMarkers(t *testing.T) {
+	root := t.TempDir()
+	old := time.Now().Add(-72 * time.Hour)
+	mark := func(name string, pid int, at time.Time) string {
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte(strconv.Itoa(pid)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	gone := exec.Command("true")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	reused, dead := mark("engine.child.go-1.pid", os.Getpid(), old), mark("engine.child.go-2.pid", gone.Process.Pid, old)
+	f, err := acquireConsumer(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if exists(reused) || exists(dead) {
+		t.Fatal("left behind")
+	}
+	live := mark("engine.child.go-3.pid", os.Getpid(), time.Now())
+	if f, err := acquireConsumer(root); err == nil {
+		f.Close()
+		t.Fatal("ignored a live run")
+	} else if !strings.Contains(err.Error(), strconv.Itoa(os.Getpid())) || !exists(live) {
+		t.Fatal(err)
 	}
 }
 
