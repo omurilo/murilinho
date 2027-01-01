@@ -27,13 +27,13 @@ jobs:
       - name: Conferir os arquivos e dependências
         run: |
           go install github.com/zricethezav/gitleaks/v8@v8.24.3
-          ./check-release.sh
+          scripts/check-release.sh
           go mod download
           go mod verify
           git diff --exit-code --quiet -- go.mod go.sum
       - name: Testar sem CGO e empacotar para macOS e Linux
         run: |
-          ./package.sh
+          scripts/package.sh
           gitleaks dir --no-banner --redact dist
       - name: Testar concorrência com o detector de corridas
         env:
@@ -114,7 +114,7 @@ jobs:
           set -euo pipefail
           test -n "$RELEASE_KEY"
           sha256sum --check --strict SHA256SUMS
-          unzip -p Murilinho-Go.zip Murilinho-Go/release_key.go | awk -F'"' '/^const releasePublicKey =/ {print $2}' | base64 -d > public.der
+          unzip -p Murilinho-Go.zip Murilinho-Go/internal/app/release_key.go | awk -F'"' '/^const releasePublicKey =/ {print $2}' | base64 -d > public.der
           sha256sum murilinho-escuta-linux-amd64.zip murilinho-escuta-linux-arm64.zip >> SHA256SUMS
           for name in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 escuta-linux-amd64 escuta-linux-arm64; do
             asset="murilinho-$name.zip"

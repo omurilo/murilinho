@@ -1,6 +1,6 @@
 # Guia de uso
 
-Tudo que o Murilinho entende e como ele se comporta. Para conhecer o projeto e instalar, comece pelo [README](../README.md). Para conectar o Slack, veja o [guia do Slack](../SLACK.md).
+Tudo que o Murilinho entende e como ele se comporta. Para conhecer o projeto e instalar, comece pelo [README](../README.md). Para conectar o Slack, veja o [guia do Slack](instalar-slack.md).
 
 - [Comandos da conversa](#comandos-da-conversa) · [Sua persona](#sua-persona) · [Canal de trabalho](#canal-de-trabalho)
 - [Aprovações](#aprovações) · [Modos de permissão](#modos-de-permissão) · [Avaliador de comandos](#avaliador-de-comandos)
@@ -197,7 +197,7 @@ Com `implementar`, a pessoa também pede mudanças de código, em qualquer repos
 
 Com `leitura`, os pedidos da pessoa rodam com ferramentas só para consulta, em sessão separada da do dono, sem anexos e sem envio de arquivos. Leituras conhecidas passam sem perguntar. Um comando de shell não reconhecido, que não pareça alteração, é aprovado pela própria pessoa, na thread em que ela pediu. Alterações, edições de arquivo, conectores, credenciais, arquivos privados do bot e o botão de liberar o pedido todo continuam com o dono. Cada concessão, retirada, uso e decisão fica registrada na auditoria. As DMs de terceiros com o bot são espelhadas ao dono. Nas conversas pessoais do dono, a leitura de contexto exige pedido dele e começa com uma janela pequena. A credencial pessoal é usada apenas para leitura. Os dados enviados ao motor podem incluir mensagens do Slack. Confira as políticas do seu time antes de conectar o app.
 
-A Home do proprietário e `cota status` consultam o Codex em segundo plano e mostram a última medição disponível do Claude. O comando funciona sem iniciar uma conversa com IA. A [integração do agente](../SLACK.md#agente-no-slack) explica as fontes de consumo, a ativação e os atalhos. Use `agente ajuda` na DM para conhecer os comandos.
+A Home do proprietário e `cota status` consultam o Codex em segundo plano e mostram a última medição disponível do Claude. O comando funciona sem iniciar uma conversa com IA. A [integração do agente](instalar-slack.md#agente-no-slack) explica as fontes de consumo, a ativação e os atalhos. Use `agente ajuda` na DM para conhecer os comandos.
 
 ## Mensagens para outras pessoas
 

@@ -83,7 +83,7 @@ bash instalar.sh
 
 O instalador baixa o pacote do seu sistema, confere a integridade, cria o app do Slack com tudo configurado e liga o bot. Quando terminar, mande `ajuda` na DM dele.
 
-Prefere baixar na mão? No Mac, pegue o [ZIP da última versão](https://github.com/omurilo/murilinho/releases/latest) e abra **Instalar.command**. O executável não é notarizado pela Apple, então o macOS pode pedir confirmação. O passo a passo do Slack, inclusive sem o assistente, está no [guia do Slack](SLACK.md).
+Prefere baixar na mão? No Mac, pegue o [ZIP da última versão](https://github.com/omurilo/murilinho/releases/latest) e abra **Instalar.command**. O executável não é notarizado pela Apple, então o macOS pode pedir confirmação. O passo a passo do Slack, inclusive sem o assistente, está no [guia do Slack](docs/instalar-slack.md).
 
 Tudo fica em `~/.murilinho`: programa, credenciais, histórico e a sua persona. As atualizações são assinadas e, se a versão nova não subir, a anterior volta.
 
@@ -125,13 +125,13 @@ O programa, a fila e o histórico ficam na sua máquina. O texto dos pedidos, o 
 Precisa de Go 1.26 ou mais novo. Para compilar e testar:
 
 ```sh
-go build -o murilinho .
+go build -o murilinho ./cmd/murilinho
 go test ./...
 ```
 
 - [Arquitetura, fila e banco](docs/arquitetura.md)
 - [Como desenvolver e testar](docs/desenvolvimento.md)
-- [Como sai uma versão](RELEASE.md)
+- [Como sai uma versão](docs/release.md)
 
 Toda PR que muda o programa atualiza a documentação junto. O CI confere.
 

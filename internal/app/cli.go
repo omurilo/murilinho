@@ -1,0 +1,467 @@
+package app
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"golang.org/x/term"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const usage = `Murilinho · assistente pessoal no Slack
+
+O perfil fica em ~/.murilinho. Para usar outra pasta, defina MURILINHO_HOME.
+  version                versão e formato do perfil
+  update status | auto | manual | channel beta | channel stable
+  upgrade | rollback     agendar troca com o controlador ativo
+  setup                  conectar Slack e criar PERSONA.md
+  escuta install         instalar o transcritor de chamadas. No Linux, veja escuta help
+  app status | update    escopos do app do Slack
+  start | serve          iniciar em segundo plano ou neste terminal
+  home                   pasta do perfil em uso
+  status | audit         fila e consistência do histórico
+  report | live          gerar STATUS.md ou acompanhar no terminal
+  monitor                endereço do painel
+  engine codex|claude|status     motor dos próximos pedidos
+  model list|status|default|NOME   modelo dos próximos pedidos no motor atual
+  permission ask|dangerous|admin|status   aprovação de ferramentas
+  approval-ttl status|90|1h30m   prazo das aprovações de ferramenta
+  gate status|on|off     análise de comandos no modo perigoso
+  sites status | liberar DOMÍNIO | tirar DOMÍNIO   páginas que o Claude abre sem perguntar
+  parallel N             limite de tarefas
+  quota [claude|codex]   cotas e consumo. Também aceita cota status
+  backup [status | dir PASTA | keep DIAS]   cópia verificada do banco e tempo do histórico
+  economy                uso dos motores
+  remote status|start|stop|access
+  automation            validar automation.json (comandos agendados e manter acordado)
+  drain | stop           finalizar trabalhos antes de encerrar ou interromper
+  supervise              verificar o serviço e reiniciar se necessário`
+
+func collectCredentials(root string) error {
+	for _, item := range []struct{ name, label string }{{"bot_token", "Token do bot"}, {"token", "Token de usuário"}, {"app_token", "Token do app para Socket Mode (Enter para só polling)"}} {
+		path := filepath.Join(root, item.name)
+		if _, err := os.Lstat(path); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
+			if item.name == "app_token" {
+				continue
+			}
+			return errors.New("execute setup em um terminal privado")
+		}
+		fmt.Fprint(os.Stderr, item.label, " > ")
+		b, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			return errors.New("leitura interrompida")
+		}
+		if len(b) == 0 {
+			if item.name == "app_token" {
+				continue
+			}
+			return errors.New("credencial ausente")
+		}
+		err = saveCredential(root, item.name, b)
+		clear(b)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func exists(path string) bool { _, err := os.Stat(path); return err == nil }
+
+var errStartUnknown = errors.New("inicialização ainda não confirmada, confira status")
+
+func startDaemon(root string) error {
+	lock, err := updateLock(root)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return launchDaemon(root, bin)
+}
+func launchDaemon(root, bin string) error {
+	if _, err := livePID(root); err == nil {
+		return nil
+	}
+	var fs syscall.Statfs_t
+	if err := syscall.Statfs(root, &fs); err != nil {
+		return err
+	}
+	if uint64(fs.Bavail)*uint64(fs.Bsize) < 256<<20 {
+		return errors.New("espaço insuficiente para iniciar")
+	}
+
+	log, err := os.OpenFile(filepath.Join(root, "go-engine.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	if err != nil {
+		return err
+	}
+	defer log.Close()
+	cmd := exec.Command(bin, "serve")
+	cmd.Dir = root
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Stdout = log
+	cmd.Stderr = log
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	ready := 0
+	for i := 0; i < 300; i++ {
+		select {
+		case <-done:
+			return errors.New("falha ao iniciar, confira go-engine.log")
+		case <-time.After(100 * time.Millisecond):
+			if pid, err := livePID(root); err == nil && pid == cmd.Process.Pid {
+				ready++
+				if ready < 10 {
+					continue
+				}
+				fmt.Println("Controlador Go iniciado")
+				return nil
+			}
+			ready = 0
+		}
+	}
+	return errStartUnknown
+}
+
+// English is the documented terminal form. The Portuguese names stay accepted,
+// and the handlers keep working with them.
+func nativeArgs(args []string) []string {
+	native := map[string]string{"update": "atualização", "upgrade": "atualizar", "engine": "motor", "permission": "permissao"}[args[0]]
+	if native == "" {
+		return args
+	}
+	out := append([]string{native}, args[1:]...)
+	for i, v := range out {
+		if t := map[string]string{"channel": "canal", "stable": "estável", "ask": "perguntar", "dangerous": "perigoso"}[v]; i > 0 && t != "" {
+			out[i] = t
+		}
+	}
+	if len(out) == 1 && native == "atualização" {
+		out = append(out, "status")
+	}
+	return out
+}
+func cli(args []string) error {
+	syscall.Umask(0077)
+	if len(args) == 0 || args[0] == "--help" || args[0] == "help" {
+		fmt.Println(usage)
+		return nil
+	}
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if args[0] == "version" && len(args) == 2 && args[1] == "handover" {
+		fmt.Println(handoverFormat)
+		return nil
+	}
+	if args[0] == "version" || args[0] == "--version" {
+		fmt.Println(buildVersion, profileFormat)
+		return nil
+	}
+	if args[0] == "escuta" {
+		return escutaCLI(ctx, args[1:])
+	}
+	var root string
+	var err error
+	// The tool server receives its profile as an argument.
+	if args[0] != "mcp" {
+		if root, err = enterProfile(args[0] == "setup"); err != nil {
+			return err
+		}
+	}
+	action := args[0]
+	arg := "status"
+	if len(args) > 1 {
+		arg = args[1]
+	}
+	if args = nativeArgs(args); len(args) > 1 {
+		arg = args[1]
+	}
+	action = args[0]
+	path := filepath.Join(root, "engine.sqlite3")
+	switch action {
+	case "mcp":
+		// Internal: started by the engine for one execution.
+		if len(args) != 3 && !(len(args) == 4 && args[3] == onlyWorkArg) {
+			return errors.New("uso interno do motor")
+		}
+		run, err := strconv.ParseInt(args[2], 10, 64)
+		if err != nil {
+			return errors.New("uso interno do motor")
+		}
+		db, err := openStore(args[1], false)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		return serveMessages(ctx, db, run, len(args) == 4, os.Stdin, os.Stdout)
+	case "home":
+		fmt.Println(root)
+		return nil
+	case "automation":
+		return automationStatus(root)
+	case "adopt":
+		return enrollLegacy(ctx, root, args[1:])
+	case "live", "acompanhar", "report", "relatorio":
+		return operatorReport(ctx, root, action == "live" || action == "acompanhar")
+	case "setup":
+		if exists("go.mod") || exists("AGENTS.md") || (exists("engine.sqlite3") && !exists("identity.json")) {
+			return errors.New("use uma pasta de perfil privada, separada do código e do banco legado")
+		}
+		if exists("engine.enabled") || exists("engine.pid") {
+			return errors.New("perfil legado exige migração auditada")
+		}
+		lock, err := acquireConsumer(root)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+		if err = guideApp(ctx, root); err != nil {
+			return err
+		}
+		if err = collectCredentials(root); err != nil {
+			return err
+		}
+		return setup(ctx, root)
+	case "app":
+		return appCommand(ctx, root, arg)
+	case "status", "audit":
+		if action == "status" {
+			if _, err = livePID(root); err == nil {
+				fmt.Println("Controlador Go ativo")
+			} else {
+				fmt.Println("Controlador Go inativo · perfil", root)
+			}
+			if db, err := openReadOnly(path); err == nil {
+				if text := retiringText(db, root); text != "" {
+					fmt.Println(text)
+				}
+				db.Close()
+			}
+		}
+		return inspect(action, path)
+	case "remoto", "remote":
+		if err = loadIdentity(root); err != nil {
+			return err
+		}
+		if localized := map[string]string{"ligar": "start", "desligar": "stop", "acesso": "access", "senha": "access", "parar": "stop"}[arg]; localized != "" {
+			arg = localized
+		}
+		return remoteCommand(ctx, root, arg)
+	case "start", "supervise":
+		if err = loadIdentity(root); err != nil {
+			return err
+		}
+		if action == "supervise" && exists("supervision.disabled") {
+			return nil
+		}
+		if action == "start" && exists("supervision.disabled") {
+			if err = os.Remove("supervision.disabled"); err != nil {
+				return err
+			}
+		}
+		if err = startDaemon(root); err != nil {
+			return err
+		}
+		if action == "supervise" {
+			return operatorReport(ctx, root, false)
+		}
+		return nil
+	case "stop", "drain":
+		pid, err := livePID(root)
+		old := retiring(root)
+		if err != nil && len(old) == 0 {
+			return err
+		}
+		if err := os.WriteFile("supervision.disabled", nil, 0600); err != nil {
+			return err
+		}
+		sig := syscall.SIGUSR1
+		if action == "stop" {
+			sig = syscall.SIGTERM
+			// The previous version is already draining. Only a stop reaches it.
+			for _, p := range old {
+				_ = syscall.Kill(p, sig)
+			}
+		}
+		if err != nil {
+			return nil // only the previous version was up
+		}
+		if err = syscall.Kill(pid, sig); err != nil {
+			return err
+		}
+		if exists("remote.enabled") {
+			return remoteCommand(ctx, root, "stop")
+		}
+		return nil
+	}
+	if err = loadIdentity(root); err != nil {
+		return err
+	}
+	db, err := openStore(root, false)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	s := Slack{Root: root}
+	switch action {
+	case "atualização", "atualizacao", "atualizar", "rollback":
+		return transaction(db, func(tx *sql.Tx) error {
+			msg, e := updateCommand(tx, root, strings.Join(args, " "))
+			if e == nil {
+				fmt.Println(msg)
+			}
+			return e
+		})
+	case "serve":
+		if exists("engine.enabled") && !exists("go.enabled") {
+			return errors.New("troca do consumidor ainda não ativada")
+		}
+		if err = validateIdentity(ctx, root, db); err != nil {
+			return err
+		}
+		r := Runtime{Root: root, DB: db, History: s.History, Execute: runProvider, Reset: codexReset}
+		err := r.serve(ctx, true)
+		var u *replacement
+		if errors.As(err, &u) {
+			return r.activate(u)
+		}
+		return err
+	case "backup":
+		reply, err := backupCommand(ctx, db, args[1:])
+		if err == nil {
+			fmt.Println(reply)
+		}
+		return err
+	case "dm-context":
+		return dmContext(ctx, db, s, args[1:])
+	case "monitor":
+		var port int
+		if err = db.QueryRow("SELECT coalesce((SELECT value FROM config WHERE key='monitor_port'),8765)").Scan(&port); err == nil {
+			fmt.Printf("http://127.0.0.1:%d\n", port)
+		}
+		return err
+	case "model":
+		body, err := modelCLI(ctx, db, strings.ToLower(arg), listModels)
+		if err == nil {
+			fmt.Println(body)
+		}
+		return err
+	case "claude-statusline":
+		return importStatusLine(db, os.Stdin)
+	case "cota":
+		if arg != "status" || len(args) > 3 {
+			return errors.New("use cota status [claude|codex]")
+		}
+		arg = ""
+		if len(args) == 3 {
+			arg = args[2]
+		}
+		fallthrough
+	case "quota":
+		if len(args) == 1 || arg == "status" {
+			arg = ""
+		}
+		body, err := quotaStatus(ctx, db, root, strings.ToLower(arg), readLimits)
+		if err == nil {
+			fmt.Println(body)
+		}
+		return err
+	case "motor", "economy", "parallel", "steering", "permissao", "permissão", "approval-ttl", "gate", "sites":
+		return transaction(db, func(tx *sql.Tx) error {
+			if action == "gate" {
+				m := gateCmd.FindStringSubmatch(strings.TrimSpace("gate " + strings.ToLower(arg)))
+				if m == nil {
+					return errors.New("use status, on ou off")
+				}
+				reply, err := setGate(tx, m[1])
+				if err == nil {
+					fmt.Println(reply)
+				}
+				return err
+			}
+			if action == "sites" {
+				m := sitesCmd.FindStringSubmatch(strings.ToLower(strings.Join(args, " ")))
+				if m == nil {
+					return errors.New("use sites status, sites liberar DOMÍNIO ou sites tirar DOMÍNIO")
+				}
+				reply, err := setSites(tx, m)
+				if err == nil {
+					fmt.Println(reply)
+				}
+				return err
+			}
+			if action == "approval-ttl" {
+				m := approvalTTLCmd.FindStringSubmatch("prazo " + strings.ToLower(arg))
+				if m == nil {
+					return errors.New("use status, minutos ou um intervalo, como 90 ou 1h30m")
+				}
+				reply, err := setApprovalTTL(tx, m[1])
+				if err == nil {
+					fmt.Println(reply)
+				}
+				return err
+			}
+			if action == "motor" {
+				if arg != "status" {
+					if arg != "codex" && arg != "claude" {
+						return errors.New("motor inválido")
+					}
+					if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES('motor',?)", arg); err != nil {
+						return err
+					}
+				}
+				fmt.Println("Motor ativo:", getConf(tx, "motor", "codex"))
+				return nil
+			}
+			if action == "permissao" || action == "permissão" {
+				m := permissionCmd.FindStringSubmatch(strings.TrimSpace("permissao " + arg))
+				if m == nil {
+					return errors.New("use ask, dangerous, admin ou status")
+				}
+				reply, err := setPermission(tx, m[1])
+				if err == nil {
+					fmt.Println(reply)
+				}
+				return err
+			}
+			if action == "parallel" {
+				v, err := strconv.Atoi(arg)
+				if err != nil || v < 1 || v > maxWorkers {
+					return errors.New("use um número inteiro positivo de workers")
+				}
+			}
+			text := map[string]string{"economy": "economia status", "parallel": "paralelo " + arg, "steering": "steering " + arg}[action]
+			reply, err := command(tx, 0, Event{"kind": "request", "user": owner, "channel": botDM, "text": strings.TrimSpace(text)})
+			if err != nil {
+				return err
+			}
+			if reply == "" {
+				return errors.New("comando inválido")
+			}
+			fmt.Println(reply)
+			return nil
+		})
+	}
+	return errors.New(usage)
+}
+
+func notifyStop(c chan<- os.Signal) { signal.Notify(c, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP) }
