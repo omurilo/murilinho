@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"murilinho/internal/base"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func agentButton(id, label, value string) Event {
@@ -60,16 +61,16 @@ func homeView(ctx context.Context, db *sql.DB, root string, read limitReader) (E
 			if err = rows.Scan(&id, &state, &raw, &stage); err != nil {
 				return err
 			}
-			e := panelDecode(raw)
-			if !slackOwnerRequest(e) || !menuStamp.MatchString(e.thread()) {
+			e := base.Parse(raw)
+			if !slackOwnerRequest(e) || !menuStamp.MatchString(eventThread(e)) {
 				continue
 			}
 			label := map[string]string{"running": "Em execução", "needs_review": "Revisar", "pending": "Na fila", "retry_wait": "Aguardando cota", "done": "Concluído"}[state]
 			if state == "running" && stage != "" {
 				label += " · " + agentStage(stage)
 			}
-			row := section(fmt.Sprintf("#%d · %s\n%s", id, label, base.SafeText(e.str("text"), 96)))
-			row["accessory"] = Event{"type": "button", "action_id": fmt.Sprintf("thread_%d", id), "text": plain("Abrir"), "url": "https://slack.com/archives/" + botDM + "/p" + strings.ReplaceAll(e.thread(), ".", "")}
+			row := section(fmt.Sprintf("#%d · %s\n%s", id, label, base.SafeText(e.Str("text"), 96)))
+			row["accessory"] = Event{"type": "button", "action_id": fmt.Sprintf("thread_%d", id), "text": plain("Abrir"), "url": "https://slack.com/archives/" + botDM + "/p" + strings.ReplaceAll(eventThread(e), ".", "")}
 			blocks = append(blocks, row)
 		}
 		return rows.Err()
@@ -89,29 +90,29 @@ func (w *slackWatcher) publishHome(ctx context.Context) {
 
 func screenContext(raw any) Event {
 	out := Event{}
-	for _, entity := range slackItems(obj(raw)["entities"]) {
-		if team := entity.str("team_id"); team != "" && team != slackTeam {
+	for _, entity := range base.Items(obj(raw)["entities"]) {
+		if team := entity.Str("team_id"); team != "" && team != slackTeam {
 			continue
 		}
-		v := entity.str("value")
-		switch entity.str("type") {
+		v := entity.Str("value")
+		switch entity.Str("type") {
 		case "slack#/types/channel_id":
-			if slackID.MatchString(v) && !out.has("channel") {
+			if slackID.MatchString(v) && !out.Has("channel") {
 				out["channel"] = v
 			}
 		case "slack#/types/thread_ts", "slack#/types/message_ts":
-			if menuStamp.MatchString(v) && !out.has("thread_ts") {
+			if menuStamp.MatchString(v) && !out.Has("thread_ts") {
 				out["thread_ts"] = v
 			}
 		case "slack#/types/thread", "slack#/types/message":
 			ref := obj(entity["value"])
-			if ch, ts := ref.str("channel_id"), ref.str("thread_ts"); slackID.MatchString(ch) && menuStamp.MatchString(ts) {
+			if ch, ts := ref.Str("channel_id"), ref.Str("thread_ts"); slackID.MatchString(ch) && menuStamp.MatchString(ts) {
 				return Event{"channel": ch, "thread_ts": ts}
 			}
 		case "slack#/types/canvas_id", "slack#/types/list_id":
 			if slackID.MatchString(v) {
 				out["document"] = v
-				out["document_kind"] = strings.TrimSuffix(strings.TrimPrefix(entity.str("type"), "slack#/types/"), "_id")
+				out["document_kind"] = strings.TrimSuffix(strings.TrimPrefix(entity.Str("type"), "slack#/types/"), "_id")
 			}
 		}
 	}
@@ -119,33 +120,33 @@ func screenContext(raw any) Event {
 }
 
 func (w *slackWatcher) agentEvent(ctx context.Context, p Event) {
-	if slackTeam == "" || botAppID == "" || owner == "" || botDM == "" || p.str("team_id") != slackTeam || p.str("api_app_id") != botAppID {
+	if slackTeam == "" || botAppID == "" || owner == "" || botDM == "" || p.Str("team_id") != slackTeam || p.Str("api_app_id") != botAppID {
 		return
 	}
 	m := obj(p["event"])
-	if m.str("type") == "app_context_changed" && m.str("user") == "" {
-		for _, authorization := range slackItems(p["authorizations"]) {
-			if authorization.str("user_id") == owner && authorization.str("team_id") == slackTeam && authorization["is_bot"] == false {
+	if m.Str("type") == "app_context_changed" && m.Str("user") == "" {
+		for _, authorization := range base.Items(p["authorizations"]) {
+			if authorization.Str("user_id") == owner && authorization.Str("team_id") == slackTeam && authorization["is_bot"] == false {
 				go w.suggest(ctx, screenContext(m["context"]))
 				return
 			}
 		}
 	}
-	if m.str("user") != owner {
+	if m.Str("user") != owner {
 		return
 	}
-	switch m.str("type") {
+	switch m.Str("type") {
 	case "agent_session_stopped":
-		if m.str("channel") == botDM {
+		if m.Str("channel") == botDM {
 			w.stopAgent(m)
 		}
 	case "app_home_opened":
-		if m.str("tab") == "home" {
+		if m.Str("tab") == "home" {
 			w.homeUntil.Store(time.Now().Add(5 * time.Minute).Unix())
 			go w.publishHome(ctx)
 			return
 		}
-		if m.str("tab") != "messages" {
+		if m.Str("tab") != "messages" {
 			return
 		}
 		go w.suggest(ctx, screenContext(m["context"]))
@@ -155,20 +156,20 @@ func (w *slackWatcher) agentEvent(ctx context.Context, p Event) {
 }
 func (w *slackWatcher) suggest(ctx context.Context, screen Event) {
 	texts := []string{"fila status", "cota status", "pendências", "ajuda"}
-	if ch := screen.str("channel"); ch != "" && ch != botDM {
+	if ch := screen.Str("channel"); ch != "" && ch != botDM {
 		texts = []string{"Resuma a conversa aberta", "Liste pendências da conversa aberta", "Analise o suporte aberto", "Prepare uma resposta para a conversa aberta sem enviar"}
 		if strings.HasPrefix(ch, "D") {
 			texts = texts[:2]
 			texts = append(texts, "Prepare uma resposta para a DM aberta sem enviar")
 		}
 	}
-	if screen.has("document") {
-		name := map[string]string{"list": "lista aberta", "canvas": "canvas aberto"}[screen.str("document_kind")]
+	if screen.Has("document") {
+		name := map[string]string{"list": "lista aberta", "canvas": "canvas aberto"}[screen.Str("document_kind")]
 		texts = []string{"Resuma " + name, "Liste decisões e responsáveis neste documento aberto", "Identifique pendências neste documento aberto"}
-	} else if ch := screen.str("channel"); ch != "" && ch != botDM && !strings.HasPrefix(ch, "D") {
+	} else if ch := screen.Str("channel"); ch != "" && ch != botDM && !strings.HasPrefix(ch, "D") {
 		if info, err := w.api(ctx, "bot_token", "conversations.info", Event{"channel": ch}); err == nil {
 			channel := obj(info["channel"])
-			subject := strings.ToLower(channel.str("name") + " " + obj(channel["purpose"]).str("value"))
+			subject := strings.ToLower(channel.Str("name") + " " + obj(channel["purpose"]).Str("value"))
 			switch {
 			case strings.Contains(subject, "suporte") || strings.Contains(subject, "incident"):
 				texts = []string{"Investigue o suporte aberto", "Resuma o impacto dessa conversa", "Proponha uma resposta para essa thread sem enviar"}
@@ -239,8 +240,8 @@ func homeApprovals(tx *sql.Tx) ([]Event, error) {
 		choices := approvalBlocks(body, "", id, false, false)
 		actions := choices[len(choices)-1]
 		actions["block_id"] = fmt.Sprintf("homeapproval:%d:%s", id, ts)
-		for _, button := range slackItems(actions["elements"]) {
-			button["action_id"] = "home_" + button.str("action_id")
+		for _, button := range base.Items(actions["elements"]) {
+			button["action_id"] = "home_" + button.Str("action_id")
 		}
 		blocks = append(blocks, choices...)
 	}
@@ -248,18 +249,18 @@ func homeApprovals(tx *sql.Tx) ([]Event, error) {
 }
 
 func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
-	if a.str("type") != "button" || !menuStamp.MatchString(a.str("action_ts")) {
+	if a.Str("type") != "button" || !menuStamp.MatchString(a.Str("action_ts")) {
 		return
 	}
 	age := unixNow() - slackTime(a["action_ts"])
 	if age > 120 || age < -30 {
 		return
 	}
-	parts := strings.Split(a.str("block_id"), ":")
-	if len(parts) != 3 || parts[0] != "homeapproval" || parts[1] != a.str("value") || !menuStamp.MatchString(parts[2]) {
+	parts := strings.Split(a.Str("block_id"), ":")
+	if len(parts) != 3 || parts[0] != "homeapproval" || parts[1] != a.Str("value") || !menuStamp.MatchString(parts[2]) {
 		return
 	}
-	action := map[string]string{"home_approval_grant": "grant", "home_approval_deny": "deny"}[a.str("action_id")]
+	action := map[string]string{"home_approval_grant": "grant", "home_approval_deny": "deny"}[a.Str("action_id")]
 	if action == "" {
 		return
 	}
@@ -272,7 +273,7 @@ func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
 		if err != nil || !activeGrant(tx, job, run) {
 			return err
 		}
-		_, err = decideGrantAs(tx, owner, job, id, action, "slack", "home:"+a.str("action_ts"))
+		_, err = decideGrantAs(tx, owner, job, id, action, "slack", "home:"+a.Str("action_ts"))
 		return err
 	})
 	if w.api != nil {

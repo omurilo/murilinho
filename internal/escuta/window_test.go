@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // spokenFixture is a folder with one finished session.
@@ -215,28 +217,13 @@ func (c *windowCase) send(method, path string, body any, change func(*http.Reque
 	}
 	return res.StatusCode, string(b)
 }
-func (c *windowCase) does(method, path string, body any) object {
+func (c *windowCase) does(method, path string, body any) base.Object {
 	c.Helper()
 	code, out := c.send(method, path, body, nil)
 	if code != 200 {
 		c.Fatal(method, path, code, out)
 	}
-	return parsed(out)
-}
-
-func parsed(text string) (o object) {
-	_ = json.Unmarshal([]byte(text), &o)
-	return o
-}
-
-func items(v any) (out []object) {
-	list, _ := v.([]any)
-	for _, one := range list {
-		if o, ok := one.(map[string]any); ok {
-			out = append(out, o)
-		}
-	}
-	return out
+	return base.Parse(out)
 }
 
 // Nobody gets in without the code of the command, and the code works once.
@@ -272,11 +259,11 @@ func TestWindowDoor(t *testing.T) {
 		"nome":      func(r *http.Request) { r.Host = "exemplo.com" },
 		"cookie":    func(r *http.Request) { r.Header.Set("Cookie", "murilinho_escuta=x") },
 	} {
-		if code, _ := c.send("POST", "/api/start", object{"app": "Slack", "consent": true}, change); code != 403 {
+		if code, _ := c.send("POST", "/api/start", base.Object{"app": "Slack", "consent": true}, change); code != 403 {
 			t.Fatal(name, code)
 		}
 	}
-	if c.cookie = good; c.does("GET", "/api/state", nil).str("phase") != "idle" {
+	if c.cookie = good; c.does("GET", "/api/state", nil).Str("phase") != "idle" {
 		t.Fatal("state")
 	}
 }
@@ -303,13 +290,13 @@ func TestWindowRecording(t *testing.T) {
 			news: func(context.Context) <-chan struct{} { return nil }, alive: func(int) bool { return true }, rec: recording{Created: 900000000, Source: app}}
 		return x, a.save(x.rec)
 	}
-	if code, out := c.send("POST", "/api/start", object{"app": "Slack"}, nil); code != 409 || !strings.Contains(out, "concordam") {
+	if code, out := c.send("POST", "/api/start", base.Object{"app": "Slack"}, nil); code != 409 || !strings.Contains(out, "concordam") {
 		t.Fatal(code, out)
 	}
-	until := func(phase string) object {
+	until := func(phase string) base.Object {
 		t.Helper()
 		for range 200 {
-			if s := c.does("GET", "/api/state", nil); s.str("phase") == phase {
+			if s := c.does("GET", "/api/state", nil); s.Str("phase") == phase {
 				return s
 			}
 			time.Sleep(25 * time.Millisecond)
@@ -317,27 +304,27 @@ func TestWindowRecording(t *testing.T) {
 		t.Fatal("never", phase)
 		return nil
 	}
-	c.does("POST", "/api/start", object{"app": "Slack", "lang": "pt", "consent": true})
+	c.does("POST", "/api/start", base.Object{"app": "Slack", "lang": "pt", "consent": true})
 	if s := until("recording"); s["lines"] == nil || s["sessions"] == nil {
 		t.Fatal("the page needs lists, even empty", s)
 	}
-	if code, _ := c.send("POST", "/api/start", object{"app": "Slack", "consent": true}, nil); code != 409 {
+	if code, _ := c.send("POST", "/api/start", base.Object{"app": "Slack", "consent": true}, nil); code != 409 {
 		t.Fatal("two recordings")
 	}
-	if code, _ := c.send("POST", "/api/close", object{}, nil); code != 409 {
+	if code, _ := c.send("POST", "/api/close", base.Object{}, nil); code != 409 {
 		t.Fatal("closed while recording")
 	}
 	time.Sleep(600 * time.Millisecond)
-	c.does("POST", "/api/pause", object{})
+	c.does("POST", "/api/pause", base.Object{})
 	if s := until("paused"); len(s["lines"].([]any)) != 1 {
 		t.Fatal(s)
 	}
-	c.does("POST", "/api/finish", object{})
+	c.does("POST", "/api/finish", base.Object{})
 	s := until("idle")
-	if len(items(s["sessions"])) != 2 || s.str("last") != items(s["sessions"])[0].str("id") {
+	if len(base.Items(s["sessions"])) != 2 || s.Str("last") != base.Items(s["sessions"])[0].Str("id") {
 		t.Fatal(s)
 	}
-	if code, _ := c.send("POST", "/api/pause", object{}, nil); code != 409 {
+	if code, _ := c.send("POST", "/api/pause", base.Object{}, nil); code != 409 {
 		t.Fatal("nothing to pause")
 	}
 }
@@ -345,8 +332,8 @@ func TestWindowRecording(t *testing.T) {
 func TestWindowSessions(t *testing.T) {
 	c := windowFixture(t)
 	c.send("GET", strings.TrimPrefix(c.w.address(), c.srv.URL), nil, nil)
-	id := items(c.does("GET", "/api/state", nil)["sessions"])[0].str("id")
-	if s := c.does("GET", "/api/session/"+id, nil); len(items(s["phrases"])) != 1 || s["revised"] != false {
+	id := base.Items(c.does("GET", "/api/state", nil)["sessions"])[0].Str("id")
+	if s := c.does("GET", "/api/session/"+id, nil); len(base.Items(s["phrases"])) != 1 || s["revised"] != false {
 		t.Fatal(s)
 	}
 	if code, out := c.send("GET", "/api/audio/"+id+"/0", nil, nil); code != 200 || !strings.HasPrefix(out, "RIFF") {
@@ -357,22 +344,22 @@ func TestWindowSessions(t *testing.T) {
 			t.Fatal(path, code)
 		}
 	}
-	c.does("POST", "/api/session/"+id+"/save", object{"text": "Bom dia, Ana."})
-	if s := c.does("GET", "/api/session/"+id, nil); s.str("text") != "Bom dia, Ana." || !strings.Contains(s.str("original"), "bom dia") {
+	c.does("POST", "/api/session/"+id+"/save", base.Object{"text": "Bom dia, Ana."})
+	if s := c.does("GET", "/api/session/"+id, nil); s.Str("text") != "Bom dia, Ana." || !strings.Contains(s.Str("original"), "bom dia") {
 		t.Fatal(s)
 	}
-	if out := c.does("POST", "/api/session/"+id+"/export", object{"request": "crie os cards"}).str("text"); !strings.HasPrefix(out, "Selo Ed25519") || !strings.Contains(out, "Revisão humana") || !strings.Contains(out, "crie os cards") {
+	if out := c.does("POST", "/api/session/"+id+"/export", base.Object{"request": "crie os cards"}).Str("text"); !strings.HasPrefix(out, "Selo Ed25519") || !strings.Contains(out, "Revisão humana") || !strings.Contains(out, "crie os cards") {
 		t.Fatal(out)
 	}
 	_, pack := c.send("GET", "/api/pack/"+id, nil, nil)
-	if code, _ := c.send("POST", "/api/session/"+id+"/delete", object{}, nil); code != 409 {
+	if code, _ := c.send("POST", "/api/session/"+id+"/delete", base.Object{}, nil); code != 409 {
 		t.Fatal("deleted without confirming")
 	}
-	c.does("POST", "/api/session/"+id+"/delete", object{"confirm": true})
-	if len(items(c.does("GET", "/api/state", nil)["sessions"])) != 0 {
+	c.does("POST", "/api/session/"+id+"/delete", base.Object{"confirm": true})
+	if len(base.Items(c.does("GET", "/api/state", nil)["sessions"])) != 0 {
 		t.Fatal("still there")
 	}
-	if code, out := c.send("POST", "/api/restore", []byte(pack), nil); code != 200 || parsed(out).str("id") != id {
+	if code, out := c.send("POST", "/api/restore", []byte(pack), nil); code != 200 || base.Parse(out).Str("id") != id {
 		t.Fatal(code, out)
 	}
 	for _, bad := range []string{"..%2F..", "chaves", ""} {
@@ -380,7 +367,7 @@ func TestWindowSessions(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	c.does("POST", "/api/close", object{})
+	c.does("POST", "/api/close", base.Object{})
 	select {
 	case <-c.quit:
 	case <-time.After(2 * time.Second):

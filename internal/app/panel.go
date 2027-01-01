@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"murilinho/internal/base"
-	"murilinho/internal/escuta"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -18,11 +16,14 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"murilinho/internal/base"
+	"murilinho/internal/escuta"
 )
 
 func panelPermalink(e Event) string {
-	if strings.HasPrefix(e.str("permalink"), "https://") {
-		return e.str("permalink")
+	if strings.HasPrefix(e.Str("permalink"), "https://") {
+		return e.Str("permalink")
 	}
 	return ""
 }
@@ -44,11 +45,11 @@ func panelState(db *sql.DB, root string) (Event, error) {
 		return nil, err
 	}
 	for _, j := range jobs {
-		e := panelDecode(j.str("event"))
+		e := base.Parse(j.Str("event"))
 		delete(j, "event")
-		j["title"] = panelText(e.str("text"), 180)
+		j["title"] = panelText(e.Str("text"), 180)
 		j["permalink"] = panelPermalink(e)
-		j["usage"] = panelDecode(j.str("usage_json"))
+		j["usage"] = base.Parse(j.Str("usage_json"))
 		delete(j, "usage_json")
 	}
 	result["jobs"] = jobs
@@ -61,7 +62,7 @@ func panelState(db *sql.DB, root string) (Event, error) {
 		return nil, err
 	}
 	for _, p := range progress {
-		p["label"] = panelText(p.str("label"), 1500)
+		p["label"] = panelText(p.Str("label"), 1500)
 	}
 	result["progress"] = progress
 	// What waits for the owner right now, with the way to answer.
@@ -72,16 +73,16 @@ func panelState(db *sql.DB, root string) (Event, error) {
 		return nil, err
 	}
 	for _, a := range approvals {
-		proposal, e := panelDecode(a.str("proposal")), panelDecode(a.str("event"))
-		what := providerObject(proposal["input"]).str("description")
+		proposal, e := base.Parse(a.Str("proposal")), base.Parse(a.Str("event"))
+		what := base.Map(proposal["input"]).Str("description")
 		if what == "" {
-			what = proposal.str("reason")
+			what = proposal.Str("reason")
 		}
 		if what == "" {
-			what = proposal.str("tool")
+			what = proposal.Str("tool")
 		}
-		a["what"], a["title"] = panelText(what, 300), panelText(strings.Join(strings.Fields(e.str("text")), " "), 180)
-		ch, ts, _ := strings.Cut(a.str("notice"), ":")
+		a["what"], a["title"] = panelText(what, 300), panelText(strings.Join(strings.Fields(e.Str("text")), " "), 180)
+		ch, ts, _ := strings.Cut(a.Str("notice"), ":")
 		a["permalink"] = slackLink(ch, ts)
 		for _, k := range []string{"proposal", "event", "notice"} {
 			delete(a, k)
@@ -139,15 +140,15 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	if len(job) == 0 {
 		return nil, panelError("Pedido não encontrado.")
 	}
-	e := panelDecode(job.str("event"))
+	e := base.Parse(job.Str("event"))
 	rev, err := panelOne(tx, "SELECT * FROM job_reviews WHERE job_id=?", id)
 	if err != nil {
 		return nil, err
 	}
-	cause := job.str("error")
+	cause := job.Str("error")
 	diag := cause
 	if diag == "" {
-		diag = rev.str("last_error")
+		diag = rev.Str("last_error")
 	}
 	if diag == "" {
 		diag = "Sem erro registrado."
@@ -155,12 +156,12 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	if label := map[string]string{"context:thread_not_found": "Thread indisponível. Confira a conversa original.", "context:channel_not_found": "Confira o acesso à conversa.", "tool_permission:computer_use": "Autorize o aplicativo no desktop pelo Computer Use.", "transport:thread_busy": "A sessão ainda está ocupada. Aguarde antes de retomar.", "transport:context_limit": "Limite de contexto atingido. Confira o checkpoint antes de compactar.", "quota_without_checkpoint": "Confira os efeitos anteriores antes de retomar.", "approval:manual_required": "A ferramenta requer aprovação pelo fluxo original.", causeDanger: "Comando bloqueado: parece ataque ou prompt injection. Confira a origem antes de retomar.", causeTime: timeNotice + " Retome aqui ou pelo botão no Slack.", causeLapsed: "A aprovação venceu sem resposta. Renove pelo botão no Slack ou retome aqui.", "AutoResumeAuthorizationError": "Autorização da retomada indisponível. Registre uma nova proposta."}[diag]; label != "" {
 		diag = label
 	}
-	answer := rev.str("result")
+	answer := rev.Str("result")
 	if answer == "" {
-		answer = job.str("response")
+		answer = job.Str("response")
 	}
-	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": panelText(e.str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": panelText(diag, 1500), "version": panelNum(rev["version"]), "notes": panelText(rev.str("notes"), 2000), "review_result": panelText(answer, 4000), "user_dm_access": panelOwner(e) && (e.has("_personal_dm") || strings.HasPrefix(e.str("channel"), "D")) && e.str("channel") != botDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": panelFlag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.str("status")) && panelOwner(e)}
-	if e.str("kind") == "request" && e["user"] == nil && canPropose(job.str("status")) {
+	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": panelText(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": panelText(diag, 1500), "version": panelNum(rev["version"]), "notes": panelText(rev.Str("notes"), 2000), "review_result": panelText(answer, 4000), "user_dm_access": panelOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != botDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": panelFlag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.Str("status")) && panelOwner(e)}
+	if e.Str("kind") == "request" && e["user"] == nil && canPropose(job.Str("status")) {
 		out["authorization_can_propose"] = true
 	}
 	queries := map[string]string{
@@ -184,23 +185,23 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 		if panelFlag(r["tool_seen"]) {
 			effects = true
 		}
-		if r.str("session_id") != "" {
+		if r.Str("session_id") != "" {
 			out["checkpoint"] = r["session_id"]
 		}
 	}
 	for _, s := range out["steps"].([]Event) {
 		s["detail_available"] = panelFlag(s["detail_available"])
-		s["operation"] = panelText(s.str("operation"), 1000)
-		s["verified_note"] = panelText(s.str("verified_note"), 2000)
+		s["operation"] = panelText(s.Str("operation"), 1000)
+		s["verified_note"] = panelText(s.Str("verified_note"), 2000)
 	}
 	for _, r := range out["timeline"].([]Event) {
-		r["label"] = panelText(r.str("label"), 1500)
+		r["label"] = panelText(r.Str("label"), 1500)
 	}
 	for _, r := range out["audit"].([]Event) {
-		r["notes"] = panelText(r.str("notes"), 2000)
+		r["notes"] = panelText(r.Str("notes"), 2000)
 	}
 	for _, a := range out["authorizations"].([]Event) {
-		if panelIn(a.str("status"), "pending", "granted") && panelTime(a["expires_at"]) <= panelNow() {
+		if panelIn(a.Str("status"), "pending", "granted") && panelTime(a["expires_at"]) <= panelNow() {
 			a["status"] = "expired"
 		}
 		a["slack_command"] = fmt.Sprintf("autorizar #%d #%d", id, panelNum(a["id"]))
@@ -228,7 +229,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 		return nil, err
 	}
 	out["can_resume"] = blocker == ""
-	out["can_reconcile"] = validReview(job.str("status")) && len(lease) == 0 && flags["parent"] == nil
+	out["can_reconcile"] = validReview(job.Str("status")) && len(lease) == 0 && flags["parent"] == nil
 	out["effects_possible"] = effects
 	out["history_complete"] = !effects || len(out["steps"].([]Event)) > 0
 	shared, err := panelOne(tx, "SELECT * FROM shared_handoffs WHERE conversation=?", job["conversation"])
@@ -236,7 +237,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 		return nil, err
 	}
 	if len(shared) > 0 {
-		shared["state"] = panelDecode(shared.str("state_json"))
+		shared["state"] = base.Parse(shared.Str("state_json"))
 		delete(shared, "state_json")
 		out["shared_context"] = shared
 	}
@@ -378,14 +379,14 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 				return
 			}
 			data, x := io.ReadAll(http.MaxBytesReader(w, r.Body, 16000))
-			p := panelDecode(string(data))
+			p := base.Parse(string(data))
 			if x != nil || p == nil {
 				reject(400, "JSON inválido.")
 				return
 			}
 			if path == "/api/settings/updates" {
 				err = transaction(db, func(tx *sql.Tx) error {
-					msg, e := updateCommand(tx, root, p.str("command"))
+					msg, e := updateCommand(tx, root, p.Str("command"))
 					result = Event{"message": msg}
 					return e
 				})

@@ -6,13 +6,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
-	"murilinho/internal/release"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+
+	"murilinho/internal/base"
+	"murilinho/internal/release"
 )
 
 // listenerFiles is all that the package may bring: the transcriber, its models

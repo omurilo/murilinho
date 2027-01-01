@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"murilinho/internal/base"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +23,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 )
 
 // The Escuta on Linux is an app: a native window (escuta/linux/janela.c) around
@@ -60,14 +61,14 @@ type window struct {
 	note     string
 	last     string // the session that just ended
 	commands chan command
-	sessions []object
+	sessions []base.Object
 	stale    bool
 	working  bool
 	front    io.Writer // the native window, while it is open
 }
 
 func newWindow(d desk, port int, quit context.CancelFunc) *window {
-	w := &window{desk: d, drive: newDrive(d.folder), port: port, quit: quit, cookie: base.Random(), codes: map[string]time.Time{}, sessions: []object{}, phase: "idle", stale: true}
+	w := &window{desk: d, drive: newDrive(d.folder), port: port, quit: quit, cookie: base.Random(), codes: map[string]time.Time{}, sessions: []base.Object{}, phase: "idle", stale: true}
 	w.begin = d.begin
 	w.apps = soundApps
 	return w
@@ -122,8 +123,8 @@ func (w *window) say(line, partial string) {
 
 func (w *window) busy() bool { return w.phase != "idle" }
 
-func (w *window) start(p object) error {
-	app, lang, terms, mic := p.str("app"), p.str("lang"), strings.TrimSpace(p.str("terms")), p["mic"] == true
+func (w *window) start(p base.Object) error {
+	app, lang, terms, mic := p.Str("app"), p.Str("lang"), strings.TrimSpace(p.Str("terms")), p["mic"] == true
 	if p["consent"] != true {
 		return errors.New("confirme que todos sabem e concordam")
 	}
@@ -183,20 +184,20 @@ func (w *window) tell(cmd command) error {
 
 func (w *window) key() ([]byte, error) { return w.desk.keys.get("archive-v1", false) }
 
-func (w *window) list() []object {
+func (w *window) list() []base.Object {
 	key, err := w.key()
 	if err != nil {
-		return []object{}
+		return []base.Object{}
 	}
-	out := []object{}
+	out := []base.Object{}
 	ids, list, _ := listSessions(w.desk.folder, key)
 	for i, r := range list {
-		out = append(out, object{"id": ids[i], "when": r.when().Unix(), "source": r.Source, "phrases": len(r.Phrases), "closed": r.Closed, "revised": r.Revision != nil})
+		out = append(out, base.Object{"id": ids[i], "when": r.when().Unix(), "source": r.Source, "phrases": len(r.Phrases), "closed": r.Closed, "revised": r.Revision != nil})
 	}
 	return out
 }
 
-func (w *window) state() object {
+func (w *window) state() base.Object {
 	missing := []string{}
 	for _, name := range []string{"pactl", "parec"} {
 		if _, err := exec.LookPath(name); err != nil {
@@ -219,7 +220,7 @@ func (w *window) state() object {
 		total += time.Since(w.since)
 	}
 	lines := append([]string{}, w.lines[max(0, len(w.lines)-windowLines):]...)
-	return object{"phase": w.phase, "app": w.app, "mic": w.mic, "seconds": int(total.Seconds()), "lines": lines, "partial": w.partial, "note": w.note, "last": w.last, "sessions": w.sessions, "working": w.working,
+	return base.Object{"phase": w.phase, "app": w.app, "mic": w.mic, "seconds": int(total.Seconds()), "lines": lines, "partial": w.partial, "note": w.note, "last": w.last, "sessions": w.sessions, "working": w.working,
 		"missing": missing, "rclone": rclone == nil, "drive": w.drive.connected()}
 }
 
@@ -243,7 +244,7 @@ func orderedPhrases(r recording) []phrase {
 }
 
 // alone runs one slow action at a time, so two clicks do not send two copies.
-func (w *window) alone(fn func() (object, error)) (object, error) {
+func (w *window) alone(fn func() (base.Object, error)) (base.Object, error) {
 	w.mu.Lock()
 	if w.working {
 		w.mu.Unlock()
@@ -261,18 +262,18 @@ func (w *window) changed() {
 	w.mu.Unlock()
 }
 
-func (w *window) act(ctx context.Context, path string, p object) (object, error) {
+func (w *window) act(ctx context.Context, path string, p base.Object) (base.Object, error) {
 	id, action := "", path
 	if rest, ok := strings.CutPrefix(path, "session/"); ok {
 		id, action, _ = strings.Cut(rest, "/")
 	}
 	switch action {
 	case "start":
-		return object{}, w.start(p)
+		return base.Object{}, w.start(p)
 	case "pause":
-		return object{}, w.tell(cmdToggle)
+		return base.Object{}, w.tell(cmdToggle)
 	case "finish":
-		return object{}, w.tell(cmdFinish)
+		return base.Object{}, w.tell(cmdFinish)
 	case "close":
 		w.mu.Lock()
 		busy := w.busy() || w.working
@@ -281,20 +282,20 @@ func (w *window) act(ctx context.Context, path string, p object) (object, error)
 			return nil, errors.New("encerre a gravação antes de fechar")
 		}
 		time.AfterFunc(300*time.Millisecond, w.quit)
-		return object{}, nil
+		return base.Object{}, nil
 	case "drive/connect":
-		return w.alone(func() (object, error) { return object{}, w.drive.connect(ctx) })
+		return w.alone(func() (base.Object, error) { return base.Object{}, w.drive.connect(ctx) })
 	case "drive/restore":
-		return w.alone(func() (object, error) {
+		return w.alone(func() (base.Object, error) {
 			key, err := w.key()
 			if err != nil {
 				return nil, err
 			}
-			id, err := w.drive.restore(ctx, p.str("name"), key)
-			return object{"id": id}, err
+			id, err := w.drive.restore(ctx, p.Str("name"), key)
+			return base.Object{"id": id}, err
 		})
 	case "save":
-		text := strings.TrimRight(p.str("text"), "\n")
+		text := strings.TrimRight(p.Str("text"), "\n")
 		if !utf8.ValidString(text) {
 			return nil, errors.New("texto inválido")
 		}
@@ -304,13 +305,13 @@ func (w *window) act(ctx context.Context, path string, p object) (object, error)
 		}
 		r.Revision = &text
 		defer w.changed()
-		return object{}, a.save(r)
+		return base.Object{}, a.save(r)
 	case "drive":
 		a, _, err := w.session(id)
 		if err != nil {
 			return nil, err
 		}
-		return w.alone(func() (object, error) { return object{}, w.drive.save(ctx, a) })
+		return w.alone(func() (base.Object, error) { return base.Object{}, w.drive.save(ctx, a) })
 	case "delete":
 		a, _, err := w.session(id)
 		if err != nil {
@@ -320,7 +321,7 @@ func (w *window) act(ctx context.Context, path string, p object) (object, error)
 			return nil, errors.New("confirme para apagar")
 		}
 		defer w.changed()
-		return object{}, os.RemoveAll(a.dir)
+		return base.Object{}, os.RemoveAll(a.dir)
 	case "export":
 		a, _, err := w.session(id)
 		if err != nil {
@@ -330,8 +331,8 @@ func (w *window) act(ctx context.Context, path string, p object) (object, error)
 		if err != nil {
 			return nil, err
 		}
-		data, err := a.signed(strings.TrimSpace(p.str("request")), signer)
-		return object{"text": string(data)}, err
+		data, err := a.signed(strings.TrimSpace(p.Str("request")), signer)
+		return base.Object{"text": string(data)}, err
 	}
 	return nil, errUnknownRoute
 }
@@ -344,30 +345,30 @@ func (w *window) read(ctx context.Context, path string) (any, error) {
 		return w.state(), nil
 	case path == "sources":
 		names, err := w.apps(ctx)
-		return object{"apps": names}, err
+		return base.Object{"apps": names}, err
 	case path == "key":
 		signer, err := w.desk.keys.signer()
 		if err != nil {
 			return nil, err
 		}
-		return object{"key": base64.StdEncoding.EncodeToString(signer.Public().(ed25519.PublicKey))}, nil
+		return base.Object{"key": base64.StdEncoding.EncodeToString(signer.Public().(ed25519.PublicKey))}, nil
 	case path == "drive":
 		names, err := w.drive.list(ctx)
-		out := []object{}
+		out := []base.Object{}
 		for _, n := range names {
-			out = append(out, object{"name": n, "when": driveWhen(n).Unix()})
+			out = append(out, base.Object{"name": n, "when": driveWhen(n).Unix()})
 		}
-		return object{"copies": out}, err
+		return base.Object{"copies": out}, err
 	case strings.HasPrefix(path, "session/"):
 		_, r, err := w.session(strings.TrimPrefix(path, "session/"))
 		if err != nil {
 			return nil, err
 		}
-		phrases := []object{}
+		phrases := []base.Object{}
 		for _, p := range orderedPhrases(r) {
-			phrases = append(phrases, object{"at": clockText(p.Start), "track": p.Track, "text": p.Text})
+			phrases = append(phrases, base.Object{"at": clockText(p.Start), "track": p.Track, "text": p.Text})
 		}
-		return object{"when": r.when().Unix(), "source": r.Source, "closed": r.Closed, "revised": r.Revision != nil, "phrases": phrases, "text": r.text(), "original": r.transcript()}, nil
+		return base.Object{"when": r.when().Unix(), "source": r.Source, "closed": r.Closed, "revised": r.Revision != nil, "phrases": phrases, "text": r.text(), "original": r.transcript()}, nil
 	}
 	return nil, errUnknownRoute
 }
@@ -379,7 +380,7 @@ func (w *window) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 	host := "127.0.0.1:" + strconv.Itoa(w.port)
-	deny := func(code int, text string) { base.Reply(out, code, object{"error": text}) }
+	deny := func(code int, text string) { base.Reply(out, code, base.Object{"error": text}) }
 	if r.Host != host {
 		deny(403, "Endereço inválido.")
 		return
@@ -440,17 +441,17 @@ func (w *window) ServeHTTP(out http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if path == "restore" {
-		answer(w.alone(func() (object, error) {
+		answer(w.alone(func() (base.Object, error) {
 			key, err := w.key()
 			if err != nil {
 				return nil, err
 			}
 			id, err := restoreArchive(http.MaxBytesReader(out, r.Body, 2<<30), w.desk.folder, key)
-			return object{"id": id}, err
+			return base.Object{"id": id}, err
 		}))
 		return
 	}
-	var p object
+	var p base.Object
 	if err := json.NewDecoder(http.MaxBytesReader(out, r.Body, 8<<20)).Decode(&p); err != nil {
 		deny(400, "Pedido inválido.")
 		return

@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 // Opening a page can also send data: the address itself reaches the site. So
@@ -49,7 +51,7 @@ func (r Runtime) knownRead(mode, method string, p Event) bool {
 	if autoApproved(mode, r.Root, method, p) {
 		return true
 	}
-	return mode == modeRisk && method == claudeTool && p.str("tool_name") == "WebFetch" && siteListed(sites(r.DB), providerObject(p["input"]).str("url"))
+	return mode == modeRisk && method == claudeTool && p.Str("tool_name") == "WebFetch" && siteListed(sites(r.DB), base.Map(p["input"]).Str("url"))
 }
 
 func setSites(tx *sql.Tx, m []string) (string, error) {
@@ -76,7 +78,7 @@ func setSites(tx *sql.Tx, m []string) (string, error) {
 		case m[1] == "tirar":
 			list = slices.Delete(list, at, at+1)
 		}
-		if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES(?,?)", sitesKey, jsonText(list)); err != nil {
+		if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES(?,?)", sitesKey, base.JSON(list)); err != nil {
 			return "", err
 		}
 	}

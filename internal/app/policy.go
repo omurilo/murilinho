@@ -23,11 +23,11 @@ type role struct {
 func (w role) files() bool { return !w.readOnly && (!w.reader || w.build) }
 
 func peerEvent(e Event) bool {
-	return slackOwnerRequest(e) && e.str("channel") == botDM && e.has("_peer")
+	return slackOwnerRequest(e) && e.Str("channel") == botDM && e.Has("_peer")
 }
 
 func (r Runtime) roleOf(j Job, e Event, mode string) role {
-	w := role{guest: !slackOwnerRequest(e) && !e.ownerPresent(), peer: peerEvent(e)}
+	w := role{guest: !slackOwnerRequest(e) && !ownerPresent(e), peer: peerEvent(e)}
 	w.reader = w.guest && !j.Background && mode != "reconcile" && j.Reason == "" && delegated(r.DB, e)
 	w.build = w.reader && builds(r.DB, e)
 	w.isolated = w.peer || j.Background || w.guest && !w.reader
@@ -65,10 +65,10 @@ func (a *attempt) permitTests(ctx context.Context, req *ProviderRequest) {
 	req.Approve = func(method string, p Event) bool {
 		asking.Lock()
 		defer asking.Unlock()
-		if method != codexCommand && (method != claudeTool || !panelIn(p.str("tool_name"), "Bash", "Read", "Grep", "Glob")) {
+		if method != codexCommand && (method != claudeTool || !panelIn(p.Str("tool_name"), "Bash", "Read", "Grep", "Glob")) {
 			return false
 		}
-		if p.has("additionalPermissions") || obj(p["input"]).has("dangerouslyDisableSandbox") || obj(p["input"]).has("run_in_background") {
+		if p.Has("additionalPermissions") || obj(p["input"]).Has("dangerouslyDisableSandbox") || obj(p["input"]).Has("run_in_background") {
 			return false
 		}
 		if a.gate.check(ctx, method, p) == gateDanger || a.gate.danger {
@@ -87,14 +87,14 @@ func (a *attempt) permitReader(ctx context.Context, req *ProviderRequest) {
 		if !delegated(r.DB, e) {
 			return false
 		}
-		if name, ok := strings.CutPrefix(p.str("tool_name"), "mcp__"+messageServer+"__"); ok && method == claudeTool {
+		if name, ok := strings.CutPrefix(p.Str("tool_name"), "mcp__"+messageServer+"__"); ok && method == claudeTool {
 			return workTool(name)
 		}
 		if guestPrivate(r.Root, job, method, p) {
 			p["_private"] = true
 		} else {
 			// Connectors read the owner's accounts, so those go to the owner.
-			if !strings.HasPrefix(p.str("tool_name"), "mcp__") && r.knownRead(modeRisk, method, p) {
+			if !strings.HasPrefix(p.Str("tool_name"), "mcp__") && r.knownRead(modeRisk, method, p) {
 				return true
 			}
 			// The owner released this whole request by button.
@@ -127,14 +127,14 @@ func (a *attempt) permitReader(ctx context.Context, req *ProviderRequest) {
 func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 	r, j := a.r, a.j
 	mode := permissionMode(r.DB)
-	other := a.e.ownerPresent()
+	other := ownerPresent(a.e)
 	if (j.Consult || other) && mode == modeAdmin {
 		// A wrong reading of the message must not change anything: neither the
 		// admin mode nor a released conversation counts. The same goes for the
 		// words of another person, even with the owner watching.
 		mode = modeRisk
 	}
-	if other && !messageTool(method, p.str("tool_name")) {
+	if other && !messageTool(method, p.Str("tool_name")) {
 		// The answer goes to that person: the owner decides on private data and
 		// on connectors, which read the owner's accounts.
 		if guestPrivate(r.Root, j.ID, method, p) {
@@ -142,11 +142,11 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 			a.gate.check(ctx, method, p)
 			return false
 		}
-		if strings.HasPrefix(p.str("tool_name"), "mcp__") {
+		if strings.HasPrefix(p.Str("tool_name"), "mcp__") {
 			return false
 		}
 	}
-	if messageTool(method, p.str("tool_name")) || r.knownRead(mode, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
+	if messageTool(method, p.Str("tool_name")) || r.knownRead(mode, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
 		return true
 	}
 	released := runApproved(r.DB, a.run, method, p)
@@ -159,7 +159,7 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, req *ProviderRequest) func() {
 	r, j := a.r, a.j
 	req.Permission = permissionMode(r.DB)
-	if a.e.ownerPresent() && req.Permission == modeAdmin {
+	if ownerPresent(a.e) && req.Permission == modeAdmin {
 		// In the admin mode Codex does not send every action to the controller.
 		req.Permission = modeRisk
 	}
@@ -192,7 +192,7 @@ func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, 
 	req.Ack = func(id, state string) error { return a.ack(id, state) }
 	pause := &held{}
 	req.Held = pause.sum
-	m := messenger{stop: stopTurn, consult: j.Consult || a.e.ownerPresent()}
+	m := messenger{stop: stopTurn, consult: j.Consult || ownerPresent(a.e)}
 	return a.serveTools(ctx, req, m, func(ctx context.Context, p Event) bool {
 		return pause.while(func() bool { return ask(ctx, messageMethod, p) })
 	})

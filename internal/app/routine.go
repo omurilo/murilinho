@@ -5,10 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
 	"os"
 	"runtime/debug"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // No routine may stop the service. A failure is logged and tried again with a
@@ -93,7 +94,7 @@ func routineAlert(db *sql.DB, name string) error {
 	text := "⚠️ A rotina " + name + " está falhando. O serviço continua no ar e ela segue tentando. O motivo está no go-engine.log."
 	event := Event{"channel": botDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": ""}
 	return transaction(db, func(tx *sql.Tx) error {
-		return panelExec(tx, "INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, panelJSON(event), text, now, now, "system:"+key)
+		return panelExec(tx, "INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(event), text, now, now, "system:"+key)
 	})
 }
 

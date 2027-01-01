@@ -4,19 +4,21 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 type codexTransport struct {
 	files map[string]any
 	*providerStream
-	id          int
-	pending     []Event
-	turn, model string
-	explicit    bool
-	nextModels  []Event
-	base, spent map[string]map[string]int // by thread
-	children    map[string]*codexChild
-	notes       []Event
+	id            int
+	pending       []Event
+	turn, model   string
+	explicit      bool
+	nextModels    []Event
+	before, spent map[string]map[string]int // by thread
+	children      map[string]*codexChild
+	notes         []Event
 }
 
 func safeProviderApproval(fn func(string, Event) bool, method string, p Event) (ok bool) {
@@ -32,14 +34,14 @@ func safeProviderApproval(fn func(string, Event) bool, method string, p Event) (
 // grant, sandbox change or implicit approval is sent on an unsupported call.
 func (c *codexTransport) server(ev Event) (bool, error) {
 	id, present := ev["id"]
-	method := ev.str("method")
+	method := ev.Str("method")
 	if !present || method == "" {
 		return false, nil
 	}
 	reply := Event{"id": id}
 	approved, refused := false, false
 	if method == "item/commandExecution/requestApproval" || method == "item/fileChange/requestApproval" {
-		params := providerObject(ev["params"])
+		params := base.Map(ev["params"])
 		start := time.Now()
 		if !c.request.ReadOnly && !c.request.Investigation && params != nil && c.ctx.Err() == nil && c.matchesApproval(method, params) {
 			if method == codexFile {
@@ -58,7 +60,7 @@ func (c *codexTransport) server(ev Event) (bool, error) {
 			decision = "accept"
 		}
 		reply["result"] = Event{"decision": decision}
-	} else if method == "mcpServer/elicitation/request" && len(c.request.Messages) > 0 && providerObject(ev["params"]).str("serverName") == messageServer {
+	} else if method == "mcpServer/elicitation/request" && len(c.request.Messages) > 0 && base.Map(ev["params"]).Str("serverName") == messageServer {
 		// Starting the tool sends nothing: the controller asks the owner itself.
 		approved = true
 		reply["result"] = Event{"action": "accept", "content": Event{}}
@@ -117,7 +119,7 @@ func (c *codexTransport) rpc(method string, params Event) (Event, error) {
 				}
 				return nil, c.fail(ev["error"], method)
 			}
-			result := providerObject(ev["result"])
+			result := base.Map(ev["result"])
 			if result == nil {
 				return nil, providerFailure("protocol")
 			}
@@ -144,7 +146,7 @@ func (c *codexTransport) start(text string) error {
 		return err
 	}
 	first := c.turn == ""
-	c.turn = providerObject(result["turn"]).str("id")
+	c.turn = base.Map(result["turn"]).Str("id")
 	if c.turn == "" {
 		return providerFailure("protocol")
 	}
@@ -160,7 +162,7 @@ func (c *codexTransport) start(text string) error {
 }
 
 func (c *codexTransport) steer(ctrl Event) error {
-	id, model := ctrl.str("id"), ctrl.str("model")
+	id, model := ctrl.Str("id"), ctrl.Str("model")
 	if c.tracked[id] != "" {
 		return nil
 	}
@@ -173,7 +175,7 @@ func (c *codexTransport) steer(ctrl Event) error {
 		}
 		return c.mark(id, "answered")
 	}
-	text := ctrl.str("text")
+	text := ctrl.Str("text")
 	if model != "" {
 		text = "O usuário pediu troca de modelo. Aguarde as ferramentas atuais sem interrompê-las. Não inicie novas ações. Registre o checkpoint factual e encerre este turno.\n" + text
 	}
@@ -197,9 +199,9 @@ func (c *codexTransport) finish() (bool, error) {
 	next := map[string]bool{}
 	var additions []string
 	for _, ctrl := range c.nextModels {
-		next[ctrl.str("id")] = true
-		c.model = ctrl.str("model")
-		additions = append(additions, ctrl.str("text"))
+		next[ctrl.Str("id")] = true
+		c.model = ctrl.Str("model")
+		additions = append(additions, ctrl.Str("text"))
 	}
 	for id, status := range c.tracked {
 		if status == "accepted" && !next[id] {
@@ -217,13 +219,13 @@ func (c *codexTransport) finish() (bool, error) {
 
 func (c *codexTransport) item(method string, raw Event) error {
 	if c.request.Investigation {
-		switch raw.str("type") {
+		switch raw.Str("type") {
 		case "userMessage", "agentMessage", "reasoning", "contextCompaction":
 		default:
 			return providerFailure("isolation_unconfirmed")
 		}
 	}
-	typ := map[string]string{"agentMessage": "agent_message", "commandExecution": "command_execution", "mcpToolCall": "mcp_tool_call", "fileChange": "file_change", "webSearch": "web_search"}[raw.str("type")]
+	typ := map[string]string{"agentMessage": "agent_message", "commandExecution": "command_execution", "mcpToolCall": "mcp_tool_call", "fileChange": "file_change", "webSearch": "web_search"}[raw.Str("type")]
 	if typ == "" {
 		return nil
 	}
@@ -237,7 +239,7 @@ func (c *codexTransport) item(method string, raw Event) error {
 			item[key] = val
 		}
 	}
-	if item.str("status") == "declined" {
+	if item.Str("status") == "declined" {
 		item["status"] = "failed"
 	}
 	if err := c.observe(Event{"type": strings.Replace(method, "/", ".", 1), "item": item}); err != nil {
@@ -248,12 +250,12 @@ func (c *codexTransport) item(method string, raw Event) error {
 			return providerFailure("computer_use")
 		}
 		if typ == "agent_message" {
-			phase := item.str("phase")
+			phase := item.Str("phase")
 			if phase == "final_answer" {
-				c.answer = item.str("text")
+				c.answer = item.Str("text")
 				c.explicit = true
 			} else if !c.explicit && phase != "commentary" {
-				c.answer = item.str("text")
+				c.answer = item.Str("text")
 			}
 		}
 	}
@@ -334,10 +336,10 @@ func (s *providerStream) codex() error {
 	if err != nil {
 		return err
 	}
-	id := providerObject(result["thread"]).str("id")
+	id := base.Map(result["thread"]).Str("id")
 	if s.request.Investigation {
-		sandbox := providerObject(result["sandbox"])
-		if result["isolatedDynamicTools"] != true || providerObject(result["thread"])["ephemeral"] != true || result["approvalPolicy"] != "never" || sandbox.str("type") != "readOnly" || sandbox["networkAccess"] != false {
+		sandbox := base.Map(result["sandbox"])
+		if result["isolatedDynamicTools"] != true || base.Map(result["thread"])["ephemeral"] != true || result["approvalPolicy"] != "never" || sandbox.Str("type") != "readOnly" || sandbox["networkAccess"] != false {
 			return providerFailure("isolation_unconfirmed")
 		}
 	}
@@ -371,7 +373,7 @@ func (s *providerStream) codex() error {
 			c.learn(ev)
 		}
 		if c.unmet(ev) {
-			if err = c.meet(providerObject(ev["params"]).str("threadId")); err != nil {
+			if err = c.meet(base.Map(ev["params"]).Str("threadId")); err != nil {
 				return err
 			}
 		}
@@ -380,10 +382,10 @@ func (s *providerStream) codex() error {
 		} else if handled {
 			continue
 		}
-		method := ev.str("method")
-		p := providerObject(ev["params"])
+		method := ev.Str("method")
+		p := base.Map(ev["params"])
 		c.follow(method, p)
-		if item := providerObject(p["item"]); panelIn(item.str("type"), "subAgentActivity", "collabAgentToolCall") {
+		if item := base.Map(p["item"]); panelIn(item.Str("type"), "subAgentActivity", "collabAgentToolCall") {
 			ids, _ := item["receiverThreadIds"].([]any)
 			for _, id := range append(ids, item["agentThreadId"]) {
 				id, _ := id.(string)
@@ -392,8 +394,8 @@ func (s *providerStream) codex() error {
 				}
 			}
 		}
-		if c.children[p.str("threadId")] != nil {
-			if err = c.childEvent(p.str("threadId"), ev, p); err != nil {
+		if c.children[p.Str("threadId")] != nil {
+			if err = c.childEvent(p.Str("threadId"), ev, p); err != nil {
 				return err
 			}
 		}
@@ -405,24 +407,24 @@ func (s *providerStream) codex() error {
 			}
 			continue
 		}
-		if (p.str("threadId") == "" || p.str("threadId") == s.session) && (p.str("turnId") == "" || p.str("turnId") == c.turn) {
+		if (p.Str("threadId") == "" || p.Str("threadId") == s.session) && (p.Str("turnId") == "" || p.Str("turnId") == c.turn) {
 			switch method {
 			case "item/started", "item/completed":
-				if err = c.item(method, providerObject(p["item"])); err != nil {
+				if err = c.item(method, base.Map(p["item"])); err != nil {
 					return err
 				}
 			case "thread/tokenUsage/updated":
-				if p.str("turnId") == c.turn {
-					c.spend(s.session, providerObject(p["tokenUsage"]))
+				if p.Str("turnId") == c.turn {
+					c.spend(s.session, base.Map(p["tokenUsage"]))
 				}
 			case "error":
 				if p["willRetry"] != true {
 					return c.fail(p["error"], "turn/completed")
 				}
 			case "turn/completed":
-				turn := providerObject(p["turn"])
-				if turn.str("id") == c.turn {
-					if turn.str("status") != "completed" {
+				turn := base.Map(p["turn"])
+				if turn.Str("id") == c.turn {
+					if turn.Str("status") != "completed" {
 						return c.fail(turn["error"], "turn/completed")
 					}
 					done, err := c.finish()

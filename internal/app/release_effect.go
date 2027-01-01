@@ -81,8 +81,8 @@ func runScripts(cwd, command string, depth int) (out []script, complete bool) {
 			return
 		}
 		// A file the same command writes is already in its text.
-		base := regexp.QuoteMeta(filepath.Base(name))
-		written := regexp.MustCompile(`(?:>[ \t]*|\btee[ \t]+)["']?[^\s"'<>|;&]*` + base + `["']?[^\n]*<<`).MatchString(command)
+		quoted := regexp.QuoteMeta(filepath.Base(name))
+		written := regexp.MustCompile(`(?:>[ \t]*|\btee[ \t]+)["']?[^\s"'<>|;&]*` + quoted + `["']?[^\n]*<<`).MatchString(command)
 		if written && (sure || scriptName.MatchString(name)) {
 			out = append(out, script{path: name, text: heredocs(command), inline: true})
 		}

@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
-	"murilinho/internal/release"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +12,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"murilinho/internal/base"
+	"murilinho/internal/release"
 )
 
 // Bump when a profile migration would prevent switching back.

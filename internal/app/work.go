@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // The work channel behaves like the bot DM for its owner. Authority always
@@ -48,14 +50,14 @@ func workCommand(tx *sql.Tx, e Event, m []string) (string, error) {
 		}
 		return "Canal de trabalho: <#" + current + "> · " + state + ". " + workAudience(getConf(tx, "work_channel_others", "")), nil
 	}
-	if !slackOwnerRequest(e) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+	if !slackOwnerRequest(e) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 		return "Use uma mensagem nova, sem anexos.", nil
 	}
 	id := ""
 	switch m[1] {
 	case "desligar":
 	case "aqui":
-		id = e.str("channel")
+		id = e.Str("channel")
 	default:
 		id = strings.ToUpper(m[2])
 	}
@@ -74,15 +76,15 @@ func workCommand(tx *sql.Tx, e Event, m []string) (string, error) {
 // Approvals follow the request. Work started elsewhere goes to the work
 // channel when there is one, because it is where the owner is watching.
 func approvalPlace(origin Event) (string, string) {
-	ch := origin.str("channel")
+	ch := origin.Str("channel")
 	if ch != "" && ch != botDM && ch == workChannel() {
-		return ch, origin.thread()
+		return ch, eventThread(origin)
 	}
 	if ch != botDM && workChannel() != "" {
 		return workChannel(), ""
 	}
 	if ch == botDM {
-		return botDM, origin.thread()
+		return botDM, eventThread(origin)
 	}
 	return botDM, ""
 }
@@ -99,23 +101,23 @@ func (w *slackWatcher) work(ctx context.Context, deep bool) error {
 		delete(w.state, "work")
 		return nil
 	}
-	st := slackMap(w.state["work"])
-	if st == nil || st.str("id") != ch || slackMap(st["threads"]) == nil {
+	st := base.Map(w.state["work"])
+	if st == nil || st.Str("id") != ch || base.Map(st["threads"]) == nil {
 		// Messages sent before the owner chose the channel are not requests.
 		now := slackStamp(time.Now())
 		st = Event{"id": ch, "last": now, "since": now, "threads": Event{}}
 		w.state["work"] = st
 	}
-	last := st.str("last")
+	last := st.Str("last")
 	rows, err := w.messages(ctx, "bot_token", ch, "", last)
 	if err == nil {
 		for _, m := range rows {
 			if err := w.emit(watchEvent(m, ch, "", "request")); err != nil {
 				return err
 			}
-			st["last"] = m.str("ts")
+			st["last"] = m.Str("ts")
 		}
-		err = w.replies(ctx, ch, deep, st.str("since"), slackMap(st["threads"]))
+		err = w.replies(ctx, ch, deep, st.Str("since"), base.Map(st["threads"]))
 	}
 	if err == nil && (deep || st["counted"] != true) {
 		st["counted"] = true
@@ -159,7 +161,7 @@ func (w *slackWatcher) audience(ctx context.Context, ch string) error {
 			}
 		}
 		next := slackNext(r)
-		if next == "" || next == p.str("cursor") {
+		if next == "" || next == p.Str("cursor") {
 			break
 		}
 		p["cursor"] = next

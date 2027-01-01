@@ -26,7 +26,7 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 | `internal/app/assets` | O que vai dentro do executável: banco, especialistas, persona e manifesto do Slack |
 | `internal/escuta` | O Escuta: gravação, sessões cifradas, Google Drive e a tela do Linux |
 | `internal/release` | Versões publicadas: qual é a mais nova, download e assinatura |
-| `internal/base` | Utilidades pequenas que todas as áreas usam, sem regra de negócio |
+| `internal/base` | O objeto JSON que circula entre as áreas (`base.Object`) e utilidades pequenas, sem regra de negócio |
 | `escuta/mac`, `escuta/linux` | O app de transcrição de cada sistema |
 | `install` | Instalador do Mac e do Linux |
 | `scripts` | Empacotamento e conferências do repositório |

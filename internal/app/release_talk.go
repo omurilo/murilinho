@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // A conversation release means what it says: from then on the conversation runs
@@ -38,12 +40,12 @@ func releaseTalk(tx *sql.Tx, conversation string) error {
 }
 
 func talkCommand(tx *sql.Tx, id int64, e Event, v string) (string, error) {
-	key := e.conversation()
+	key := eventConversation(e)
 	if v == "conversa" || v == "cluster" || v == "encerrar" {
-		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+		if !slackOwnerRequest(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
-		if e.str("thread_ts") == "" {
+		if e.Str("thread_ts") == "" {
 			return "Envie dentro da thread do pedido. A liberação vale só para ela.", nil
 		}
 	}
@@ -103,46 +105,46 @@ func talkHeld(root, method string, p Event) []string {
 	}
 	switch method {
 	case codexFile:
-		changes := slackItems(p["changes"])
+		changes := base.Items(p["changes"])
 		for _, c := range changes {
-			if c.str("path") == "" || !freePath(root, resolve(root, c.str("path"))) {
+			if c.Str("path") == "" || !freePath(root, resolve(root, c.Str("path"))) {
 				return []string{heldBot}
 			}
 		}
-		return free(len(changes) > 0 && !p.has("grantRoot"), heldTool)
+		return free(len(changes) > 0 && !p.Has("grantRoot"), heldTool)
 	case codexCommand:
-		if p.has("additionalPermissions") || p.has("networkApprovalContext") {
+		if p.Has("additionalPermissions") || p.Has("networkApprovalContext") {
 			return []string{heldTool}
 		}
 		return commandHeld(root, method, p)
 	case claudeTool:
-		in := providerObject(p["input"])
-		switch p.str("tool_name") {
+		in := base.Map(p["input"])
+		switch p.Str("tool_name") {
 		case "Edit", "Write", "NotebookEdit":
-			file := in.str("file_path") + in.str("notebook_path")
+			file := in.Str("file_path") + in.Str("notebook_path")
 			return free(file != "" && freePath(root, resolve(root, file)), heldBot)
 		case "Read":
-			file := in.str("file_path")
+			file := in.Str("file_path")
 			return free(file != "" && !secretPlace(resolve(root, file)), heldSecret)
 		case "Grep":
-			dir := resolve(root, in.str("path"))
-			return free(!secretPlace(dir) && !holdsProfile(realPath(root), realPath(dir)) && !secretPath.MatchString(in.str("glob")), heldSecret)
+			dir := resolve(root, in.Str("path"))
+			return free(!secretPlace(dir) && !holdsProfile(realPath(root), realPath(dir)) && !secretPath.MatchString(in.Str("glob")), heldSecret)
 		case "Bash":
-			if in.has("dangerouslyDisableSandbox") {
+			if in.Has("dangerouslyDisableSandbox") {
 				return []string{heldTool}
 			}
 			return commandHeld(root, method, p)
 		}
-		if p.str("tool_name") == "WebFetch" {
+		if p.Str("tool_name") == "WebFetch" {
 			return []string{heldSite}
 		}
-		return free(freeConnector(p.str("tool_name")), heldTool)
+		return free(freeConnector(p.Str("tool_name")), heldTool)
 	}
 	return []string{heldTool}
 }
 
 func commandHeld(root, method string, p Event) (held []string) {
-	command, cwd := gateCommand(method, p), p.str("cwd")
+	command, cwd := gateCommand(method, p), p.Str("cwd")
 	if label, _ := nativeDetails(method, p); label == "" || command == "" {
 		return []string{heldTool}
 	}
@@ -336,20 +338,20 @@ func exposesSecret(cwd, command string) bool {
 
 // releasedSecret is the credential check of an action the owner released.
 func releasedSecret(method string, p Event) bool {
-	in := providerObject(p["input"])
-	for _, c := range slackItems(p["changes"]) {
-		if secretFile(c.str("path")) {
+	in := base.Map(p["input"])
+	for _, c := range base.Items(p["changes"]) {
+		if secretFile(c.Str("path")) {
 			return true
 		}
 	}
-	if f := in.str("file_path"); f != "" && secretFile(filepath.Clean(f)) {
+	if f := in.Str("file_path"); f != "" && secretFile(filepath.Clean(f)) {
 		return true
 	}
 	command := gateCommand(method, p)
 	if command == "" {
-		command = in.str("command") + p.str("command")
+		command = in.Str("command") + p.Str("command")
 	}
-	return command != "" && exposesSecret(p.str("cwd"), command)
+	return command != "" && exposesSecret(p.Str("cwd"), command)
 }
 
 func commandWords(s string) []string {

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 type deskCase struct {
@@ -49,7 +51,7 @@ func (c *deskCase) at(status, phase string) {
 	c.Helper()
 	w := c.now()
 	if w == nil || w.status != status || w.active() == nil || w.active().name != phase {
-		c.Fatalf("esperava %s em %s: %s", status, phase, jsonText(w.state()))
+		c.Fatalf("esperava %s em %s: %s", status, phase, base.JSON(w.state()))
 	}
 }
 func step(action, phase, text string) Event {
@@ -232,7 +234,7 @@ func TestPlanAsks(t *testing.T) {
 }
 
 func attemptPrompt(c *deskCase) string {
-	a := &attempt{r: Runtime{Root: c.root, DB: c.db}, j: Job{ID: c.job, Motor: "claude", Conversation: c.e.conversation()}, e: c.e, works: c.desk()}
+	a := &attempt{r: Runtime{Root: c.root, DB: c.db}, j: Job{ID: c.job, Motor: "claude", Conversation: eventConversation(c.e)}, e: c.e, works: c.desk()}
 	return a.workPrompt()
 }
 
@@ -289,7 +291,7 @@ func TestLinkedWorks(t *testing.T) {
 		t.Fatal(w)
 	}
 	// Another person in the thread has their own work.
-	c.e = Event{"kind": "request", "user": "UOUTRA", "channel": c.e.str("channel"), "ts": "9", "thread_ts": c.e.thread()}
+	c.e = Event{"kind": "request", "user": "UOUTRA", "channel": c.e.Str("channel"), "ts": "9", "thread_ts": eventThread(c.e)}
 	if c.now() != nil {
 		t.Fatal("shared work")
 	}
@@ -433,7 +435,7 @@ func TestSettle(t *testing.T) {
 				}
 				return "s1", tc.second, map[string]int{"output_tokens": 3}, tc.fail
 			}
-			out, err := r.perform(context.Background(), Job{ID: 1, Motor: "claude", Conversation: c.e.conversation(), Events: []Event{c.e}})
+			out, err := r.perform(context.Background(), Job{ID: 1, Motor: "claude", Conversation: eventConversation(c.e), Events: []Event{c.e}})
 			if err != nil || calls != 2 || !strings.HasPrefix(out, tc.want+"\n\n_Operador · 1 de 4, planejar") {
 				t.Fatal(calls, out, err)
 			}
@@ -452,8 +454,8 @@ func TestSettle(t *testing.T) {
 func TestQuestionLeavesWorkAlone(t *testing.T) {
 	c := deskFixture(t)
 	c.does(workOpen, Event{"especialista": "operador", "titulo": "Subir"})
-	e := Event{"kind": "request", "user": owner, "channel": botDM, "text": "que horas são?", "ts": "2", "thread_ts": c.e.thread()}
-	if _, err := c.db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(2,'k2',?,'request',?,'running','claude',1,1)", jsonText(e), e.conversation()); err != nil {
+	e := Event{"kind": "request", "user": owner, "channel": botDM, "text": "que horas são?", "ts": "2", "thread_ts": eventThread(c.e)}
+	if _, err := c.db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(2,'k2',?,'request',?,'running','claude',1,1)", base.JSON(e), eventConversation(e)); err != nil {
 		t.Fatal(err)
 	}
 	calls := 0
@@ -465,7 +467,7 @@ func TestQuestionLeavesWorkAlone(t *testing.T) {
 		}
 		return "s1", "dez e meia", nil, nil
 	}
-	if out, err := r.perform(context.Background(), Job{ID: 2, Motor: "claude", Conversation: e.conversation(), Events: []Event{e}}); err != nil || calls != 1 || out != "dez e meia" {
+	if out, err := r.perform(context.Background(), Job{ID: 2, Motor: "claude", Conversation: eventConversation(e), Events: []Event{e}}); err != nil || calls != 1 || out != "dez e meia" {
 		t.Fatal(calls, out, err)
 	}
 }
@@ -477,20 +479,20 @@ func TestWorkCard(t *testing.T) {
 	if _, err := c.db.Exec("INSERT INTO execution_steps(job_id,run_id,provider_id,tool,operation,status,first_seen,updated) VALUES(1,1,'a','tool_use','Bash','running',1,1)"); err != nil {
 		t.Fatal(err)
 	}
-	plan, _ := (Runtime{DB: c.db, Root: c.root}).agentCard(1, 1, 1, c.e.conversation(), "Executando IA")
-	tasks := slackItems(plan["tasks"])
-	if !strings.HasPrefix(plan.str("title"), "Operador · Subir a loja") || len(tasks) != 4 || tasks[0].str("status") != "complete" || tasks[1].str("status") != "in_progress" || tasks[2].str("status") != "pending" {
+	plan, _ := (Runtime{DB: c.db, Root: c.root}).agentCard(1, 1, 1, eventConversation(c.e), "Executando IA")
+	tasks := base.Items(plan["tasks"])
+	if !strings.HasPrefix(plan.Str("title"), "Operador · Subir a loja") || len(tasks) != 4 || tasks[0].Str("status") != "complete" || tasks[1].Str("status") != "in_progress" || tasks[2].Str("status") != "pending" {
 		t.Fatal(plan)
 	}
 }
 
 func TestSpecialistModels(t *testing.T) {
-	agents := panelDecode(specialistAgents("opus", ""))
-	if providerObject(agents[reviewAgent]).str("model") != "opus" || agents[plannerAgent] != nil {
+	agents := base.Parse(specialistAgents("opus", ""))
+	if base.Map(agents[reviewAgent]).Str("model") != "opus" || agents[plannerAgent] != nil {
 		t.Fatal(agents)
 	}
-	agents = panelDecode(specialistAgents("sonnet", "opus"))
-	if providerObject(agents[reviewAgent]).str("model") != "opus" || providerObject(agents[plannerAgent]).str("model") != "opus" {
+	agents = base.Parse(specialistAgents("sonnet", "opus"))
+	if base.Map(agents[reviewAgent]).Str("model") != "opus" || base.Map(agents[plannerAgent]).Str("model") != "opus" {
 		t.Fatal(agents)
 	}
 	args := strings.Join(providerArgs(ProviderRequest{Motor: "claude", Agents: "{}", Approve: func(string, Event) bool { return false }}), " ")

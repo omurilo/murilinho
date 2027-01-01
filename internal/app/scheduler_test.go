@@ -98,12 +98,12 @@ func TestSameThreadParallel(t *testing.T) {
 func TestAmbiguousRequestsStayOrdered(t *testing.T) {
 	for _, text := range []string{"?", "manda bala", "em paralelo, verifica isso", "depois consulta a fila", "outra coisa, pesquisa e envia o relatório", "em paralelo, consulta a fila do Murilinho e apaga a fila", "em paralelo, consulta a fila de staging depois da entrega", "modelo astra", "autorizar #1 #2"} {
 		e := Event{"kind": "request", "user": owner, "channel": botDM, "text": text}
-		if e.independent() {
+		if isIndependent(e) {
 			t.Errorf("delegado indevidamente: %s", text)
 		}
 	}
 	e := Event{"kind": "request", "user": "third-party", "channel": botDM, "text": "em paralelo, consulta a fila do Murilinho"}
-	if e.independent() {
+	if isIndependent(e) {
 		t.Fatal("origem não autorizada")
 	}
 }

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"murilinho/internal/base"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,6 +19,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 
 	"golang.org/x/term"
 )
@@ -42,8 +43,8 @@ func appManifest(name string) (Event, error) {
 		if utf8.RuneCountInString(name) > 35 {
 			return nil, errors.New("use um nome de até 35 caracteres")
 		}
-		slackMap(m["display_information"])["name"] = name
-		slackMap(slackMap(m["features"])["bot_user"])["display_name"] = name
+		base.Map(m["display_information"])["name"] = name
+		base.Map(base.Map(m["features"])["bot_user"])["display_name"] = name
 	}
 	return m, nil
 }
@@ -87,11 +88,11 @@ func createApp(ctx context.Context, root, name string, credential []byte) (strin
 	if base.Exists(filepath.Join(root, "app_token")) || base.Exists(filepath.Join(root, "slack-app.json")) {
 		return "", false, errors.New("este perfil já tem um app. Use app update")
 	}
-	r, err := configCall(ctx, credential, "apps.manifest.create", url.Values{"manifest": {jsonText(m)}, "generate_app_token": {"true"}})
+	r, err := configCall(ctx, credential, "apps.manifest.create", url.Values{"manifest": {base.JSON(m)}, "generate_app_token": {"true"}})
 	if err != nil {
 		return "", false, manifestProblem(r, err)
 	}
-	id := r.str("app_id")
+	id := r.Str("app_id")
 	if !slackAppID.MatchString(id) {
 		return "", false, errors.New("o Slack não confirmou o app. Confira em " + slackApps)
 	}
@@ -99,7 +100,7 @@ func createApp(ctx context.Context, root, name string, credential []byte) (strin
 	if err = watchSave(filepath.Join(root, "slack-app.json"), Event{"app_id": id}); err != nil {
 		return id, false, err
 	}
-	issued := []byte(r.str("app_token"))
+	issued := []byte(r.Str("app_token"))
 	defer clear(issued)
 	if !bytes.HasPrefix(issued, []byte("xapp-")) {
 		return id, false, nil
@@ -111,12 +112,12 @@ func manifestProblem(r Event, err error) error {
 	hint := map[string]string{
 		"invalid_auth": "token de configuração inválido", "token_expired": "token de configuração vencido. Gere outro", "not_allowed_token_type": "use o token de configuração, que começa com xoxe",
 		"app_not_owned_by_manager_app": "a sua conta não administra este app", "ratelimited": "limite do Slack. Aguarde um minuto",
-	}[r.str("error")]
+	}[r.Str("error")]
 	if hint == "" {
 		hint = err.Error()
 	}
-	for _, item := range slackItems(r["errors"]) {
-		hint += "\n- " + base.SafeText(item.str("pointer")+" "+item.str("message"), 200)
+	for _, item := range base.Items(r["errors"]) {
+		hint += "\n- " + base.SafeText(item.Str("pointer")+" "+item.Str("message"), 200)
 	}
 	return errors.New(hint)
 }
@@ -135,7 +136,7 @@ func stringList(v any) (out []string) {
 	return
 }
 func childMap(e Event, key string) Event {
-	child := slackMap(e[key])
+	child := base.Map(e[key])
 	if child == nil {
 		child = Event{}
 	}
@@ -166,19 +167,19 @@ func mergeManifest(current Event) ([]string, error) {
 		home["home_tab_enabled"] = true
 		added = append(added, "aba Home")
 	}
-	shortcuts := slackItems(features["shortcuts"])
-	for _, item := range slackItems(obj(want["features"])["shortcuts"]) {
-		if len(shortcuts) < 5 && !slices.ContainsFunc(shortcuts, func(e Event) bool { return e.str("callback_id") == item.str("callback_id") }) {
+	shortcuts := base.Items(features["shortcuts"])
+	for _, item := range base.Items(obj(want["features"])["shortcuts"]) {
+		if len(shortcuts) < 5 && !slices.ContainsFunc(shortcuts, func(e Event) bool { return e.Str("callback_id") == item.Str("callback_id") }) {
 			shortcuts = append(shortcuts, item)
-			added = append(added, "atalho "+item.str("name"))
+			added = append(added, "atalho "+item.Str("name"))
 		}
 	}
 	features["shortcuts"] = shortcuts
-	have, need := childMap(childMap(current, "oauth_config"), "scopes"), slackMap(slackMap(want["oauth_config"])["scopes"])
+	have, need := childMap(childMap(current, "oauth_config"), "scopes"), base.Map(base.Map(want["oauth_config"])["scopes"])
 	union(have, need, "bot", "escopo do bot")
 	union(have, need, "user", "escopo do usuário")
 	settings := childMap(current, "settings")
-	union(childMap(settings, "event_subscriptions"), slackMap(slackMap(want["settings"])["event_subscriptions"]), "bot_events", "evento")
+	union(childMap(settings, "event_subscriptions"), base.Map(base.Map(want["settings"])["event_subscriptions"]), "bot_events", "evento")
 	if settings["socket_mode_enabled"] != true {
 		settings["socket_mode_enabled"] = true
 		added = append(added, "Socket Mode")
@@ -198,15 +199,15 @@ func updateApp(ctx context.Context, id string, credential []byte, confirm func([
 	if err != nil {
 		return false, manifestProblem(r, err)
 	}
-	m := slackMap(r["manifest"])
-	if m == nil || slackMap(m["display_information"]) == nil {
+	m := base.Map(r["manifest"])
+	if m == nil || base.Map(m["display_information"]) == nil {
 		return false, errors.New("manifesto atual indisponível")
 	}
 	added, err := mergeManifest(m)
 	if err != nil || len(added) == 0 || !confirm(added) {
 		return false, err
 	}
-	if r, err = configCall(ctx, credential, "apps.manifest.update", url.Values{"app_id": {id}, "manifest": {jsonText(m)}}); err != nil {
+	if r, err = configCall(ctx, credential, "apps.manifest.update", url.Values{"app_id": {id}, "manifest": {base.JSON(m)}}); err != nil {
 		return false, manifestProblem(r, err)
 	}
 	return true, nil
@@ -218,7 +219,7 @@ func missingScopes(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	need := slackMap(slackMap(m["oauth_config"])["scopes"])
+	need := base.Map(base.Map(m["oauth_config"])["scopes"])
 	var out []string
 	for _, item := range []struct{ file, key, label string }{{"bot_token", "bot", "bot"}, {"token", "user", "usuário"}} {
 		data, err := os.ReadFile(filepath.Join(root, item.file))
@@ -258,7 +259,7 @@ func openPage(address string) {
 	}
 }
 func manifestLink(m Event) string {
-	return slackApps + "?" + url.Values{"new_app": {"1"}, "manifest_json": {jsonText(m)}}.Encode()
+	return slackApps + "?" + url.Values{"new_app": {"1"}, "manifest_json": {base.JSON(m)}}.Encode()
 }
 func askLine(r *bufio.Reader, label string) (string, error) {
 	fmt.Fprint(os.Stderr, label, " > ")
@@ -295,7 +296,7 @@ func guideApp(ctx context.Context, root string) error {
 		return nil
 	}
 	if data, err := os.ReadFile(filepath.Join(root, "slack-app.json")); err == nil {
-		installGuide(panelDecode(string(data)).str("app_id"))
+		installGuide(base.Parse(string(data)).Str("app_id"))
 		return nil
 	}
 	in := bufio.NewReader(os.Stdin)

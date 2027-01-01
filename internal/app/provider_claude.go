@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func providerComputerDenied(raw any) bool {
@@ -23,8 +25,8 @@ func claudeMessage(id, text string) Event {
 }
 
 func (s *providerStream) claudeContent(ev Event) error {
-	kind := ev.str("type")
-	msg := providerObject(ev["message"])
+	kind := ev.Str("type")
+	msg := base.Map(ev["message"])
 	blocks, ok := msg["content"].([]any)
 	if !ok {
 		return nil
@@ -32,27 +34,27 @@ func (s *providerStream) claudeContent(ev Event) error {
 	var filtered []any
 	denied := false
 	for _, block := range blocks {
-		item := providerObject(block)
-		if s.request.Investigation && strings.Contains(item.str("type"), "tool") {
+		item := base.Map(block)
+		if s.request.Investigation && strings.Contains(item.Str("type"), "tool") {
 			return providerFailure("isolation_unconfirmed")
 		}
-		switch item.str("type") {
+		switch item.Str("type") {
 		case "text":
 			if kind == "assistant" {
-				filtered = append(filtered, Event{"type": "text", "text": item.str("text")})
+				filtered = append(filtered, Event{"type": "text", "text": item.Str("text")})
 			}
 		case "tool_use":
 			if kind == "assistant" {
 				if s.tools == nil {
 					s.tools = map[string]string{}
 				}
-				s.tools[item.str("id")] = item.str("name")
-				filtered = append(filtered, Event{"type": "tool_use", "id": item.str("id"), "name": item.str("name"), "input": item["input"]})
+				s.tools[item.Str("id")] = item.Str("name")
+				filtered = append(filtered, Event{"type": "tool_use", "id": item.Str("id"), "name": item.Str("name"), "input": item["input"]})
 			}
 		case "tool_result":
 			if kind == "user" {
-				filtered = append(filtered, Event{"type": "tool_result", "tool_use_id": item.str("tool_use_id"), "is_error": item["is_error"], "content": item["content"]})
-				denied = denied || computerTool(s.tools[item.str("tool_use_id")], item.has("is_error")) && providerComputerDenied(item["content"])
+				filtered = append(filtered, Event{"type": "tool_result", "tool_use_id": item.Str("tool_use_id"), "is_error": item["is_error"], "content": item["content"]})
+				denied = denied || computerTool(s.tools[item.Str("tool_use_id")], item.Has("is_error")) && providerComputerDenied(item["content"])
 			}
 		}
 	}
@@ -71,7 +73,7 @@ func (s *providerStream) claudeContent(ev Event) error {
 // the background tasks that died with it, and that is not the answer.
 func ownTurn(ev Event) bool {
 	ids, _ := ev["user_message_uuids"].([]any)
-	return len(ids) == 0 && ev.str("user_message_uuid") == "" && providerObject(ev["origin"]).str("kind") == "task-notification"
+	return len(ids) == 0 && ev.Str("user_message_uuid") == "" && base.Map(ev["origin"]).Str("kind") == "task-notification"
 }
 
 // claudeAgents counts the subagents that die with the CLI process. Shell
@@ -79,7 +81,7 @@ func ownTurn(ev Event) bool {
 func claudeAgents(ev Event) (n int) {
 	tasks, _ := ev["tasks"].([]any)
 	for _, raw := range tasks {
-		if kind := providerObject(raw).str("task_type"); kind == "local_agent" || kind == "local_workflow" {
+		if kind := base.Map(raw).Str("task_type"); kind == "local_agent" || kind == "local_workflow" {
 			n++
 		}
 	}
@@ -117,13 +119,13 @@ func (s *providerStream) claude() error {
 		if err != nil {
 			return err
 		}
-		if sid := ev.str("session_id"); sid != "" {
+		if sid := ev.Str("session_id"); sid != "" {
 			if s.session != "" && s.session != sid {
 				return providerFailure("invalid_resume")
 			}
 			s.session = sid
 		}
-		switch ev.str("type") {
+		switch ev.Str("type") {
 		case "rate_limit_event":
 			_ = s.observe(Event{"type": "rate_limit_event", "rate_limit_info": ev["rate_limit_info"]})
 		case "control_request":
@@ -131,21 +133,21 @@ func (s *providerStream) claude() error {
 				return err
 			}
 		case "system":
-			if ev.str("subtype") == "background_tasks_changed" {
+			if ev.Str("subtype") == "background_tasks_changed" {
 				left := claudeAgents(ev)
 				if left < agents {
 					notice = time.Now().Add(agentNotice)
 				}
 				agents = left
 			}
-			if ev.str("subtype") == "init" {
+			if ev.Str("subtype") == "init" {
 				turning = true
 				if s.request.Investigation {
 					tools, ok := ev["tools"].([]any)
 					// Plugins sempre aparecem (embutidos e gerenciados pela organização
 					// não têm como ser desligados); o isolamento é medido pelo que o
 					// modelo consegue acionar: ferramentas, MCP, skills e comandos.
-					if !ok || len(tools) > 0 || ev.has("mcp_servers") || ev.has("skills") || ev.has("slash_commands") {
+					if !ok || len(tools) > 0 || ev.Has("mcp_servers") || ev.Has("skills") || ev.Has("slash_commands") {
 						return providerFailure("isolation_unconfirmed")
 					}
 					isolated = true
@@ -159,7 +161,7 @@ func (s *providerStream) claude() error {
 			if err = s.claudeContent(ev); err != nil {
 				return err
 			}
-			if id := ev.str("uuid"); ev["isReplay"] == true && s.tracked[id] == "sent" {
+			if id := ev.Str("uuid"); ev["isReplay"] == true && s.tracked[id] == "sent" {
 				if err = s.mark(id, "accepted"); err != nil {
 					return err
 				}
@@ -172,7 +174,7 @@ func (s *providerStream) claude() error {
 			if own && len(pending) > 0 {
 				continue
 			}
-			if ev.has("is_error") || ev.str("subtype") != "success" {
+			if ev.Has("is_error") || ev.Str("subtype") != "success" {
 				return s.fail(ev, "")
 			}
 			if denials, _ := ev["permission_denials"].([]any); len(denials) > s.refused {
@@ -188,8 +190,8 @@ func (s *providerStream) claude() error {
 				s.usage[k] += v
 			}
 			ids, _ := ev["user_message_uuids"].([]any)
-			if len(ids) == 0 && ev.str("user_message_uuid") != "" {
-				ids = []any{ev.str("user_message_uuid")}
+			if len(ids) == 0 && ev.Str("user_message_uuid") != "" {
+				ids = []any{ev.Str("user_message_uuid")}
 			}
 			if len(ids) == 0 && !own {
 				if steered {
@@ -209,7 +211,7 @@ func (s *providerStream) claude() error {
 					}
 				}
 			}
-			if text := ev.str("result"); len(pending) == 0 && (!own || strings.TrimSpace(text) != "") {
+			if text := ev.Str("result"); len(pending) == 0 && (!own || strings.TrimSpace(text) != "") {
 				s.answer = text
 			}
 			turning = false
@@ -221,11 +223,11 @@ func (s *providerStream) claude() error {
 			return nil
 		}
 		for _, ctrl := range s.controls() {
-			id := ctrl.str("id")
+			id := ctrl.Str("id")
 			if s.tracked[id] != "" {
 				continue
 			}
-			if ctrl.str("model") != "" {
+			if ctrl.Str("model") != "" {
 				if err = s.mark(id, "rejected"); err != nil {
 					return err
 				}
@@ -236,7 +238,7 @@ func (s *providerStream) claude() error {
 			}
 			pending[id] = true
 			steered = true
-			if err = s.write(claudeMessage(id, ctrl.str("text"))); err != nil {
+			if err = s.write(claudeMessage(id, ctrl.Str("text"))); err != nil {
 				return err
 			}
 		}

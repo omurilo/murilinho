@@ -93,11 +93,11 @@ var (
 // tags, unknown remotes and branches others share are left to the owner.
 func workPush(cwd, dir, at, args, whole string) bool {
 	if at = strings.TrimSpace(at); at != "" {
-		base := dir
-		if base == "" {
-			base = cwd
+		from := dir
+		if from == "" {
+			from = cwd
 		}
-		dir = resolve(base, strings.Trim(strings.TrimSpace(strings.TrimPrefix(at, "-C")), `"'`))
+		dir = resolve(from, strings.Trim(strings.TrimSpace(strings.TrimPrefix(at, "-C")), `"'`))
 	}
 	var pos []string
 	for _, a := range strings.Fields(quietPart.ReplaceAllString(args, " ")) {
@@ -221,8 +221,8 @@ func inScratch(root, file string) bool {
 	if real := realPath(root); !strings.HasPrefix(file+"/", real+"/") && !strings.HasPrefix(real+"/", file+"/") {
 		bases = append(bases, "/tmp")
 	}
-	for _, base := range bases {
-		if strings.HasPrefix(file, realPath(base)+"/") {
+	for _, allowed := range bases {
+		if strings.HasPrefix(file, realPath(allowed)+"/") {
 			return true
 		}
 	}

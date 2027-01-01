@@ -2,10 +2,11 @@ package app
 
 import (
 	"errors"
-	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"murilinho/internal/base"
 )
 
 // The profile holds everything of one person: persona, automation.json,

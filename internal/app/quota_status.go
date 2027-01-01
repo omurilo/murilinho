@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 type limitReader func(context.Context, string, []string) Event
@@ -50,7 +52,7 @@ func quotaText(motor string, result Event, pauses []string, now time.Time) strin
 	if motor == "codex" {
 		selected := codexWindows(result)
 		for _, key := range []string{"primary", "secondary"} {
-			w := providerObject(selected[key])
+			w := base.Map(selected[key])
 			used, ok := percent(w["usedPercent"])
 			if !ok {
 				continue
@@ -123,9 +125,9 @@ func (r Runtime) completeQuota(ctx context.Context, read limitReader) error {
 		return err
 	}
 	body := "Consulte a cota na DM do bot."
-	if e, ok := parseEvent([]byte(raw)); ok && slackOwnerRequest(e) && ownerHome(e.str("channel")) {
+	if e, ok := parseEvent([]byte(raw)); ok && slackOwnerRequest(e) && ownerHome(e.Str("channel")) {
 		motor := ""
-		if _, m := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))); len(m) > 1 {
+		if _, m := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.Str("text")), "")))); len(m) > 1 {
 			motor = m[1]
 		}
 		body, err = quotaStatus(ctx, r.DB, r.Root, motor, read)

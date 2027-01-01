@@ -9,7 +9,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +18,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 
 	"crypto/ed25519"
 

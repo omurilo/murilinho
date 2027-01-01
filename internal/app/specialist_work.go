@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 )
 
 // A work is what the owner asked for as a whole. It spans the requests of a
@@ -105,7 +107,7 @@ func readWork(q rowsQuery, where string, args ...any) (*work, error) {
 	if err != nil {
 		return nil, err
 	}
-	w.plan = panelDecode(plan)
+	w.plan = base.Parse(plan)
 	rows, err := q.Query("SELECT pos,name,title,exit,proof,state,evidence,checked,job_id,started,finished,rounds FROM work_phases WHERE work_id=? ORDER BY pos", w.id)
 	if err != nil {
 		return nil, err
@@ -236,7 +238,7 @@ func (k workDesk) handle(ctx context.Context, tool string, in Event) (string, er
 
 func (k workDesk) change(fn func(*sql.Tx, *work) error) error {
 	return transaction(k.db, func(tx *sql.Tx) error {
-		w, err := currentWork(tx, k.origin.conversation(), k.origin.str("user"))
+		w, err := currentWork(tx, eventConversation(k.origin), k.origin.Str("user"))
 		if err != nil {
 			return errors.New("Não consegui ler o trabalho. Siga sem ele.")
 		}
@@ -266,7 +268,7 @@ func workCut(s string, n int) string {
 }
 
 func (k workDesk) open(in Event) (string, error) {
-	s, ok := findSpecialist(k.root, in.str("especialista"))
+	s, ok := findSpecialist(k.root, in.Str("especialista"))
 	if !ok || !s.allows(k.access) {
 		var names []string
 		list, _ := specialists(k.root)
@@ -277,7 +279,7 @@ func (k workDesk) open(in Event) (string, error) {
 		}
 		return "", errors.New("Especialista indisponível para este pedido. Opções: " + strings.Join(names, ", ") + ".")
 	}
-	title, err := workText(in.str("titulo"), 120)
+	title, err := workText(in.Str("titulo"), 120)
 	if err != nil {
 		return "", err
 	}
@@ -317,7 +319,7 @@ func (k workDesk) open(in Event) (string, error) {
 				}
 			}
 			var err error
-			if id, err = createWork(tx, k.origin.conversation(), k.origin.str("user"), k.job, parent, title, s); err != nil {
+			if id, err = createWork(tx, eventConversation(k.origin), k.origin.Str("user"), k.job, parent, title, s); err != nil {
 				return err
 			}
 		}
@@ -333,7 +335,7 @@ func (k workDesk) open(in Event) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	plan := plannerModel(k.db, k.origin.conversation(), k.motor)
+	plan := plannerModel(k.db, eventConversation(k.origin), k.motor)
 	out += "\n" + s.playbook() + workRules
 	if s.phases[0].proof == proofPlan || (&work{phases: phasesOf(s)}).plans() {
 		out += planRules + plannerNote(planning(runModel(k.db, k.motor, k.model()), plan))
@@ -402,22 +404,22 @@ func planReason(tx *sql.Tx, requester string, in, plan Event) (reason string, ca
 		return "há uma decisão que é de quem pediu", false, nil
 	case len(stringList(plan["sem_volta"])) > 0:
 		return "o plano tem um efeito que não pode ser desfeito", false, nil
-	case strings.TrimSpace(in.str("incerteza")) != "":
+	case strings.TrimSpace(in.Str("incerteza")) != "":
 		habit, err := planHabit(tx, requester, unixNow())
 		if err != nil || habit {
 			return "", false, err
 		}
-		return in.str("incerteza"), true, nil
+		return in.Str("incerteza"), true, nil
 	}
 	return "", false, nil
 }
 
 // answered reports whether who asked wrote something after the given request.
 // A reminder repeats old words, so it answers nothing.
-func (k workDesk) answered(asked int64) bool { return k.job > asked && !k.origin.has("_reminder") }
+func (k workDesk) answered(asked int64) bool { return k.job > asked && !k.origin.Has("_reminder") }
 
 func (k workDesk) plan(in Event) (string, error) {
-	summary, err := workText(in.str("resumo"), 1200)
+	summary, err := workText(in.Str("resumo"), 1200)
 	if err != nil {
 		return "", err
 	}
@@ -431,7 +433,7 @@ func (k workDesk) plan(in Event) (string, error) {
 			plan[key] = list
 		}
 	}
-	if _, err = workText(in.str("incerteza"), 400); err != nil {
+	if _, err = workText(in.Str("incerteza"), 400); err != nil {
 		return "", err
 	}
 	if summary == "" || plan["passos"] == nil {
@@ -461,7 +463,7 @@ func (k workDesk) plan(in Event) (string, error) {
 				return errors.New("Ninguém respondeu ao plano ainda. Mostre o plano e termine a resposta para receber a aprovação.")
 			}
 			state = planApproved
-			if jsonText(w.plan["passos"]) != jsonText(panelDecode(jsonText(plan))["passos"]) {
+			if base.JSON(w.plan["passos"]) != base.JSON(base.Parse(base.JSON(plan))["passos"]) {
 				state = planChanged
 			}
 			var caution bool
@@ -496,7 +498,7 @@ func (k workDesk) plan(in Event) (string, error) {
 				out = "Mostre o plano antes de executar, porque " + workCut(reason, 300) + ". Termine a resposta com o resumo, os passos e a pergunta exata. Não altere nada até a resposta."
 			}
 		}
-		if _, err := tx.Exec("UPDATE works SET plan=?,plan_state=?,status=?,note=?,touched=?,updated=? WHERE id=?", jsonText(plan), state, status, note, k.job, now, w.id); err != nil {
+		if _, err := tx.Exec("UPDATE works SET plan=?,plan_state=?,status=?,note=?,touched=?,updated=? WHERE id=?", base.JSON(plan), state, status, note, k.job, now, w.id); err != nil {
 			return err
 		}
 		if err := workEvent(tx, w.id, k.job, "plan", state+": "+summary); err != nil {
@@ -566,7 +568,7 @@ func (k workDesk) verify(ctx context.Context, p phase, text string) (bool, error
 			return false, errors.New("Informe o link da PR.")
 		}
 		pr := k.readPR(ctx, link)
-		state := pr.str("state")
+		state := pr.Str("state")
 		ci, _ := prState(pr)
 		switch {
 		case state == "MERGED":
@@ -587,7 +589,7 @@ func (k workDesk) verify(ctx context.Context, p phase, text string) (bool, error
 		return true, nil
 	case proofReview:
 		var ran bool
-		if err := k.db.QueryRow("SELECT EXISTS(SELECT 1 FROM work_events e JOIN works w ON w.id=e.work_id WHERE w.conversation=? AND w.requester=? AND e.kind='review' AND e.at>=?)", k.origin.conversation(), k.origin.str("user"), p.started).Scan(&ran); err != nil || !ran {
+		if err := k.db.QueryRow("SELECT EXISTS(SELECT 1 FROM work_events e JOIN works w ON w.id=e.work_id WHERE w.conversation=? AND w.requester=? AND e.kind='review' AND e.at>=?)", eventConversation(k.origin), k.origin.Str("user"), p.started).Scan(&ran); err != nil || !ran {
 			return false, errors.New("A revisão independente não rodou nesta fase. Chame o agente " + reviewAgent + " com o diff e o objetivo, sem a tua opinião.")
 		}
 		return true, nil
@@ -601,15 +603,15 @@ func (k workDesk) verify(ctx context.Context, p phase, text string) (bool, error
 }
 
 func (k workDesk) phase(ctx context.Context, in Event) (string, error) {
-	action, name := in.str("acao"), strings.ToLower(strings.TrimSpace(in.str("fase")))
-	text, err := workText(in.str("texto"), 1500)
+	action, name := in.Str("acao"), strings.ToLower(strings.TrimSpace(in.Str("fase")))
+	text, err := workText(in.Str("texto"), 1500)
 	if err != nil {
 		return "", err
 	}
 	if text == "" {
 		return "", errors.New("Diga a prova, o progresso ou o motivo em texto.")
 	}
-	w, err := currentWork(k.db, k.origin.conversation(), k.origin.str("user"))
+	w, err := currentWork(k.db, eventConversation(k.origin), k.origin.Str("user"))
 	if err != nil || w == nil || w.active() == nil {
 		return "", errors.New("Não há trabalho aberto nesta thread.")
 	}
@@ -696,7 +698,7 @@ func (k workDesk) phase(ctx context.Context, in Event) (string, error) {
 // closes a review phase.
 func workReview(db *sql.DB, job int64, e Event) {
 	_ = transaction(db, func(tx *sql.Tx) error {
-		w, err := currentWork(tx, e.conversation(), e.str("user"))
+		w, err := currentWork(tx, eventConversation(e), e.Str("user"))
 		if err != nil || w == nil {
 			return err
 		}

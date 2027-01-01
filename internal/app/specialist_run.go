@@ -9,20 +9,22 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 // desk decides whether a request uses works. Consultations, second opinions
 // and requests that run beside another one never move the work of the thread.
 func (a *attempt) desk() *workDesk {
 	j, who := a.j, a.role
-	if who.readOnly || who.tests || j.Consult || j.Parallel || j.Background || a.e.str("user") == "" {
+	if who.readOnly || who.tests || j.Consult || j.Parallel || j.Background || a.e.Str("user") == "" {
 		return nil
 	}
 	access := ""
 	switch {
 	case who.build:
 		access = capBuild
-	case who.guest || a.e.ownerPresent():
+	case who.guest || ownerPresent(a.e):
 		// Someone else with the owner watching gets no more than a reader.
 		access = capRead
 	}
@@ -30,7 +32,7 @@ func (a *attempt) desk() *workDesk {
 }
 
 func (k *workDesk) current() *work {
-	w, err := currentWork(k.db, k.origin.conversation(), k.origin.str("user"))
+	w, err := currentWork(k.db, eventConversation(k.origin), k.origin.Str("user"))
 	if err != nil || w == nil {
 		return nil
 	}
@@ -53,10 +55,10 @@ var scratchPath = regexp.MustCompile(`^(/private)?(/tmp|/var/folders)/|/\.claude
 // refuse keeps a specialist that only reads away from the files of a project.
 // It also notes the call of the independent reviewer.
 func (k *workDesk) refuse(method string, p Event) string {
-	in := providerObject(p["input"])
-	switch p.str("tool_name") {
+	in := base.Map(p["input"])
+	switch p.Str("tool_name") {
 	case "Agent", "Task":
-		if in.str("subagent_type") == reviewAgent {
+		if in.Str("subagent_type") == reviewAgent {
 			workReview(k.db, k.job, k.origin)
 		}
 	case "Edit", "Write", "NotebookEdit":
@@ -64,9 +66,9 @@ func (k *workDesk) refuse(method string, p Event) string {
 		if w == nil || w.touched != k.job || !w.spec.reads {
 			return ""
 		}
-		target := in.str("file_path")
+		target := in.Str("file_path")
 		if target == "" {
-			target = in.str("notebook_path")
+			target = in.Str("notebook_path")
 		}
 		target = filepath.Clean(target)
 		if scratchPath.MatchString(target) || strings.HasPrefix(target, filepath.Clean(os.TempDir())+"/") || outboxWrite(k.root, k.job, method, p) {
@@ -125,7 +127,7 @@ func (a *attempt) workFooter() string {
 	if a.works == nil {
 		return ""
 	}
-	w, err := readWork(a.r.DB, "WHERE conversation=? AND requester=? AND touched=? ORDER BY CASE WHEN status IN ('done','stopped') THEN 1 ELSE 0 END,id DESC LIMIT 1", a.e.conversation(), a.e.str("user"), a.j.ID)
+	w, err := readWork(a.r.DB, "WHERE conversation=? AND requester=? AND touched=? ORDER BY CASE WHEN status IN ('done','stopped') THEN 1 ELSE 0 END,id DESC LIMIT 1", eventConversation(a.e), a.e.Str("user"), a.j.ID)
 	if err != nil {
 		return ""
 	}
@@ -191,7 +193,7 @@ var specialistCmd = regexp.MustCompile(`^especialistas?(?: ([a-zà-ú][a-zà-ú0
 
 func specialistCommand(tx *sql.Tx, root string, id int64, e Event, name string) (string, error) {
 	list, problems := specialists(root)
-	w, err := currentWork(tx, e.conversation(), e.str("user"))
+	w, err := currentWork(tx, eventConversation(e), e.Str("user"))
 	if err != nil {
 		return "", err
 	}
@@ -224,12 +226,12 @@ func specialistCommand(tx *sql.Tx, root string, id int64, e Event, name string) 
 	if !ok {
 		return "Não conheço o especialista " + name + ". Envie especialistas para ver a lista.", nil
 	}
-	if e.str("thread_ts") == "" || e.str("thread_ts") == e.str("ts") {
+	if e.Str("thread_ts") == "" || e.Str("thread_ts") == e.Str("ts") {
 		return "Envie especialista " + name + " dentro da thread do trabalho.", nil
 	}
 	switch {
 	case w == nil:
-		_, err = createWork(tx, e.conversation(), e.str("user"), id, 0, "", s)
+		_, err = createWork(tx, eventConversation(e), e.Str("user"), id, 0, "", s)
 	case w.name == name:
 		return "Este trabalho já está com o especialista " + name + ".", nil
 	default:

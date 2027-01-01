@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"murilinho/internal/base"
 )
 
 // The profile holds private files and, as in real use, a repository.
@@ -204,14 +206,14 @@ func TestTalkCommandAndButton(t *testing.T) {
 	}
 	for _, k := range []string{"edited", "files", "bot_id"} {
 		bad := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1", "thread_ts": "1", k: "x"}
-		if say(bad, "conversa"); talkUntil(db, e.conversation()) != 0 {
+		if say(bad, "conversa"); talkUntil(db, eventConversation(e)) != 0 {
 			t.Fatal("released by", k)
 		}
 	}
-	if out := say(e, "conversa"); !strings.Contains(out, "daqui para frente") || talkUntil(db, e.conversation()) == 0 || !strings.Contains(say(e, "status"), "está liberada") {
+	if out := say(e, "conversa"); !strings.Contains(out, "daqui para frente") || talkUntil(db, eventConversation(e)) == 0 || !strings.Contains(say(e, "status"), "está liberada") {
 		t.Fatal(out)
 	}
-	if say(e, "encerrar"); talkUntil(db, e.conversation()) != 0 {
+	if say(e, "encerrar"); talkUntil(db, eventConversation(e)) != 0 {
 		t.Fatal("not ended")
 	}
 	for text, want := range map[string]string{"liberar conversa": "talk", "liberar encerrar": "talk", "liberação status": "talk", "liberar": "talk", "liberar acesso do joão": "", "libera o deploy": ""} {
@@ -219,11 +221,11 @@ func TestTalkCommandAndButton(t *testing.T) {
 			t.Error(text, key)
 		}
 	}
-	if n := len(slackItems(approvalBlocks("x", "", 1, true, true)[1]["elements"])); n != 4 {
+	if n := len(base.Items(approvalBlocks("x", "", 1, true, true)[1]["elements"])); n != 4 {
 		t.Fatal(n)
 	}
-	for _, b := range slackItems(approvalBlocks("x", "", 1, false, true)[1]["elements"]) {
-		if panelIn(b.str("action_id"), "approval_run", "approval_talk") {
+	for _, b := range base.Items(approvalBlocks("x", "", 1, false, true)[1]["elements"]) {
+		if panelIn(b.Str("action_id"), "approval_run", "approval_talk") {
 			t.Fatal("a reader never releases more than one action")
 		}
 	}

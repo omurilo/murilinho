@@ -3,18 +3,19 @@ package app
 import (
 	"database/sql"
 	"fmt"
-	"murilinho/internal/base"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 func recordProject(tx *sql.Tx, e Event, id int64, h Event) error {
 	ref := obj(e["_reference"])
-	if !slackOwnerRequest(e) || e.str("channel") != botDM || ref.str("kind") != "memória" || h.str("outcome") != "completed" {
+	if !slackOwnerRequest(e) || e.Str("channel") != botDM || ref.Str("kind") != "memória" || h.Str("outcome") != "completed" {
 		return nil
 	}
 	facts := slackCopy(h, "summary", "decisions", "references", "pending", "completed")
 	_, err := tx.Exec(`INSERT OR REPLACE INTO agent_project_history
- SELECT ?,name,source,? FROM agent_notes WHERE kind='memória' AND name=? AND source=? AND body<>''`, id, jsonText(facts), ref.str("name"), panelNum(ref["source"]))
+ SELECT ?,name,source,? FROM agent_notes WHERE kind='memória' AND name=? AND source=? AND body<>''`, id, base.JSON(facts), ref.Str("name"), panelNum(ref["source"]))
 	return err
 }
 func projectFacts(tx *sql.Tx, name string, origin int64) ([]Event, error) {
@@ -30,7 +31,7 @@ func projectFacts(tx *sql.Tx, name string, origin int64) ([]Event, error) {
 		if err := rows.Scan(&job, &raw); err != nil {
 			return nil, err
 		}
-		result = append(result, Event{"pedido": job, "registro": panelDecode(raw)})
+		result = append(result, Event{"pedido": job, "registro": base.Parse(raw)})
 	}
 	return result, rows.Err()
 }
@@ -100,7 +101,7 @@ func (r Runtime) livePlan(id, run int64, stage string) Event {
 	if rows.Err() != nil || len(groups) == 0 {
 		return plan
 	}
-	tasks := slackItems(plan["tasks"])
+	tasks := base.Items(plan["tasks"])
 	list := []Event{tasks[0]}
 	for i := len(groups) - 1; i >= 0; i-- {
 		g := groups[i]
@@ -133,7 +134,7 @@ func feedbackHint(tx *sql.Tx, id int64, rate string) string {
 	if tx.QueryRow("SELECT state_json FROM shared_handoffs WHERE job_id=?", id).Scan(&raw) != nil {
 		return ""
 	}
-	h := panelDecode(raw)
+	h := base.Parse(raw)
 	if rate == "agent_down" {
 		return "preferência revisao = explicite premissas e destaque o que ainda precisa ser confirmado"
 	}

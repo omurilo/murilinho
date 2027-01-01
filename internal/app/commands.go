@@ -3,12 +3,13 @@ package app
 import (
 	"database/sql"
 	"fmt"
-	"murilinho/internal/base"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 const maxWorkers = 1<<31 - 1
@@ -31,27 +32,27 @@ func getConf(tx *sql.Tx, k, def string) string {
 	return s
 }
 func command(tx *sql.Tx, id int64, e Event) (string, error) {
-	action, reason := e.decision()
+	action, reason := eventDecision(e)
 	if action == "local" {
 		if reason == "greeting" {
 			return "oi! pode mandar o pedido.", nil
 		}
 		return "oi! como posso ajudar?", nil
 	}
-	if e.str("kind") != "request" || e.str("user") != owner {
+	if e.Str("kind") != "request" || e.Str("user") != owner {
 		return delegatedCommand(tx, id, e)
 	}
 	if reply, err := agentCommand(tx, id, e); err != nil || reply != "" {
 		return reply, err
 	}
-	text := strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))
+	text := strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.Str("text")), "")))
 	keyType, m := matchCommand(text)
 	if keyType == "approval" {
-		return slackDecision(tx, e, e.key())
+		return slackDecision(tx, e, eventKey(e))
 	}
 	switch keyType {
 	case "updates":
-		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+		if !slackOwnerRequest(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		root, err := os.Getwd()
@@ -60,38 +61,38 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		}
 		return updateCommand(tx, root, text)
 	case "permission":
-		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+		if !slackOwnerRequest(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		return setPermission(tx, m[1])
 	case "gate":
-		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+		if !slackOwnerRequest(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		return setGate(tx, m[1])
 	case "sites":
-		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+		if !slackOwnerRequest(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		return setSites(tx, m)
 	case "talk":
 		return talkCommand(tx, id, e, m[1])
 	case "approval_ttl":
-		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+		if !slackOwnerRequest(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		return setApprovalTTL(tx, m[1])
 	case "access":
-		if !slackOwnerRequest(e) || !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") || e.has("subtype") || e.has("edited") || e.has("_review_resume") {
+		if !slackOwnerRequest(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
-		return accessCommand(tx, m, e.key())
+		return accessCommand(tx, m, eventKey(e))
 	case "work":
 		return workCommand(tx, e, m)
 	case "tunnel":
 		return "O túnel só pode ser controlado na DM do bot ou no canal de trabalho. Envie o comando por lá, sem anexos.", nil
 	case "help":
-		if !ownerHome(e.str("channel")) || e.has("files") || e.has("attachments") {
+		if !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") {
 			return "Os comandos ficam na DM do bot ou no canal de trabalho. Envie ajuda por lá.", nil
 		}
 		reply, _ := commandMenu(0)
@@ -154,7 +155,7 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 		_, err := tx.Exec("UPDATE jobs SET status='local_tunnel' WHERE id=? AND status='pending'", id)
 		return err
 	}
-	if key, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.str("text")), "")))); key == "quota" && slackOwnerRequest(e) && ownerHome(e.str("channel")) {
+	if key, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.Str("text")), "")))); key == "quota" && slackOwnerRequest(e) && ownerHome(e.Str("channel")) {
 		_, err := tx.Exec("UPDATE jobs SET status='local_quota' WHERE id=? AND status='pending'", id)
 		return err
 	}
@@ -167,9 +168,9 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 		_, err = tx.Exec("UPDATE jobs SET status='ready',response=? WHERE id=?", reply, id)
 		return err
 	}
-	if slackOwnerRequest(e) && e.str("channel") == botDM && e.has("_peer") {
+	if slackOwnerRequest(e) && e.Str("channel") == botDM && e.Has("_peer") {
 		result, err := tx.Exec(`UPDATE jobs SET motor=(SELECT CASE motor WHEN 'claude' THEN 'codex' ELSE 'claude' END FROM jobs WHERE id=?1)
- WHERE id=?2 AND EXISTS(SELECT 1 FROM jobs WHERE id=?1 AND status='done' AND conversation=?3 AND json_extract(event,'$.user')=?4 AND kind='request')`, e.str("_peer"), id, e.conversation(), owner)
+ WHERE id=?2 AND EXISTS(SELECT 1 FROM jobs WHERE id=?1 AND status='done' AND conversation=?3 AND json_extract(event,'$.user')=?4 AND kind='request')`, e.Str("_peer"), id, eventConversation(e), owner)
 		if err != nil {
 			return err
 		}
@@ -182,10 +183,10 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 	if err := tx.QueryRow("SELECT coalesce(motor,'') FROM jobs WHERE id=?", id).Scan(&motor); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("UPDATE jobs SET model=? WHERE id=?", topicModel(tx, e.conversation(), motor), id); err != nil {
+	if _, err := tx.Exec("UPDATE jobs SET model=? WHERE id=?", topicModel(tx, eventConversation(e), motor), id); err != nil {
 		return err
 	}
-	if e.independent() {
+	if isIndependent(e) {
 		return delegateRead(tx, id, stamp)
 	}
 	if standaloneAgentEvent(e) {
@@ -223,7 +224,7 @@ func steer(tx *sql.Tx, id int64, e Event, kind, model string) error {
 			return err
 		}
 	}
-	_, err = tx.Exec("INSERT INTO steering_messages VALUES(?,?,?,?,?,'pending',?,?)", clientMessageID(e.key()), parent, id, kind, model, now, now)
+	_, err = tx.Exec("INSERT INTO steering_messages VALUES(?,?,?,?,?,'pending',?,?)", clientMessageID(eventKey(e)), parent, id, kind, model, now, now)
 	return err
 }
 func controls(db *sql.DB, parent int64) []Event {
@@ -243,9 +244,9 @@ func controls(db *sql.DB, parent int64) []Event {
 		if !ok {
 			continue
 		}
-		text := base.SafeText(e.str("text"), 12000)
-		if e.has("files") || e.has("attachments") {
-			text += "\nAnexos: " + base.SafeText(jsonText([]any{e["files"], e["attachments"]}), 2500)
+		text := base.SafeText(e.Str("text"), 12000)
+		if e.Has("files") || e.Has("attachments") {
+			text += "\nAnexos: " + base.SafeText(base.JSON([]any{e["files"], e["attachments"]}), 2500)
 		}
 		out = append(out, Event{"id": id, "kind": kind, "model": model, "text": text})
 	}

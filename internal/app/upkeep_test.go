@@ -4,12 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"murilinho/internal/base"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func upkeepFixture(t *testing.T) (*sql.DB, string) {

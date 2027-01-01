@@ -3,12 +3,13 @@ package app
 import (
 	"context"
 	"fmt"
-	"murilinho/internal/base"
 	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestDaemonOwnership(t *testing.T) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -14,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func handoverStore(t *testing.T) (string, *sql.DB) {
@@ -36,7 +37,7 @@ func handoverStore(t *testing.T) (string, *sql.DB) {
 func addRequest(t *testing.T, db *sql.DB, id int, status string) {
 	t.Helper()
 	e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": strconv.Itoa(id), "text": "pedido"}
-	if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,status,motor,created,updated,conversation,kind) VALUES(?,?,?,?,'claude',1,1,?,'request')", id, e.key(), jsonText(e), status, e.conversation()); err != nil {
+	if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,status,motor,created,updated,conversation,kind) VALUES(?,?,?,?,'claude',1,1,?,'request')", id, eventKey(e), base.JSON(e), status, eventConversation(e)); err != nil {
 		t.Fatal(err)
 	}
 }

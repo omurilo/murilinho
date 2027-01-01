@@ -3,10 +3,11 @@ package app
 import (
 	"context"
 	"fmt"
-	"murilinho/internal/base"
 	"os"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // A click can meet a busy database. It is tried again for a while and, if it
@@ -17,8 +18,8 @@ const clickAttempts = 4
 
 // decisionButton reports whether a click belongs to approvalClick.
 func decisionButton(p Event) bool {
-	a := slackItems(p["actions"])
-	return p.str("type") == "block_actions" && len(a) == 1 && (strings.HasPrefix(a[0].str("action_id"), "approval_") || a[0].str("action_id") == "run_continue")
+	a := base.Items(p["actions"])
+	return p.Str("type") == "block_actions" && len(a) == 1 && (strings.HasPrefix(a[0].Str("action_id"), "approval_") || a[0].Str("action_id") == "run_continue")
 }
 
 // decide records a click outside the socket loop, so Slack gets its answer at
@@ -49,7 +50,7 @@ func (w *slackWatcher) recordClick(ctx context.Context, p Event) error {
 		cancel()
 		if update != nil {
 			method := "chat.update"
-			if !update.has("text") {
+			if !update.Has("text") {
 				method = "chat.delete"
 			}
 			return send(method, update)
@@ -62,18 +63,18 @@ func (w *slackWatcher) recordClick(ctx context.Context, p Event) error {
 	if a == nil {
 		return nil
 	}
-	msg := slackMap(p["message"])
-	thread := msg.str("thread_ts")
+	msg := base.Map(p["message"])
+	thread := msg.Str("thread_ts")
 	if thread == "" {
-		thread = msg.str("ts")
+		thread = msg.Str("ts")
 	}
-	what := "#" + a.str("value")
-	if a.str("action_id") == "run_continue" {
+	what := "#" + a.Str("value")
+	if a.Str("action_id") == "run_continue" {
 		what = "do pedido " + what
 	} else {
 		what = "da aprovação " + what
 	}
-	if err := send("chat.postMessage", Event{"channel": slackMap(p["channel"]).str("id"), "thread_ts": thread, "text": "⚠️ Não consegui registrar o clique " + what + ", porque o banco demorou a responder. Se os botões ainda estiverem na mensagem, clique de novo."}); err != nil {
+	if err := send("chat.postMessage", Event{"channel": base.Map(p["channel"]).Str("id"), "thread_ts": thread, "text": "⚠️ Não consegui registrar o clique " + what + ", porque o banco demorou a responder. Se os botões ainda estiverem na mensagem, clique de novo."}); err != nil {
 		return fmt.Errorf("não registrado, e o aviso falhou: %w", err)
 	}
 	return fmt.Errorf("não registrado após %d tentativas", clickAttempts)

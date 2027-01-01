@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 type sentCall struct {
@@ -179,7 +181,7 @@ func TestMessageNotice(t *testing.T) {
 	if messageMention(p) != "Destino: <@UMARIA001>" || messageMention(Event{"target": "CGERAL0001"}) != "Destino: <#CGERAL0001>" || messageMention(Event{"target": "x> <!here"}) != "" {
 		t.Fatal("mention")
 	}
-	if blocks := approvalBlocks(msg, messageMention(p), 9, true, true); len(blocks) != 3 || slackMap(blocks[1]["text"])["type"] != "mrkdwn" {
+	if blocks := approvalBlocks(msg, messageMention(p), 9, true, true); len(blocks) != 3 || base.Map(blocks[1]["text"])["type"] != "mrkdwn" {
 		t.Fatal(blocks)
 	}
 	if !messageTool(claudeTool, "mcp__"+messageServer+"__"+messageSend) || messageTool(claudeTool, "mcp__outro__"+messageSend) || messageTool(claudeTool, "mcp__"+messageServer+"__apagar") || messageTool(codexCommand, "mcp__"+messageServer+"__"+messageSend) {
@@ -227,12 +229,12 @@ func TestMessageRelay(t *testing.T) {
 		if err := reader.Decode(&v); err != nil || v["id"] != method {
 			t.Fatal(v, err)
 		}
-		return providerObject(v["result"])
+		return base.Map(v["result"])
 	}
 	if r := ask("initialize", Event{"protocolVersion": "2025-06-18"}); r["protocolVersion"] != "2025-06-18" {
 		t.Fatal(r)
 	}
-	if r := ask("tools/list", nil); len(slackItems(r["tools"])) != 10 {
+	if r := ask("tools/list", nil); len(base.Items(r["tools"])) != 10 {
 		t.Fatal(r)
 	}
 	r := ask("tools/call", Event{"name": messageSend, "arguments": Event{"destino": "CGERAL0001", "texto": "oi"}})
@@ -248,7 +250,7 @@ func TestMessageRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	line := jsonText(Event{"id": 1, "method": "tools/call", "params": Event{"name": messageSend, "arguments": Event{"destino": "CGERAL0001", "texto": "oi"}}}) + "\n"
+	line := base.JSON(Event{"id": 1, "method": "tools/call", "params": Event{"name": messageSend, "arguments": Event{"destino": "CGERAL0001", "texto": "oi"}}}) + "\n"
 	in2, feed2 := io.Pipe()
 	go func() { _, _ = io.WriteString(feed2, line); time.Sleep(300 * time.Millisecond); feed2.Close() }()
 	if err := serveMessages(ctx, m.db, 5, false, in2, &buf); err != nil || !strings.Contains(buf.String(), "já terminou") || len(posts(*calls)) != 1 {
@@ -258,23 +260,23 @@ func TestMessageRelay(t *testing.T) {
 
 func TestMessageToolWiring(t *testing.T) {
 	yes := func(string, Event) bool { return true }
-	base := ProviderRequest{Motor: "claude", Approve: yes, Messages: []string{"bin", "mcp", "/perfil", "5"}}
-	if args := strings.Join(providerArgs(base), " "); !strings.Contains(args, `--mcp-config {"mcpServers":{"`+messageServer) {
+	req := ProviderRequest{Motor: "claude", Approve: yes, Messages: []string{"bin", "mcp", "/perfil", "5"}}
+	if args := strings.Join(providerArgs(req), " "); !strings.Contains(args, `--mcp-config {"mcpServers":{"`+messageServer) {
 		t.Fatal(args)
 	}
-	for _, r := range []ProviderRequest{{Motor: "claude", ReadOnly: true, Approve: yes, Messages: base.Messages}, {Motor: "claude", Investigation: true, Messages: base.Messages}} {
+	for _, r := range []ProviderRequest{{Motor: "claude", ReadOnly: true, Approve: yes, Messages: req.Messages}, {Motor: "claude", Investigation: true, Messages: req.Messages}} {
 		if strings.Contains(strings.Join(providerArgs(r), " "), messageServer) {
 			t.Error("read-only run received the message tool")
 		}
 	}
 	for _, server := range []string{messageServer, "outro"} {
 		p := fakeProvider(t, "codex")
-		p.request.Messages = base.Messages
+		p.request.Messages = req.Messages
 		p.hook = func(ev Event) {
 			switch {
 			case ev["method"] == "thread/start":
-				servers := providerObject(providerObject(providerObject(ev["params"])["config"])["mcp_servers"])
-				if providerObject(servers[messageServer])["command"] != "bin" {
+				servers := base.Map(base.Map(base.Map(ev["params"])["config"])["mcp_servers"])
+				if base.Map(servers[messageServer])["command"] != "bin" {
 					t.Error("codex config")
 				}
 			case ev["method"] == "turn/start":
@@ -337,7 +339,7 @@ func TestMessageDelete(t *testing.T) {
 	if len(sent) != 1 || sent[0].identity != "bot_token" || sent[0].method != "chat.delete" || sent[0].params["ts"] != "1700000000.000002" || len(sent[0].params) != 2 {
 		t.Fatal(sent)
 	}
-	if len(*asked) != 1 || !(*asked)[0].has("delete") || (*asked)[0].str("as") != "bot" || (*asked)[0].str("text") != "aviso <!here> antigo" {
+	if len(*asked) != 1 || !(*asked)[0].Has("delete") || (*asked)[0].Str("as") != "bot" || (*asked)[0].Str("text") != "aviso <!here> antigo" {
 		t.Fatal(*asked)
 	}
 	label, body := messageNotice((*asked)[0])
@@ -371,7 +373,7 @@ func TestMessageDelete(t *testing.T) {
 
 func TestMessageFile(t *testing.T) {
 	var stored []byte
-	base := fileServer(t, func(w http.ResponseWriter, r *http.Request) { stored, _ = io.ReadAll(r.Body) })
+	server := fileServer(t, func(w http.ResponseWriter, r *http.Request) { stored, _ = io.ReadAll(r.Body) })
 	m, calls, asked := messageFixture(t, modeRisk)
 	m.root = t.TempDir()
 	_, out := jobFiles(m.root, 1)
@@ -389,7 +391,7 @@ func TestMessageFile(t *testing.T) {
 	m.api = func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
 		if method == "files.getUploadURLExternal" {
 			*calls = append(*calls, sentCall{identity, method, Event(p)})
-			return Event{"ok": true, "file_id": "F1", "upload_url": base + "/up"}, nil
+			return Event{"ok": true, "file_id": "F1", "upload_url": server + "/up"}, nil
 		}
 		return inner(ctx, identity, method, p)
 	}
@@ -446,7 +448,7 @@ func TestMessageFile(t *testing.T) {
 	m.api = func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
 		switch method {
 		case "files.getUploadURLExternal":
-			return Event{"ok": true, "file_id": "F1", "upload_url": base + "/up"}, nil
+			return Event{"ok": true, "file_id": "F1", "upload_url": server + "/up"}, nil
 		case "files.completeUploadExternal":
 			return nil, &slackProblem{Code: "not_in_channel"}
 		}
@@ -478,8 +480,8 @@ func TestToolServerProcess(t *testing.T) {
 		if err != nil {
 			t.Fatal(only, err)
 		}
-		tools := slackItems(obj(panelDecode(string(out))["result"])["tools"])
-		names := jsonText(tools)
+		tools := base.Items(obj(base.Parse(string(out))["result"])["tools"])
+		names := base.JSON(tools)
 		if len(tools) != want || strings.Contains(names, `"`+messageSend+`"`) == only || strings.Contains(names, `"`+reminderSet+`"`) == only {
 			t.Fatal(only, len(tools), names)
 		}

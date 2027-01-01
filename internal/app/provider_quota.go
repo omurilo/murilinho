@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os/exec"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // Negative means unavailable, zero means free, a positive value is a Unix reset.
@@ -67,9 +69,9 @@ func codexSession(ctx context.Context, root string, args []string, ask func(*cod
 }
 
 func codexWindows(result Event) Event {
-	selected := providerObject(providerObject(result["rateLimitsByLimitId"])["codex"])
+	selected := base.Map(base.Map(result["rateLimitsByLimitId"])["codex"])
 	if len(selected) == 0 {
-		selected = providerObject(result["rateLimits"])
+		selected = base.Map(result["rateLimits"])
 	}
 	return selected
 }
@@ -88,7 +90,7 @@ func quotaWindows(result Event, now float64) float64 {
 			}
 			return
 		}
-		obj := providerObject(value)
+		obj := base.Map(value)
 		if used, ok := obj["usedPercent"]; ok {
 			switch used.(type) {
 			case float64, int, json.Number:

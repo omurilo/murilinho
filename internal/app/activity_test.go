@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"murilinho/internal/base"
 )
 
 func TestRecordKeepsWorkAndHidesCredentials(t *testing.T) {
@@ -98,36 +100,36 @@ func TestActivityPage(t *testing.T) {
 		if w.Code != want || strings.Contains(w.Body.String(), "plainvalue") || strings.Contains(w.Body.String(), "abc123") {
 			t.Fatal(path, w.Code, w.Body.String())
 		}
-		return panelDecode(w.Body.String())
+		return base.Parse(w.Body.String())
 	}
-	find := func(q string) []Event { return slackItems(get("/api/activity"+q, 200)["items"]) }
+	find := func(q string) []Event { return base.Items(get("/api/activity"+q, 200)["items"]) }
 	all := find("")
-	if len(all) != 6 || all[5].str("label") != "Vou conferir a branch feat/atividade-detalhada-2026" {
+	if len(all) != 6 || all[5].Str("label") != "Vou conferir a branch feat/atividade-detalhada-2026" {
 		t.Fatal(len(all), all)
 	}
 	step := map[string]Event{}
 	for _, i := range all {
-		if i.str("type") == "step" {
-			step[i.str("label")] = get("/api/steps/"+strings.TrimSuffix(panelJSON(i["id"]), ".0"), 200)
+		if i.Str("type") == "step" {
+			step[i.Str("label")] = get("/api/steps/"+strings.TrimSuffix(base.JSON(i["id"]), ".0"), 200)
 		}
 	}
 	pods := step["Bash · Ver os pods"]
-	if pods.str("input") != "kubectl get pods\n" || !strings.Contains(pods.str("output"), "api-1 Running") || !strings.Contains(pods.str("output"), "[imagem não registrada]") || pods.str("status") != "completed" {
+	if pods.Str("input") != "kubectl get pods\n" || !strings.Contains(pods.Str("output"), "api-1 Running") || !strings.Contains(pods.Str("output"), "[imagem não registrada]") || pods.Str("status") != "completed" {
 		t.Fatal(pods)
 	}
-	if s := step["Bash · cat token"]; s.str("input") != "cat token" || s.str("output") != "" || s.str("note") != secretNote {
+	if s := step["Bash · cat token"]; s.Str("input") != "cat token" || s.Str("output") != "" || s.Str("note") != secretNote {
 		t.Fatal(s)
 	}
-	if s := step["Edit · /w/a.go"]; s.str("input") != "/w/a.go\n\n+ x\n+ y" || s.str("output") != "não encontrado" {
+	if s := step["Edit · /w/a.go"]; s.Str("input") != "/w/a.go\n\n+ x\n+ y" || s.Str("output") != "não encontrado" {
 		t.Fatal(s)
 	}
-	if s := step["Resultado de ferramenta"]; s.str("note") != orphanNote {
+	if s := step["Resultado de ferramenta"]; s.Str("note") != orphanNote {
 		t.Fatal(s)
 	}
-	if s := step["claude-in-chrome · computer · type"]; !strings.Contains(s.str("input"), "text: [oculto]") {
+	if s := step["claude-in-chrome · computer · type"]; !strings.Contains(s.Str("input"), "text: [oculto]") {
 		t.Fatal(s)
 	}
-	if f := find("?kind=failed"); len(f) != 1 || f[0].str("label") != "Edit · /w/a.go" {
+	if f := find("?kind=failed"); len(f) != 1 || f[0].Str("label") != "Edit · /w/a.go" {
 		t.Fatal(f)
 	}
 	if f := find("?q=" + url.QueryEscape("GET PODS")); len(f) != 1 {
@@ -136,7 +138,7 @@ func TestActivityPage(t *testing.T) {
 	if len(find("?job=2")) != 0 || len(find("?job=1&kind=message")) != 1 {
 		t.Fatal("job and kind filters")
 	}
-	if f := find("?before=" + panelJSON(all[2]["at"])); len(f) != 3 {
+	if f := find("?before=" + base.JSON(all[2]["at"])); len(f) != 3 {
 		t.Fatal("paging", len(f))
 	}
 	if _, err := db.Exec("UPDATE job_runs SET finished=2 WHERE id=7"); err != nil {
@@ -144,7 +146,7 @@ func TestActivityPage(t *testing.T) {
 	}
 	stuck := 0
 	for _, i := range find("?kind=tool") {
-		if i.str("status") == "interrupted" {
+		if i.Str("status") == "interrupted" {
 			stuck++
 		}
 	}
@@ -152,10 +154,10 @@ func TestActivityPage(t *testing.T) {
 		t.Fatal("a step cut with its run must not look active", stuck)
 	}
 	if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(5,1,?,'provider_command','denied',?,?,'x','x')",
-		panelJSON(Event{"tool": "Bash", "cwd": "/w", "input": Event{"description": "Reiniciar o pod", "command": "kubectl delete pod x\nDB_PASSWORD=abc123"}}), panelNow(), panelNow()); err != nil { // ggignore
+		base.JSON(Event{"tool": "Bash", "cwd": "/w", "input": Event{"description": "Reiniciar o pod", "command": "kubectl delete pod x\nDB_PASSWORD=abc123"}}), panelNow(), panelNow()); err != nil { // ggignore
 		t.Fatal(err)
 	}
-	if f := find("?kind=approval"); len(f) != 1 || f[0].str("label") != "Bash · Reiniciar o pod" || !strings.HasPrefix(f[0].str("detail"), "kubectl delete pod x\n") || f[0].str("status") != "denied" {
+	if f := find("?kind=approval"); len(f) != 1 || f[0].Str("label") != "Bash · Reiniciar o pod" || !strings.HasPrefix(f[0].Str("detail"), "kubectl delete pod x\n") || f[0].Str("status") != "denied" {
 		t.Fatal(f)
 	}
 	get("/api/steps/999", 404)

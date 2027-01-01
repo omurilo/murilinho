@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"murilinho/internal/release"
 	"net/http"
 	"os"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
+	"murilinho/internal/release"
 )
 
 // TestDemoPanel serves the panel of an invented profile, for the pictures of
@@ -71,13 +73,13 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		if user != owner {
 			e["kind"] = "bot_mention"
 		}
-		do("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,model,created,updated) VALUES(?,?,?,?,?,?,'claude','opus',?,?)", n, fmt.Sprint("demo", n), jsonText(e), e.str("kind"), e.conversation(), status, created, created+took)
+		do("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,model,created,updated) VALUES(?,?,?,?,?,?,'claude','opus',?,?)", n, fmt.Sprint("demo", n), base.JSON(e), e.Str("kind"), eventConversation(e), status, created, created+took)
 		var end any
 		if status != "running" && status != "pending" {
 			end = created + 3 + took
 		}
 		if status != "pending" {
-			do("INSERT INTO job_runs(id,job_id,worker,started,heartbeat,finished,stage,usage_json) VALUES(?,?,?,?,?,?,?,?)", n, n, n%8, created+3, now, end, "Executando IA", jsonText(Event{"output_tokens": 900 + int(took)*14, "input_tokens": 40000, "cached_input_tokens": 36000}))
+			do("INSERT INTO job_runs(id,job_id,worker,started,heartbeat,finished,stage,usage_json) VALUES(?,?,?,?,?,?,?,?)", n, n, n%8, created+3, now, end, "Executando IA", base.JSON(Event{"output_tokens": 900 + int(took)*14, "input_tokens": 40000, "cached_input_tokens": 36000}))
 		}
 		return n
 	}
@@ -125,7 +127,7 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		at := now - float64(86400*(i+2))
 		thread := fmt.Sprintf("%.0f.000900", at)
 		job := add(owner, thread, title, "done", at, float64(2400-i*500))
-		do("INSERT INTO shared_handoffs VALUES(?,1,?,'claude',?,?)", botDM+":"+thread, job, at, jsonText(Event{"title": title}))
+		do("INSERT INTO shared_handoffs VALUES(?,1,?,'claude',?,?)", botDM+":"+thread, job, at, base.JSON(Event{"title": title}))
 	}
 
 	// Works in every situation.
@@ -176,7 +178,7 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		"1 falha achada e corrigida: duas renovações ao mesmo tempo",
 		"github.com/exemplo/loja/pull/318, CI verde")
 	do("UPDATE work_phases SET rounds=1 WHERE work_id=? AND pos=2", checkout)
-	do("UPDATE works SET plan_state='guide',plan=? WHERE id=?", jsonText(Event{"resumo": "Renovar o acesso cinco minutos antes de vencer. Pronto quando o carrinho sobrevive à renovação e a suíte passa.", "passos": []string{"Renovar antes do vencimento, em sessao.go", "Impedir duas renovações ao mesmo tempo", "Cobrir os dois casos com teste"}}), checkout)
+	do("UPDATE works SET plan_state='guide',plan=? WHERE id=?", base.JSON(Event{"resumo": "Renovar o acesso cinco minutos antes de vencer. Pronto quando o carrinho sobrevive à renovação e a suíte passa.", "passos": []string{"Renovar antes do vencimento, em sessao.go", "Impedir duas renovações ao mesmo tempo", "Cobrir os dois casos com teste"}}), checkout)
 	_, running := work("investigador", "Achar os erros 403 do aviso de entrega", workRunning, "", 2, 0, 1500, "Só o parceiro de entregas, desde 10h52", "Primeiro erro três minutos depois do deploy do gateway")
 	_, moving := work("operador", "Atualizar o banco nos três ambientes", workRunning, "", 2, 0, 2700, "Testes, homologação e produção, com volta testada", "Backup conferido, sem alertas abertos")
 	do("UPDATE work_phases SET evidence='1 de 3 ambientes' WHERE state='active' AND title='Aplicar e conferir'")
@@ -189,8 +191,8 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 	// One approval waits for the owner.
 	job := add(owner, fmt.Sprintf("%.0f.000200", now-240), "Publica a versão nova da documentação", "running", now-240, 0)
 	do("UPDATE job_runs SET stage='Aguardando aprovação' WHERE id=?", job)
-	auth := do("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(?,?,?,'pending',?,?,?,'provider')", job, jsonText(Event{"tool": "Bash", "input": Event{"command": "make publicar", "description": "Publicar a documentação no endereço público"}}), nativeScope, now-60, now+5340, owner)
-	do("INSERT INTO jobs(event_key,event,kind,status,created,updated) VALUES(?,?,'system_notice','done',?,?)", fmt.Sprint("notice:approval:", auth), jsonText(Event{"channel": "D0EXEMPLO", "delivery_ts": "1798800000.000100"}), now-60, now-60)
+	auth := do("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(?,?,?,'pending',?,?,?,'provider')", job, base.JSON(Event{"tool": "Bash", "input": Event{"command": "make publicar", "description": "Publicar a documentação no endereço público"}}), nativeScope, now-60, now+5340, owner)
+	do("INSERT INTO jobs(event_key,event,kind,status,created,updated) VALUES(?,?,'system_notice','done',?,?)", fmt.Sprint("notice:approval:", auth), base.JSON(Event{"channel": "D0EXEMPLO", "delivery_ts": "1798800000.000100"}), now-60, now-60)
 
 	for _, g := range []struct {
 		user, capability string
@@ -205,7 +207,7 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		do("INSERT INTO access_audit(at,action,user,capability,source) VALUES(?,'use',?,?,'x')", now-9000, g.user, g.capability)
 	}
 	for i, text := range []string{"Conferir se a importação da madrugada terminou", "Cobrar o Caio sobre os dois achados da revisão", "Lembrar de desligar o ambiente de testes"} {
-		do("INSERT INTO reminders(job_id,event,motor,note,due,status,created) VALUES(?,?,'claude',?,?,'pending',?)", job, jsonText(Event{"channel": botDM, "ts": "1798800000.000100", "text": text}), text, float64(today.Truncate(time.Hour).Unix())+float64(i+2)*40000, now)
+		do("INSERT INTO reminders(job_id,event,motor,note,due,status,created) VALUES(?,?,'claude',?,?,'pending',?)", job, base.JSON(Event{"channel": botDM, "ts": "1798800000.000100", "text": text}), text, float64(today.Truncate(time.Hour).Unix())+float64(i+2)*40000, now)
 	}
 	do("INSERT INTO agent_watches(job,url,thread,next,expires,state) VALUES(900,'https://github.com/exemplo/loja/pull/318','1798800000.000100',?,?,'CI passou')", now, now+60000)
 }

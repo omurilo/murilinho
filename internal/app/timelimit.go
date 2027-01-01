@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"strconv"
+
+	"murilinho/internal/base"
 )
 
 // A request that ran out of time is not a failure of what it was doing. It
@@ -34,13 +36,13 @@ func continueBlocks(text string, job int64) []Event {
 // asked for approval before asks again.
 func continueClick(ctx context.Context, db *sql.DB, p Event) Event {
 	a, user := slackButton(p)
-	channel, ts := slackMap(p["channel"]).str("id"), slackMap(p["container"]).str("message_ts")
-	if a == nil || db == nil || user != owner || !ownerHome(channel) || a.str("action_id") != "run_continue" {
+	channel, ts := base.Map(p["channel"]).Str("id"), base.Map(p["container"]).Str("message_ts")
+	if a == nil || db == nil || user != owner || !ownerHome(channel) || a.Str("action_id") != "run_continue" {
 		return nil
 	}
-	v := a.str("value")
+	v := a.Str("value")
 	id, err := strconv.ParseInt(v, 10, 64)
-	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != v || a.str("block_id") != "continue_"+v {
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != v || a.Str("block_id") != "continue_"+v {
 		return nil
 	}
 	tx, err := db.BeginTx(ctx, nil)
@@ -53,13 +55,13 @@ func continueClick(ctx context.Context, db *sql.DB, p Event) Event {
 		return nil
 	}
 	job, err := panelOne(tx, "SELECT * FROM jobs WHERE id=?", id)
-	if err != nil || job == nil || !panelOwner(panelDecode(job.str("event"))) {
+	if err != nil || job == nil || !panelOwner(base.Parse(job.Str("event"))) {
 		return nil
 	}
 	reply := func(text string) Event {
 		return Event{"channel": channel, "ts": ts, "text": text, "blocks": []Event{}}
 	}
-	if !last || job.str("status") != "needs_review" || job.str("error") != causeTime {
+	if !last || job.Str("status") != "needs_review" || job.Str("error") != causeTime {
 		return reply(fmt.Sprintf("O pedido #%d já andou ou foi encerrado.", id))
 	}
 	var run int64

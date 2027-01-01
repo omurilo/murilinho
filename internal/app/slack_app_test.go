@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"murilinho/internal/base"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -12,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"murilinho/internal/base"
 )
 
 func fakeSlackAPI(t *testing.T, fn func(method string, r *http.Request) (Event, string)) {
@@ -28,17 +29,17 @@ func fakeSlackAPI(t *testing.T, fn func(method string, r *http.Request) (Event, 
 
 func TestManifestCoversCode(t *testing.T) {
 	m, err := appManifest("Meu Bot")
-	if err != nil || slackMap(m["display_information"]).str("name") != "Meu Bot" {
+	if err != nil || base.Map(m["display_information"]).Str("name") != "Meu Bot" {
 		t.Fatal(err)
 	}
 	if _, err = appManifest(strings.Repeat("x", 36)); err == nil {
 		t.Fatal("name too long")
 	}
-	features := slackMap(m["features"])
-	if features.has("assistant_view") || slackMap(features["agent_view"]).str("agent_description") == "" {
+	features := base.Map(m["features"])
+	if features.Has("assistant_view") || base.Map(features["agent_view"]).Str("agent_description") == "" {
 		t.Fatal("new apps require agent_view")
 	}
-	scopes := slackMap(slackMap(m["oauth_config"])["scopes"])
+	scopes := base.Map(base.Map(m["oauth_config"])["scopes"])
 	for _, v := range []string{"channels:read", "groups:read", "users:read", "reactions:write", "chat:write"} {
 		if !slices.Contains(stringList(scopes["bot"]), v) {
 			t.Error("missing", v)
@@ -51,7 +52,7 @@ func TestManifestCoversCode(t *testing.T) {
 		}
 	}
 	u, err := url.Parse(manifestLink(m))
-	if err != nil || u.Host != "api.slack.com" || u.Query().Get("new_app") != "1" || panelDecode(u.Query().Get("manifest_json")) == nil {
+	if err != nil || u.Host != "api.slack.com" || u.Query().Get("new_app") != "1" || base.Parse(u.Query().Get("manifest_json")) == nil {
 		t.Fatal(u, err)
 	}
 }
@@ -65,7 +66,7 @@ func TestCreateApp(t *testing.T) {
 		if method != "apps.manifest.create" || r.Header.Get("Authorization") != "Bearer "+credential || r.FormValue("generate_app_token") != "true" || r.URL.RawQuery != "" {
 			t.Error(method, r.URL)
 		}
-		if slackMap(panelDecode(r.FormValue("manifest"))["settings"])["socket_mode_enabled"] != true {
+		if base.Map(base.Parse(r.FormValue("manifest"))["settings"])["socket_mode_enabled"] != true {
 			t.Error("Socket Mode")
 		}
 		return reply, ""
@@ -114,7 +115,7 @@ func TestUpdateAppOnlyAdds(t *testing.T) {
 		if method == "apps.manifest.export" {
 			return Event{"ok": true, "manifest": current()}, ""
 		}
-		sent = panelDecode(r.FormValue("manifest"))
+		sent = base.Parse(r.FormValue("manifest"))
 		return Event{"ok": true, "app_id": "A0ATUAL123"}, ""
 	})
 	ctx := context.Background()
@@ -128,9 +129,9 @@ func TestUpdateAppOnlyAdds(t *testing.T) {
 	if slices.Contains(added, "escopo do bot chat:write") || !slices.Contains(added, "escopo do bot groups:read") || !slices.Contains(added, "evento message.groups") {
 		t.Fatal(added)
 	}
-	features, oauth := slackMap(sent["features"]), slackMap(sent["oauth_config"])
-	scopes := slackMap(oauth["scopes"])
-	if slackMap(features["assistant_view"]).str("assistant_description") != "antiga" || features.has("agent_view") || !features.has("shortcuts") || len(stringList(oauth["redirect_urls"])) != 1 || slackMap(sent["settings"])["org_deploy_enabled"] != true || slackMap(sent["display_information"]).str("name") != "Existente" {
+	features, oauth := base.Map(sent["features"]), base.Map(sent["oauth_config"])
+	scopes := base.Map(oauth["scopes"])
+	if base.Map(features["assistant_view"]).Str("assistant_description") != "antiga" || features.Has("agent_view") || !features.Has("shortcuts") || len(stringList(oauth["redirect_urls"])) != 1 || base.Map(sent["settings"])["org_deploy_enabled"] != true || base.Map(sent["display_information"]).Str("name") != "Existente" {
 		t.Fatal("lost configuration", sent)
 	}
 	if !slices.Contains(stringList(scopes["bot"]), "files:write") || !slices.Contains(stringList(scopes["user"]), "usergroups:read") {
@@ -152,7 +153,7 @@ func TestMissingScopes(t *testing.T) {
 		}
 	}
 	m, _ := appManifest("")
-	need := slackMap(slackMap(m["oauth_config"])["scopes"])
+	need := base.Map(base.Map(m["oauth_config"])["scopes"])
 	fakeSlackAPI(t, func(_ string, r *http.Request) (Event, string) {
 		if r.Header.Get("Authorization") == "Bearer bot" {
 			return Event{"ok": true}, strings.Join(stringList(need["bot"])[1:], ", ")

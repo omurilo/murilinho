@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"murilinho/internal/base"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // In a released conversation the evaluator decides about commands. The rules of
@@ -48,7 +49,7 @@ func askedVerdict(raw []byte) (bool, error) {
 	if json.Unmarshal(raw, &out) != nil || out["is_error"] == true {
 		return false, errors.New("pedido: resposta inválida")
 	}
-	switch strings.Trim(strings.TrimSpace(out.str("result")), ".*`") {
+	switch strings.Trim(strings.TrimSpace(out.Str("result")), ".*`") {
 	case "ASKED":
 		return true, nil
 	case "ASK":
@@ -62,7 +63,7 @@ func askedVerdict(raw []byte) (bool, error) {
 // messages belong to other people and stay out.
 func (g *commandGate) ownWords(events []Event, conversation string) (said []string, previous string) {
 	add := func(e Event) {
-		if s := strings.TrimSpace(base.SafeText(e.str("text"), 4000)); s != "" && slackOwnerRequest(e) {
+		if s := strings.TrimSpace(base.SafeText(e.Str("text"), 4000)); s != "" && slackOwnerRequest(e) {
 			said = append(said, s)
 		}
 	}
@@ -75,7 +76,7 @@ func (g *commandGate) ownWords(events []Event, conversation string) (said []stri
 		for rows.Next() {
 			var raw string
 			if rows.Scan(&raw) == nil {
-				add(panelDecode(raw))
+				add(base.Parse(raw))
 			}
 		}
 	}
@@ -95,14 +96,14 @@ func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, 
 	if command == "" {
 		return len(held) == 0
 	}
-	if in := providerObject(p["input"]); in.has("dangerouslyDisableSandbox") || p.has("additionalPermissions") || p.has("networkApprovalContext") {
+	if in := base.Map(p["input"]); in.Has("dangerouslyDisableSandbox") || p.Has("additionalPermissions") || p.Has("networkApprovalContext") {
 		return false
 	}
 	if label, _ := nativeDetails(method, p); label == "" {
 		return false
 	}
 	if !gateOn(g.db) {
-		return quiet && !needsReading(p.str("cwd"), command)
+		return quiet && !needsReading(p.Str("cwd"), command)
 	}
 	g.check(ctx, method, p)
 	verdict := g.last(method, p)
@@ -120,7 +121,7 @@ func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, 
 			return false
 		}
 		start := time.Now()
-		read, _ := withScripts(p.str("cwd"), command)
+		read, _ := withScripts(p.Str("cwd"), command)
 		again, err := g.confirm(ctx, g.root, read)
 		if err != nil {
 			return false
@@ -142,7 +143,7 @@ func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, 
 	if len(said) == 0 {
 		return false
 	}
-	ok, err := askedClassify(ctx, g.motor, jsonText(Event{"owner_messages": said, "previous_reply": previous, "command": command}))
+	ok, err := askedClassify(ctx, g.motor, base.JSON(Event{"owner_messages": said, "previous_reply": previous, "command": command}))
 	if err != nil || !ok {
 		return false
 	}

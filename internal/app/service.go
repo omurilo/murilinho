@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
-	"murilinho/internal/escuta"
 	"net"
 	"os"
 	"os/signal"
@@ -18,6 +16,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"murilinho/internal/base"
+	"murilinho/internal/escuta"
 )
 
 func recoverJobs(db *sql.DB) error {
@@ -59,7 +60,7 @@ func interruptJobs(tx *sql.Tx, match string) error {
 	}
 	for _, v := range rows {
 		id := panelNum(v["id"])
-		e := panelDecode(v.str("event"))
+		e := base.Parse(v.Str("event"))
 		if _, err = tx.Exec("UPDATE jobs SET status='needs_review',error='restart_resume',updated=? WHERE id=?", now, id); err != nil {
 			return err
 		}
@@ -321,7 +322,7 @@ func validateIdentity(ctx context.Context, root string, db *sql.DB) error {
 	}
 	u, err := s.UserRead(ctx, "auth.test", nil)
 	var key string
-	if err != nil || u.has("bot_id") || !bot.has("bot_id") || slackTeam != u.str("team_id") || u.str("user_id") != owner || bot.str("user_id") != botUser || bot.str("team_id") != u.str("team_id") || db.QueryRow("SELECT value FROM config WHERE key='go_identity'").Scan(&key) != nil || key != slackTeam+":"+owner+":"+botUser+":"+botDM {
+	if err != nil || u.Has("bot_id") || !bot.Has("bot_id") || slackTeam != u.Str("team_id") || u.Str("user_id") != owner || bot.Str("user_id") != botUser || bot.Str("team_id") != u.Str("team_id") || db.QueryRow("SELECT value FROM config WHERE key='go_identity'").Scan(&key) != nil || key != slackTeam+":"+owner+":"+botUser+":"+botDM {
 		return errors.New("identidade incompatível com a base local")
 	}
 	return nil
@@ -338,7 +339,7 @@ func dmContext(ctx context.Context, db *sql.DB, s Slack, args []string) error {
 	if json.Unmarshal([]byte(raw), &e) != nil || json.Unmarshal([]byte(args[1]), &page) != nil || !slackPersonal(e) {
 		return errors.New("pedido de DM inválido")
 	}
-	result, err := s.DMPage(ctx, e, page.str("cursor"), page.str("boundary"))
+	result, err := s.DMPage(ctx, e, page.Str("cursor"), page.Str("boundary"))
 	if err != nil {
 		return err
 	}

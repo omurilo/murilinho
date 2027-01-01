@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestClaudeNativeFlow(t *testing.T) {
@@ -42,11 +44,11 @@ func TestClaudeNativeFlow(t *testing.T) {
 			if len(p.sent) != 2 || p.sent[1]["type"] != "control_response" {
 				t.Fatal("incorrect request count")
 			}
-			reply := providerObject(p.sent[1]["response"])
+			reply := base.Map(p.sent[1]["response"])
 			if reply["request_id"] != "r1" {
 				t.Fatal("correlation")
 			}
-			res := providerObject(reply["response"])
+			res := base.Map(reply["response"])
 			if mode == "allow" {
 				if err != nil || p.answer != "continued" || !reflect.DeepEqual(res, Event{"behavior": "allow", "updatedInput": input}) {
 					t.Fatal("failed continuation", err)
@@ -64,7 +66,7 @@ func TestClaudeNativeFlow(t *testing.T) {
 func TestCodexFilePrompt(t *testing.T) {
 	p := fakeProvider(t, "codex")
 	p.request.Approve = func(method string, r Event) bool {
-		return method == codexFile && len(slackItems(r["changes"])) == 1
+		return method == codexFile && len(base.Items(r["changes"])) == 1
 	}
 	p.hook = func(ev Event) {
 		if ev["method"] == "turn/start" {
@@ -105,7 +107,7 @@ func TestNativeSlackButtons(t *testing.T) {
 				place = workTest
 				useWork(t, workTest)
 				e["channel"], e["thread_ts"] = workTest, "8.1"
-				if _, err := db.Exec("UPDATE jobs SET event=?", panelJSON(e)); err != nil {
+				if _, err := db.Exec("UPDATE jobs SET event=?", base.JSON(e)); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -117,7 +119,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			done := make(chan bool, 1)
 			asked := Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "action", "input": Event{"command": "echo private-action"}}
 			if mode == "cluster" {
-				panelDo(t, db, func(tx *sql.Tx) error { return releaseTalk(tx, e.conversation()) })
+				panelDo(t, db, func(tx *sql.Tx) error { return releaseTalk(tx, eventConversation(e)) })
 				asked["_held"] = []string{heldCluster}
 			}
 			go func() {
@@ -133,7 +135,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			const ts = "1777000000.000001"
 			var button Event
 			ok, err := deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
-				if p.Channel != place || (place != botDM && p.Thread != "8.1") || len(p.Blocks) != 2 || p.Blocks[0].str("type") != "rich_text" || len(p.Plain) != 2 || !strings.Contains(p.Text, "echo private-action") {
+				if p.Channel != place || (place != botDM && p.Thread != "8.1") || len(p.Blocks) != 2 || p.Blocks[0].Str("type") != "rich_text" || len(p.Plain) != 2 || !strings.Contains(p.Text, "echo private-action") {
 					t.Fatal("invalid DM")
 				}
 				index := 0
@@ -145,7 +147,7 @@ func TestNativeSlackButtons(t *testing.T) {
 				case "deny":
 					index = 3
 				}
-				button = slackItems(p.Blocks[1]["elements"])[index]
+				button = base.Items(p.Blocks[1]["elements"])[index]
 				button["block_id"] = p.Blocks[1]["block_id"]
 				button["action_ts"] = fmt.Sprint(panelNow())
 				return Receipt{OK: true, TS: ts}, nil
@@ -155,19 +157,19 @@ func TestNativeSlackButtons(t *testing.T) {
 			}
 			payload := Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": place}, "message": Event{"ts": ts, "user": botUser}, "container": Event{"type": "message", "channel_id": place, "message_ts": ts}, "actions": []Event{button}}
 			for _, k := range []string{"user", "channel", "team", "message", "container", "api_app_id", "actions"} {
-				altered := panelDecode(panelJSON(payload))
+				altered := base.Parse(base.JSON(payload))
 				delete(altered, k)
 				if nativeClick(ctx, db, altered) != nil {
 					t.Fatal("accepted missing", k)
 				}
 			}
-			wrong := panelDecode(panelJSON(payload))
-			slackMap(wrong["user"])["id"] = "NOTOWNER"
+			wrong := base.Parse(base.JSON(payload))
+			base.Map(wrong["user"])["id"] = "NOTOWNER"
 			if nativeClick(ctx, db, wrong) != nil {
 				t.Fatal("accepted wrong user")
 			}
-			elsewhere := panelDecode(panelJSON(payload))
-			slackMap(elsewhere["channel"])["id"], slackMap(elsewhere["container"])["channel_id"] = "C0OUTRO0001", "C0OUTRO0001"
+			elsewhere := base.Parse(base.JSON(payload))
+			base.Map(elsewhere["channel"])["id"], base.Map(elsewhere["container"])["channel_id"] = "C0OUTRO0001", "C0OUTRO0001"
 			if nativeClick(ctx, db, elsewhere) != nil {
 				t.Fatal("accepted wrong channel")
 			}
@@ -181,7 +183,7 @@ func TestNativeSlackButtons(t *testing.T) {
 				t.Fatal(err)
 			}
 			result := nativeClick(ctx, db, payload)
-			if mode == "run" && (result.has("text") || result.str("ts") != ts || result.str("channel") != place) {
+			if mode == "run" && (result.Has("text") || result.Str("ts") != ts || result.Str("channel") != place) {
 				t.Fatal("run approval left a receipt in the thread")
 			}
 			if (result != nil) != panelIn(mode, "grant", "run", "talk", "cluster", "deny") {
@@ -196,7 +198,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			if <-done != panelIn(mode, "grant", "run", "talk", "cluster") {
 				t.Fatal("incorrect provider response")
 			}
-			if (talkUntil(db, e.conversation()) > 0) != panelIn(mode, "talk", "cluster") || clusterReleased(db, e.conversation()) != (mode == "cluster") {
+			if (talkUntil(db, eventConversation(e)) > 0) != panelIn(mode, "talk", "cluster") || clusterReleased(db, eventConversation(e)) != (mode == "cluster") {
 				t.Fatal("conversation grant")
 			}
 			next := Event{"cwd": "/tmp", "input": Event{"command": "touch x"}}

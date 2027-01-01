@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 )
 
 const (
@@ -21,28 +23,28 @@ func nativeDetails(method string, p Event) (string, string) {
 	limit := 0
 	switch method {
 	case messageMethod:
-		if p.str("target") == "" || p.str("text") == "" {
+		if p.Str("target") == "" || p.Str("text") == "" {
 			return "", ""
 		}
 		label, _ = messageNotice(p)
-		raw := panelJSON(p)
+		raw := base.JSON(p)
 		if raw == "" || utf8.RuneCountInString(raw) > nativeLimit {
 			return "", ""
 		}
 		return label, raw
 	case codexCommand:
-		if strings.TrimSpace(p.str("command")) == "" || p.str("cwd") == "" {
+		if strings.TrimSpace(p.Str("command")) == "" || p.Str("cwd") == "" {
 			return "", ""
 		}
 		label = "Codex · comando"
 		detail = Event{"command": p["command"], "cwd": p["cwd"], "reason": p["reason"], "network": p["networkApprovalContext"], "additional_permissions": p["additionalPermissions"]}
 	case codexFile:
-		changes := slackItems(p["changes"])
-		if len(changes) == 0 || p.has("grantRoot") {
+		changes := base.Items(p["changes"])
+		if len(changes) == 0 || p.Has("grantRoot") {
 			return "", ""
 		}
 		for _, change := range changes {
-			if change.str("path") == "" || change.str("diff") == "" {
+			if change.Str("path") == "" || change.Str("diff") == "" {
 				return "", ""
 			}
 		}
@@ -52,18 +54,18 @@ func nativeDetails(method string, p Event) (string, string) {
 		if !claudeRequest(p) {
 			return "", ""
 		}
-		name, input := p.str("tool_name"), providerObject(p["input"])
-		if input.has("dangerouslyDisableSandbox") {
+		name, input := p.Str("tool_name"), base.Map(p["input"])
+		if input.Has("dangerouslyDisableSandbox") {
 			return "", ""
 		}
 		switch name {
 		case "Bash":
 			// Never truncated: the owner must see the whole command.
-			if strings.TrimSpace(input.str("command")) == "" {
+			if strings.TrimSpace(input.Str("command")) == "" {
 				return "", ""
 			}
 		case "Read", "Edit", "Write":
-			if input.str("file_path") == "" {
+			if input.Str("file_path") == "" {
 				return "", ""
 			}
 			limit = nativePreview
@@ -76,7 +78,7 @@ func nativeDetails(method string, p Event) (string, string) {
 		return "", ""
 	}
 	shown, hidden := maskValue("", detail, limit)
-	raw := panelJSON(shown)
+	raw := base.JSON(shown)
 	if raw == "" || utf8.RuneCountInString(raw) > nativeLimit {
 		return "", ""
 	}
@@ -94,7 +96,7 @@ func nativeDetails(method string, p Event) (string, string) {
 
 // Interactive tools need an answer from the terminal, not a permission.
 func claudeRequest(p Event) bool {
-	return p.str("tool_use_id") != "" && p.str("cwd") != "" && p.str("tool_name") != "" && providerObject(p["input"]) != nil && !panelIn(p.str("tool_name"), "AskUserQuestion", "ExitPlanMode", "EnterPlanMode")
+	return p.Str("tool_use_id") != "" && p.Str("cwd") != "" && p.Str("tool_name") != "" && base.Map(p["input"]) != nil && !panelIn(p.Str("tool_name"), "AskUserQuestion", "ExitPlanMode", "EnterPlanMode")
 }
 
 // outOfWay asks the specialist in charge. After too many refusals the owner
@@ -107,10 +109,10 @@ func (s *providerStream) outOfWay(p Event) string {
 }
 
 func (s *providerStream) claudeApproval(ev Event) error {
-	req := providerObject(ev["request"])
+	req := base.Map(ev["request"])
 	reply := Event{"subtype": "error", "request_id": ev["request_id"], "error": "Manual review required"}
 	accepted, refused := false, false
-	if req.str("subtype") == claudeTool && ev.str("request_id") != "" {
+	if req.Str("subtype") == claudeTool && ev.Str("request_id") != "" {
 		reply["subtype"] = "success"
 		delete(reply, "error")
 		message := "Manual review required"
@@ -158,11 +160,11 @@ func (s *providerStream) claudeApproval(ev Event) error {
 
 func (c *codexTransport) matchesApproval(method string, p Event) bool {
 	session, turn := c.session, c.turn
-	if child := c.children[p.str("threadId")]; child != nil {
+	if child := c.children[p.Str("threadId")]; child != nil {
 		// A subagent of this request asks like the request itself.
-		session, turn = p.str("threadId"), child.turn
+		session, turn = p.Str("threadId"), child.turn
 	}
-	if p.has("threadId") && p.str("threadId") != session || p.has("turnId") && p.str("turnId") != turn {
+	if p.Has("threadId") && p.Str("threadId") != session || p.Has("turnId") && p.Str("turnId") != turn {
 		return false
 	}
 	if p["availableDecisions"] != nil {
@@ -178,12 +180,12 @@ func (c *codexTransport) matchesApproval(method string, p Event) bool {
 		}
 	}
 	if method == codexFile {
-		if p.str("turnId") == "" || p.str("threadId") == "" || p.str("itemId") == "" || p.has("grantRoot") {
+		if p.Str("turnId") == "" || p.Str("threadId") == "" || p.Str("itemId") == "" || p.Has("grantRoot") {
 			return false
 		}
-		p["changes"] = c.files[p.str("itemId")]
-		delete(c.files, p.str("itemId"))
-		return len(slackItems(p["changes"])) > 0
+		p["changes"] = c.files[p.Str("itemId")]
+		delete(c.files, p.Str("itemId"))
+		return len(base.Items(p["changes"])) > 0
 	}
 	return true
 }

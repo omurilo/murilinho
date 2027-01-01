@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 type mockProvider struct {
@@ -28,13 +30,13 @@ func fakeProvider(t *testing.T, motor string) *mockProvider {
 	p.request.Ack = func(id, state string) error { p.acks = append(p.acks, id+" "+state); return nil }
 	p.write = func(ev Event) error {
 		p.sent = append(p.sent, ev)
-		switch ev.str("method") {
+		switch ev.Str("method") {
 		case "initialize":
 			p.reply(ev, Event{})
 		case "thread/start", "thread/resume":
 			p.reply(ev, Event{"thread": Event{"id": "existing"}})
 		case "turn/start":
-			p.reply(ev, Event{"turn": Event{"id": providerObject(ev["params"]).str("model")}})
+			p.reply(ev, Event{"turn": Event{"id": base.Map(ev["params"]).Str("model")}})
 		}
 		if p.hook != nil {
 			p.hook(ev)
@@ -59,8 +61,8 @@ func TestProviderResumeAndSteer(t *testing.T) {
 	p.request.Session = "existing"
 	p.request.Controls = func() []Event { return []Event{{"id": "c", "text": "change", "model": "astra"}} }
 	p.hook = func(ev Event) {
-		params := providerObject(ev["params"])
-		switch ev.str("method") {
+		params := base.Map(ev["params"])
+		switch ev.Str("method") {
 		case "thread/start":
 			t.Fatal("restarted session")
 		case "thread/resume":
@@ -68,7 +70,7 @@ func TestProviderResumeAndSteer(t *testing.T) {
 				t.Fatal(params)
 			}
 		case "turn/start":
-			model := params.str("model")
+			model := params.Str("model")
 			if model == "sol" {
 				p.notify("item/started", Event{"item": Event{"type": "commandExecution", "command": "pwd", "exitCode": 0}})
 			} else {
@@ -102,7 +104,7 @@ func TestProviderSteerLost(t *testing.T) {
 	p := fakeProvider(t, "codex")
 	p.request.Controls = func() []Event { return []Event{{"id": "c", "text": "change"}} }
 	p.hook = func(ev Event) {
-		switch ev.str("method") {
+		switch ev.Str("method") {
 		case "turn/start":
 			p.notify("turn/started", Event{})
 		case "turn/steer":
@@ -131,14 +133,14 @@ func TestProviderApprovals(t *testing.T) {
 				return calls == 1
 			}
 			p.hook = func(ev Event) {
-				if ev.str("method") == "thread/start" && mode == "readonly" && providerObject(ev["params"])["sandbox"] != "read-only" {
+				if ev.Str("method") == "thread/start" && mode == "readonly" && base.Map(ev["params"])["sandbox"] != "read-only" {
 					t.Fatal("missing sandbox")
 				}
-				if ev.str("method") == "turn/start" {
+				if ev.Str("method") == "turn/start" {
 					p.incoming <- Event{"method": method, "id": 80, "params": Event{"itemId": "1"}}
 				}
 				if ev["id"] == 80 && mode == "normal" {
-					if providerObject(ev["result"])["decision"] != "accept" {
+					if base.Map(ev["result"])["decision"] != "accept" {
 						t.Fatal(ev)
 					}
 					p.incoming <- Event{"method": method, "id": 81, "params": Event{"itemId": "2"}}
@@ -152,7 +154,7 @@ func TestProviderApprovals(t *testing.T) {
 				if last["error"] == nil {
 					t.Fatal(last)
 				}
-			} else if providerObject(last["result"])["decision"] != "decline" {
+			} else if base.Map(last["result"])["decision"] != "decline" {
 				t.Fatal(last)
 			}
 			if calls != map[string]int{"normal": 2, "panic": 1}[mode] {
@@ -197,7 +199,7 @@ func TestProviderClaude(t *testing.T) {
 			t.Fatal("missing priority")
 		}
 		if first == "" {
-			first = ev.str("uuid")
+			first = ev.Str("uuid")
 			p.incoming <- Event{"type": "system", "subtype": "init", "session_id": "existing"}
 			return
 		}

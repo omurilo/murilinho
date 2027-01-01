@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 type renewCase struct {
@@ -130,8 +132,8 @@ func TestRenewExpiredApproval(t *testing.T) {
 	if len(c.updates) != 1 {
 		t.Fatal("the message must change exactly once", len(c.updates))
 	}
-	shown := panelJSON(c.updates[0])
-	if u := c.updates[0]; u.str("ts") != renewTS || u.str("channel") != botDM || !strings.Contains(shown, "venceu sem resposta") || !strings.Contains(shown, "Renovar pedido") || !strings.Contains(shown, "Pedido #1") {
+	shown := base.JSON(c.updates[0])
+	if u := c.updates[0]; u.Str("ts") != renewTS || u.Str("channel") != botDM || !strings.Contains(shown, "venceu sem resposta") || !strings.Contains(shown, "Renovar pedido") || !strings.Contains(shown, "Pedido #1") {
 		t.Fatal(shown)
 	}
 	for _, gone := range []string{"approval_grant", "approval_run", "approval_deny", "touch um-arquivo", "Expira em"} {
@@ -140,8 +142,8 @@ func TestRenewExpiredApproval(t *testing.T) {
 		}
 	}
 	for _, k := range []string{"user", "channel", "container"} {
-		bad := panelDecode(panelJSON(renewPayload(nil)))
-		slackMap(bad[k])[map[string]string{"user": "id", "channel": "id", "container": "message_ts"}[k]] = "UOUTRA0001"
+		bad := base.Parse(base.JSON(renewPayload(nil)))
+		base.Map(bad[k])[map[string]string{"user": "id", "channel": "id", "container": "message_ts"}[k]] = "UOUTRA0001"
 		if approvalClick(ctx, c.db, bad) != nil {
 			t.Fatal("accepted wrong", k)
 		}
@@ -149,7 +151,7 @@ func TestRenewExpiredApproval(t *testing.T) {
 	if s, _ := c.job(t); s != "needs_review" {
 		t.Fatal("resumed by a refused click")
 	}
-	if r := approvalClick(ctx, c.db, renewPayload(nil)); r == nil || !strings.Contains(r.str("text"), "Pedido renovado") {
+	if r := approvalClick(ctx, c.db, renewPayload(nil)); r == nil || !strings.Contains(r.Str("text"), "Pedido renovado") {
 		t.Fatal(r)
 	}
 	if s, cause := c.job(t); s != "pending" || cause != "review_resume" {
@@ -159,7 +161,7 @@ func TestRenewExpiredApproval(t *testing.T) {
 	if c.count(t, "SELECT count(*) FROM task_authorizations WHERE status IN ('granted','consumed')") != 0 {
 		t.Fatal("renewal granted something")
 	}
-	if r := approvalClick(ctx, c.db, renewPayload(nil)); r == nil || !strings.Contains(r.str("text"), "Não dá para renovar") {
+	if r := approvalClick(ctx, c.db, renewPayload(nil)); r == nil || !strings.Contains(r.Str("text"), "Não dá para renovar") {
 		t.Fatal("second click", r)
 	}
 	c.run(t)
@@ -188,10 +190,10 @@ func TestRenewRefusals(t *testing.T) {
 			if err := c.r.lapse(context.Background(), c.api); err != nil || len(c.updates) != 1 {
 				t.Fatal(err, len(c.updates))
 			}
-			if shown := panelJSON(c.updates[0]); strings.Contains(shown, "approval_") || !strings.Contains(shown, "não vale mais") {
+			if shown := base.JSON(c.updates[0]); strings.Contains(shown, "approval_") || !strings.Contains(shown, "não vale mais") {
 				t.Fatal(shown)
 			}
-			if r := approvalClick(context.Background(), c.db, renewPayload(nil)); !strings.Contains(r.str("text"), "Não dá para renovar") {
+			if r := approvalClick(context.Background(), c.db, renewPayload(nil)); !strings.Contains(r.Str("text"), "Não dá para renovar") {
 				t.Fatal(r)
 			}
 			if after, _ := c.job(t); after != before {
@@ -265,8 +267,8 @@ func TestClaudeLapsedReply(t *testing.T) {
 		var sent Event
 		s := &providerStream{ctx: context.Background(), request: ProviderRequest{Root: "/tmp", Approve: func(string, Event) bool { return false }, Denied: func() string { return map[bool]string{true: lapsedReply}[lapsed] }}, write: func(e Event) error { sent = e; return nil }}
 		err := s.claudeApproval(Event{"request_id": "r", "request": Event{"subtype": claudeTool, "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch x"}}})
-		if err == nil || strings.Contains(panelJSON(sent), "não negou") != lapsed {
-			t.Fatal(lapsed, err, panelJSON(sent))
+		if err == nil || strings.Contains(base.JSON(sent), "não negou") != lapsed {
+			t.Fatal(lapsed, err, base.JSON(sent))
 		}
 	}
 }

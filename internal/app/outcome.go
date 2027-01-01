@@ -5,8 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 // stopCause names why the attempt stops. Empty means a valid answer.
@@ -99,7 +100,7 @@ func (a *attempt) save(tx *sql.Tx, out engineResult, cause, public string, hando
 	if cause != "" {
 		stage = "Execução interrompida"
 	}
-	if _, err := tx.Exec("UPDATE job_runs SET finished=?,heartbeat=?,session_id=nullif(?,''),usage_json=nullif(?,'null'),stage=? WHERE id=?", now, now, sid, jsonText(out.usage), stage, a.run); err != nil {
+	if _, err := tx.Exec("UPDATE job_runs SET finished=?,heartbeat=?,session_id=nullif(?,''),usage_json=nullif(?,'null'),stage=? WHERE id=?", now, now, sid, base.JSON(out.usage), stage, a.run); err != nil {
 		return err
 	}
 	if err := finishControls(tx, j.ID, cause == ""); err != nil {
@@ -144,18 +145,18 @@ func (a *attempt) saveAnswer(tx *sql.Tx, sid, public string, handoff Event, outb
 		return err
 	}
 	if sid != "" && !who.peer && !j.Background && !j.Parallel && !who.guest {
-		if _, err := tx.Exec("INSERT OR REPLACE INTO sessions(conversation,motor,session_id,last_ts) SELECT ?,?,?,coalesce(json_extract(input_events,'$[#-1].ts'),?) FROM jobs WHERE id=?", key, j.Motor, sid, e.str("ts"), j.ID); err != nil {
+		if _, err := tx.Exec("INSERT OR REPLACE INTO sessions(conversation,motor,session_id,last_ts) SELECT ?,?,?,coalesce(json_extract(input_events,'$[#-1].ts'),?) FROM jobs WHERE id=?", key, j.Motor, sid, e.Str("ts"), j.ID); err != nil {
 			return err
 		}
 	}
-	if handoff.str("summary") == "" {
+	if handoff.Str("summary") == "" {
 		handoff["summary"] = base.SafeText(public, 600)
 	}
-	if handoff.str("objective") == "" {
-		handoff["objective"] = base.SafeText(e.str("text"), 300)
+	if handoff.Str("objective") == "" {
+		handoff["objective"] = base.SafeText(e.Str("text"), 300)
 	}
-	outcome := handoff.str("outcome")
-	if _, err := tx.Exec("INSERT INTO shared_handoffs VALUES(?,1,?,?,?,?) ON CONFLICT(conversation) DO UPDATE SET revision=revision+1,job_id=excluded.job_id,writer_motor=excluded.writer_motor,updated=excluded.updated,state_json=json_patch(state_json,excluded.state_json)", key, j.ID, j.Motor, now, jsonText(handoff)); err != nil {
+	outcome := handoff.Str("outcome")
+	if _, err := tx.Exec("INSERT INTO shared_handoffs VALUES(?,1,?,?,?,?) ON CONFLICT(conversation) DO UPDATE SET revision=revision+1,job_id=excluded.job_id,writer_motor=excluded.writer_motor,updated=excluded.updated,state_json=json_patch(state_json,excluded.state_json)", key, j.ID, j.Motor, now, base.JSON(handoff)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec("INSERT OR REPLACE INTO review_outcomes VALUES(?,?)", j.ID, outcome); err != nil {

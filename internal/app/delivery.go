@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // Same UUIDv5 URL namespace as the existing Slack sender. This is a message
@@ -71,18 +73,18 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		return false, err
 	}
 	var event Event
-	if json.Unmarshal(raw, &event) != nil || event.str("channel") == "" || event.str("ts") == "" || body == "" {
+	if json.Unmarshal(raw, &event) != nil || event.Str("channel") == "" || event.Str("ts") == "" || body == "" {
 		if err = quarantine(tx, id, causeDelivery); err != nil {
 			return false, err
 		}
-		if event.str("channel") != "" && event.str("kind") != "system_notice" {
+		if event.Str("channel") != "" && event.Str("kind") != "system_notice" {
 			if err = queueReview(tx, Job{ID: id, Events: []Event{event}}, causeDelivery); err != nil {
 				return false, err
 			}
 		}
 		return false, tx.Commit()
 	}
-	channel, thread := event.destination()
+	channel, thread := eventDestination(event)
 	configNotice := strings.HasPrefix(key, "notice:config:")
 	if configNotice {
 		aid := panelNum(event["config_authorization"])
@@ -90,17 +92,17 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM task_authorizations WHERE id=? AND scope=? AND status='pending' AND expires_at>?)", aid, appScope, clock().Unix()).Scan(&pending); err != nil {
 			return false, err
 		}
-		if !pending || event.str("kind") != "system_notice" || event.str("channel") != botDM || key != fmt.Sprintf("notice:config:%d", aid) {
+		if !pending || event.Str("kind") != "system_notice" || event.Str("channel") != botDM || key != fmt.Sprintf("notice:config:%d", aid) {
 			if _, err = tx.Exec("UPDATE jobs SET status='ignored',error='authorization:inactive',updated=? WHERE id=?", clock().Unix(), id); err != nil {
 				return false, err
 			}
 			return false, tx.Commit()
 		}
 	}
-	private := event.str("kind") == "request" && (strings.HasPrefix(channel, "D") || event.has("_personal_dm")) && channel != botDM
+	private := event.Str("kind") == "request" && (strings.HasPrefix(channel, "D") || event.Has("_personal_dm")) && channel != botDM
 	if private {
 		channel, thread = botDM, ""
-		err = tx.QueryRow("SELECT thread_ts FROM thread_routes WHERE conversation=?", event.conversation()).Scan(&thread)
+		err = tx.QueryRow("SELECT thread_ts FROM thread_routes WHERE conversation=?", eventConversation(event)).Scan(&thread)
 		if err != nil && err != sql.ErrNoRows {
 			return false, err
 		}
@@ -115,42 +117,42 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 			post.Blocks = append(post.Blocks, Event{"type": "section", "text": Event{"type": "plain_text", "text": line}})
 		}
 	}
-	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.str("kind") == "system_notice" && (ownerHome(channel) || event.has("approver")) {
-		post.Blocks = approvalBlocks(body, event.str("approval_target"), aid, !event.has("approver"), !event.has("approval_guest"))
-		if held := event.str("approval_held"); held != "" {
+	if aid := panelNum(event["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && event.Str("kind") == "system_notice" && (ownerHome(channel) || event.Has("approver")) {
+		post.Blocks = approvalBlocks(body, event.Str("approval_target"), aid, !event.Has("approver"), !event.Has("approval_guest"))
+		if held := event.Str("approval_held"); held != "" {
 			heldButtons(post.Blocks, held)
 		}
-		if view := slackMap(event["approval_view"]); view.str("title") != "" {
+		if view := base.Map(event["approval_view"]); view.Str("title") != "" {
 			post.Plain = post.Blocks
 			rest := post.Blocks[1:]
-			if view.str("to") != "" {
+			if view.Str("to") != "" {
 				// The view already names the person, so only the buttons follow.
 				rest = rest[len(rest)-1:]
 			}
 			post.Blocks = append([]Event{viewBlock(view)}, rest...)
 		}
 	}
-	if view := slackMap(event["alert_view"]); view.str("title") != "" && event.str("kind") == "system_notice" {
+	if view := base.Map(event["alert_view"]); view.Str("title") != "" && event.Str("kind") == "system_notice" {
 		post.Blocks = []Event{viewBlock(view)}
 		post.Plain = []Event{{"type": "section", "text": Event{"type": "plain_text", "text": body}}}
 	}
 	menuPost := false
-	if event.has("_menu_click") {
-		post.Text = "*" + event.str("text") + "*\n" + body
+	if event.Has("_menu_click") {
+		post.Text = "*" + event.Str("text") + "*\n" + body
 		post.Blocks = []Event{{"type": "markdown", "text": post.Text}}
 	}
-	if items := slackItems(event["_models"]); len(items) > 0 && ownerHome(channel) && slackOwnerRequest(event) {
+	if items := base.Items(event["_models"]); len(items) > 0 && ownerHome(channel) && slackOwnerRequest(event) {
 		menuPost = true
 		post.Text = body
 		post.Blocks = modelBlocks(id, body, items)
 	}
-	if cmd, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(event.str("text")), "")))); cmd == "help" && slackOwnerRequest(event) {
-		if menu, blocks := commandMenu(id); menu == body && ownerHome(channel) && event.str("channel") == channel {
+	if cmd, _ := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(event.Str("text")), "")))); cmd == "help" && slackOwnerRequest(event) {
+		if menu, blocks := commandMenu(id); menu == body && ownerHome(channel) && event.Str("channel") == channel {
 			menuPost = true
 			post.Blocks = blocks
 		}
 	}
-	if !menuPost && channel == botDM && event.str("channel") == botDM && slackOwnerRequest(event) && state == "ready" {
+	if !menuPost && channel == botDM && event.Str("channel") == botDM && slackOwnerRequest(event) && state == "ready" {
 		var ran bool
 		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM job_runs WHERE job_id=?)", id).Scan(&ran); err != nil {
 			return false, err
@@ -192,11 +194,11 @@ func deliverOne(ctx context.Context, db *sql.DB, send Sender, clock func() time.
 			next = "failed"
 		}
 		cause = nil
-		if menuPost || (event.str("kind") == "system_notice" && event.has("approval_id")) {
+		if menuPost || (event.Str("kind") == "system_notice" && event.Has("approval_id")) {
 			_, err = finish.Exec("UPDATE jobs SET event=json_set(event, '$.delivery_ts', ?) WHERE id=?", receipt.TS, id)
 		}
 		if private {
-			_, err = finish.Exec("INSERT OR IGNORE INTO thread_routes(conversation,thread_ts) VALUES(?,?)", event.conversation(), receipt.TS)
+			_, err = finish.Exec("INSERT OR IGNORE INTO thread_routes(conversation,thread_ts) VALUES(?,?)", eventConversation(event), receipt.TS)
 		}
 	case errors.Is(sendErr, errSlackOffline):
 		next = state

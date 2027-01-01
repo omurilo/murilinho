@@ -1,10 +1,11 @@
 package app
 
 import (
-	"murilinho/internal/base"
 	"os"
 	"strings"
 	"testing"
+
+	"murilinho/internal/base"
 )
 
 // child plays a subagent the way the app-server reports it.
@@ -16,14 +17,14 @@ func (p *mockProvider) asks(id any, method, thread, item string) {
 	p.incoming <- Event{"id": id, "method": method, "params": Event{"threadId": thread, "turnId": "t-" + thread, "itemId": item, "command": "go test", "cwd": "/tmp"}}
 }
 func (p *mockProvider) roles(ev Event, roles map[string]string) {
-	if ev.str("method") == "thread/read" {
-		p.reply(ev, Event{"thread": Event{"agentRole": roles[providerObject(ev["params"]).str("threadId")]}})
+	if ev.Str("method") == "thread/read" {
+		p.reply(ev, Event{"thread": Event{"agentRole": roles[base.Map(ev["params"]).Str("threadId")]}})
 	}
 }
 func (p *mockProvider) decision(id any) string {
 	for _, ev := range p.sent {
 		if ev["id"] == id && ev["result"] != nil {
-			return providerObject(ev["result"]).str("decision")
+			return base.Map(ev["result"]).Str("decision")
 		}
 	}
 	return ""
@@ -34,11 +35,11 @@ func TestCodexAgentsConfig(t *testing.T) {
 	p.request.Agents, p.request.Subagents, p.request.Messages = specialistAgents("sol", "astra"), "luna", []string{"murilinho", "mcp"}
 	var file string
 	p.hook = func(ev Event) {
-		switch ev.str("method") {
+		switch ev.Str("method") {
 		case "thread/start":
-			config := providerObject(providerObject(ev["params"])["config"])
-			agents := providerObject(config["agents"])
-			file = providerObject(agents[reviewAgent]).str("config_file")
+			config := base.Map(base.Map(ev["params"])["config"])
+			agents := base.Map(config["agents"])
+			file = base.Map(agents[reviewAgent]).Str("config_file")
 			b, err := os.ReadFile(file)
 			if err != nil || agents["default_subagent_model"] != "luna" || agents[plannerAgent] == nil || config["mcp_servers"] == nil || !strings.Contains(string(b), `model = "astra"`) || !strings.Contains(string(b), "developer_instructions = \"Você revisa") {
 				t.Error(config, string(b), err)
@@ -57,10 +58,10 @@ func TestCodexAgentsConfig(t *testing.T) {
 	q := fakeProvider(t, "codex")
 	q.request.Agents, q.request.Subagents, q.request.ReadOnly = "{}", "luna", true
 	q.hook = func(ev Event) {
-		if ev.str("method") == "thread/start" && providerObject(ev["params"])["config"] != nil {
+		if ev.Str("method") == "thread/start" && base.Map(ev["params"])["config"] != nil {
 			t.Error("agents in a consultation")
 		}
-		if ev.str("method") == "turn/start" {
+		if ev.Str("method") == "turn/start" {
 			q.finish("sol")
 		}
 	}
@@ -76,8 +77,8 @@ func TestCodexAgentsApprovals(t *testing.T) {
 	var asked, refusals []string
 	p.request.Approve = func(method string, in Event) bool { asked = append(asked, method); return true }
 	p.request.Refuse = func(_ string, in Event) string {
-		refusals = append(refusals, in.str("tool_name")+" "+providerObject(in["input"]).str("subagent_type")+providerObject(in["input"]).str("file_path"))
-		if strings.HasSuffix(providerObject(in["input"]).str("file_path"), "projeto.go") {
+		refusals = append(refusals, in.Str("tool_name")+" "+base.Map(in["input"]).Str("subagent_type")+base.Map(in["input"]).Str("file_path"))
+		if strings.HasSuffix(base.Map(in["input"]).Str("file_path"), "projeto.go") {
 			return "só lê"
 		}
 		return ""
@@ -87,7 +88,7 @@ func TestCodexAgentsApprovals(t *testing.T) {
 	}
 	p.hook = func(ev Event) {
 		p.roles(ev, map[string]string{"filho": "worker", "rev": reviewAgent})
-		switch ev.str("method") {
+		switch ev.Str("method") {
 		case "turn/start":
 			p.child("filho", "passo1")
 			p.child("rev", "passo2")
@@ -126,7 +127,7 @@ func TestCodexStrangerApproval(t *testing.T) {
 	p := fakeProvider(t, "codex")
 	p.request.Approve = func(string, Event) bool { t.Error("asked"); return true }
 	p.hook = func(ev Event) {
-		if ev.str("method") == "turn/start" {
+		if ev.Str("method") == "turn/start" {
 			p.notify("turn/started", Event{"threadId": "outra", "turn": Event{"id": "t-outra"}})
 			p.asks("x", codexCommand, "outra", "")
 		}
@@ -146,7 +147,7 @@ func TestCodexWaitsForAgents(t *testing.T) {
 	turns := 0
 	p.hook = func(ev Event) {
 		p.roles(ev, nil)
-		if ev.str("method") != "turn/start" {
+		if ev.Str("method") != "turn/start" {
 			return
 		}
 		turns++
@@ -179,7 +180,7 @@ func TestCodexEarlierAgents(t *testing.T) {
 	p.request.Approve = func(string, Event) bool { return true }
 	p.hook = func(ev Event) {
 		p.roles(ev, nil)
-		if ev.str("method") == "turn/start" {
+		if ev.Str("method") == "turn/start" {
 			call := func(tool, status string) {
 				p.notify("item/completed", Event{"threadId": "existing", "turnId": "sol", "item": Event{"type": "collabAgentToolCall", "id": tool, "tool": tool, "receiverThreadIds": []any{"filho"}, "agentsStates": Event{"filho": Event{"status": status}}}})
 			}

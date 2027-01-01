@@ -75,10 +75,10 @@ func TestMissedReplyInOldThread(t *testing.T) {
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	e, ok := parseEvent([]byte(lines[0]))
-	if len(lines) != 1 || !ok || e.str("text") != "pode remover" || e.thread() != old || e.str("kind") != "request" {
+	if len(lines) != 1 || !ok || e.Str("text") != "pode remover" || eventThread(e) != old || e.Str("kind") != "request" {
 		t.Fatal(lines)
 	}
-	if reads == 0 || w.state.str("own") != "500140.000000" {
+	if reads == 0 || w.state.Str("own") != "500140.000000" {
 		t.Fatal(reads, w.state["own"])
 	}
 }
@@ -104,8 +104,8 @@ func TestMissedKeepsCursorOnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.db = db
-	before := w.state.str("own")
-	if err = w.missed(context.Background()); err == nil || w.state.str("own") != before {
+	before := w.state.Str("own")
+	if err = w.missed(context.Background()); err == nil || w.state.Str("own") != before {
 		t.Fatal(err, w.state["own"])
 	}
 }

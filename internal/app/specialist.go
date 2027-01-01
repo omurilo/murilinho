@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"murilinho/internal/base"
 )
 
 // A specialist is a way of working: the phases of a kind of work, what closes
@@ -221,7 +223,7 @@ func specialistPrompt(list []specialist, access string, w *work, planner bool) s
 	if w == nil {
 		return p
 	}
-	p += "\n\nTRABALHO ABERTO NESTA THREAD. Se a mensagem for dele, continue da fase atual. Se for outro assunto, atenda sem mexer nele.\nESTADO=" + jsonText(w.state())
+	p += "\n\nTRABALHO ABERTO NESTA THREAD. Se a mensagem for dele, continue da fase atual. Se for outro assunto, atenda sem mexer nele.\nESTADO=" + base.JSON(w.state())
 	if w.title == "" {
 		p += "\nQuem pediu escolheu este especialista. Comece com " + workOpen + ", dando o título."
 	}
@@ -269,7 +271,7 @@ func specialistAgents(request, plan string) string {
 			"disallowedTools": []string{"Edit", "Write", "NotebookEdit"},
 		}
 	}
-	return jsonText(agents)
+	return base.JSON(agents)
 }
 
 // planning reports whether the plan goes to a model other than the request's.

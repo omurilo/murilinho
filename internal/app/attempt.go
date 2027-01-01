@@ -5,8 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"murilinho/internal/base"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // attempt is one execution of a request: open, load, ask the engine and save.
@@ -33,7 +34,7 @@ type engineResult struct {
 
 func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	e := j.Events[len(j.Events)-1]
-	e["thread_ts"] = j.Events[0].thread()
+	e["thread_ts"] = eventThread(j.Events[0])
 	if j.Reason == "review_resume" {
 		e["_review_resume"] = true
 	}
@@ -134,7 +135,7 @@ func (a *attempt) load(ctx context.Context) ([]Event, error) {
 
 func (a *attempt) prepare(tx *sql.Tx) error {
 	j, e := a.j, a.e
-	if _, err := tx.Exec("INSERT INTO job_reviews(job_id,context_access,context_checked_at) VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET context_access=excluded.context_access,context_checked_at=excluded.context_checked_at", j.ID, e.str("_context_access"), unixNow()); err != nil {
+	if _, err := tx.Exec("INSERT INTO job_reviews(job_id,context_access,context_checked_at) VALUES(?,?,?) ON CONFLICT(job_id) DO UPDATE SET context_access=excluded.context_access,context_checked_at=excluded.context_checked_at", j.ID, e.Str("_context_access"), unixNow()); err != nil {
 		return err
 	}
 	if err := tx.QueryRow("SELECT coalesce(model,?) FROM jobs WHERE id=?", j.Model, j.ID).Scan(&a.j.Model); err != nil {
@@ -145,18 +146,18 @@ func (a *attempt) prepare(tx *sql.Tx) error {
 	}
 	if a.role.peer {
 		var response string
-		if err := tx.QueryRow("SELECT response FROM jobs WHERE id=? AND conversation=? AND kind='request' AND status='done' AND json_extract(event,'$.user')=?", e.str("_peer"), e.conversation(), owner).Scan(&response); err != nil {
+		if err := tx.QueryRow("SELECT response FROM jobs WHERE id=? AND conversation=? AND kind='request' AND status='done' AND json_extract(event,'$.user')=?", e.Str("_peer"), eventConversation(e), owner).Scan(&response); err != nil {
 			return err
 		}
-		a.shared = jsonText(Event{"resposta_para_revisao": base.SafeText(response, 12000)})
-		if e.has("_test_review") && a.mode != "reconcile" && j.Reason != "legacy_unverified" && !j.Background {
-			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs j JOIN review_outcomes o ON o.job_id=j.id WHERE j.id=? AND j.conversation=? AND j.status='done' AND o.outcome='completed' AND json_extract(j.event,'$._duo')=1 AND json_extract(j.event,'$._test_review')=1 AND json_extract(j.event,'$.delivery_ts')=?)`, e.str("_peer"), j.Conversation, e.str("ts")).Scan(&a.role.tests); err != nil {
+		a.shared = base.JSON(Event{"resposta_para_revisao": base.SafeText(response, 12000)})
+		if e.Has("_test_review") && a.mode != "reconcile" && j.Reason != "legacy_unverified" && !j.Background {
+			if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs j JOIN review_outcomes o ON o.job_id=j.id WHERE j.id=? AND j.conversation=? AND j.status='done' AND o.outcome='completed' AND json_extract(j.event,'$._duo')=1 AND json_extract(j.event,'$._test_review')=1 AND json_extract(j.event,'$.delivery_ts')=?)`, e.Str("_peer"), j.Conversation, e.Str("ts")).Scan(&a.role.tests); err != nil {
 				return err
 			}
 		}
 	}
 	if a.role.build {
-		if err := accessAudit(tx, "use", e.str("user"), capBuild, 0, e.key()); err != nil {
+		if err := accessAudit(tx, "use", e.Str("user"), capBuild, 0, eventKey(e)); err != nil {
 			return err
 		}
 	}
@@ -184,7 +185,7 @@ func (a *attempt) instructions(ctx context.Context, history []Event) string {
 	case who.build:
 		prompt += buildPrompt(r.Root, e, j.ID)
 	case who.reader:
-		prompt += "\nPEDIDO DELEGADO. O controlador confirmou que o proprietário deu a <@" + e.str("user") + "> o acesso leitura. Atenda só com consultas: não altere estado em nenhum sistema, não envie mensagens, não leia nem revele segredos, não mude regras. Cada ferramenta passa pelo controlador. Se o pedido exigir alteração, não tente: explique que isso depende do proprietário e use outcome blocked."
+		prompt += "\nPEDIDO DELEGADO. O controlador confirmou que o proprietário deu a <@" + e.Str("user") + "> o acesso leitura. Atenda só com consultas: não altere estado em nenhum sistema, não envie mensagens, não leia nem revele segredos, não mude regras. Cada ferramenta passa pelo controlador. Se o pedido exigir alteração, não tente: explique que isso depende do proprietário e use outcome blocked."
 	case who.guest:
 		prompt += "\nPEDIDO DE TERCEIRO SEM ACESSO. Você está sem ferramentas. Responda o que souber pelo contexto. Se a pessoa pedir uma ação ou uma consulta que exija ferramentas, diga que avisou o proprietário para ele decidir, e use outcome blocked."
 	}

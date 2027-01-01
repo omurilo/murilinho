@@ -4,12 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"murilinho/internal/base"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func panelFixture(t *testing.T) (*sql.DB, string, Event) {
@@ -24,7 +25,7 @@ func panelFixture(t *testing.T) (*sql.DB, string, Event) {
 		t.Fatal(err)
 	}
 	e := Event{"kind": "request", "user": owner, "channel": botDM, "text": "ajustar regra", "ts": "1"}
-	if _, err = db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(1,?,?,'request',?,'needs_review','codex',?,?)", e.key(), panelJSON(e), e.conversation(), panelNow(), panelNow()); err != nil {
+	if _, err = db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(1,?,?,'request',?,'needs_review','codex',?,?)", eventKey(e), base.JSON(e), eventConversation(e), panelNow(), panelNow()); err != nil {
 		t.Fatal(err)
 	}
 	return db, dir, e
@@ -234,7 +235,7 @@ func TestPanelLegacyMPIM(t *testing.T) {
 	e["_personal_dm"] = true
 	e["thread_ts"] = "0.1"
 	delete(e, "user")
-	if _, err := db.Exec("UPDATE jobs SET event=? WHERE id=1", panelJSON(e)); err != nil {
+	if _, err := db.Exec("UPDATE jobs SET event=? WHERE id=1", base.JSON(e)); err != nil {
 		t.Fatal(err)
 	}
 	msg := Event{"user": owner, "ts": "0.1"}
@@ -321,12 +322,12 @@ func TestConfigNotice(t *testing.T) {
 			for i := 0; i < 3; i++ {
 				_, err = deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
 					sent++
-					if p.Channel != botDM || p.Thread != "" || strings.Contains(panelJSON(p), proposal) || !strings.Contains(p.Text, "Válida até") || len(p.Blocks) != 3 {
+					if p.Channel != botDM || p.Thread != "" || strings.Contains(base.JSON(p), proposal) || !strings.Contains(p.Text, "Válida até") || len(p.Blocks) != 3 {
 						t.Fatal("aviso inesperado")
 					}
 					for i, action := range []string{"autorizar", "negar"} {
 						want := fmt.Sprintf("%s #1 #%d", action, aid)
-						line := slackMap(p.Blocks[i+1]["text"])
+						line := base.Map(p.Blocks[i+1]["text"])
 						if line["type"] != "plain_text" || line["text"] != want || !strings.Contains(p.Text, want) {
 							t.Fatal("comando incorreto")
 						}

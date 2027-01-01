@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"murilinho/internal/base"
 )
 
 // Commands a released conversation asked about again, and ways around the rules.
@@ -134,18 +136,18 @@ func TestTalkClusterCommand(t *testing.T) {
 		panelDo(t, db, func(tx *sql.Tx) (err error) { out, err = talkCommand(tx, 1, e, v); return })
 		return
 	}
-	if say("cluster"); clusterReleased(db, e.conversation()) {
+	if say("cluster"); clusterReleased(db, eventConversation(e)) {
 		t.Fatal("before the conversation")
 	}
 	say("conversa")
-	if clusterReleased(db, e.conversation()) {
+	if clusterReleased(db, eventConversation(e)) {
 		t.Fatal("not asked for")
 	}
-	if out := say("cluster"); !clusterReleased(db, e.conversation()) || !strings.Contains(say("status"), "cluster") {
+	if out := say("cluster"); !clusterReleased(db, eventConversation(e)) || !strings.Contains(say("status"), "cluster") {
 		t.Fatal(out)
 	}
 	say("encerrar")
-	if say("conversa"); clusterReleased(db, e.conversation()) {
+	if say("conversa"); clusterReleased(db, eventConversation(e)) {
 		t.Fatal("survived the end")
 	}
 }
@@ -155,9 +157,9 @@ func TestHeldButtons(t *testing.T) {
 	ids := func(held string) (out []string) {
 		blocks := approvalBlocks("x", "", 1, true, true)
 		heldButtons(blocks, held)
-		for _, b := range slackItems(blocks[len(blocks)-1]["elements"]) {
-			out = append(out, b.str("action_id"))
-			if n := len([]rune(slackMap(slackMap(b["confirm"])["text"]).str("text"))); n > 300 {
+		for _, b := range base.Items(blocks[len(blocks)-1]["elements"]) {
+			out = append(out, b.Str("action_id"))
+			if n := len([]rune(base.Map(base.Map(b["confirm"])["text"]).Str("text"))); n > 300 {
 				t.Error("Slack refuses", n)
 			}
 		}

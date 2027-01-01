@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 var sampleCodex = []engineModel{{"gpt-9.2-astra", "GPT-9.2-Astra", "Capaz"}, {"gpt-9.1-astra", "GPT-9.1-Astra", ""}, {"gpt-9.1-sol", "GPT-9.1-Sol", "Rápido"}, {"gpt-9-sol", "GPT-9-Sol", ""}, {"gpt-9-luna", "GPT-9-Luna", ""}}
@@ -97,7 +99,7 @@ func TestModelSelection(t *testing.T) {
 					for k, v := range extra {
 						e[k] = v
 					}
-					if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending',?,1,1)", id, e.key(), panelJSON(e), e.conversation(), motor); err != nil {
+					if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending',?,1,1)", id, eventKey(e), base.JSON(e), eventConversation(e), motor); err != nil {
 						t.Fatal(err)
 					}
 					panelDo(t, db, func(tx *sql.Tx) error { return classify(tx, id, e, 1) })
@@ -134,21 +136,21 @@ func TestModelSelection(t *testing.T) {
 				}
 				var button Event
 				for _, row := range post.Blocks[1:] {
-					for _, b := range slackItems(row["elements"]) {
-						if strings.Contains(b.str("value"), pick) {
+					for _, b := range base.Items(row["elements"]) {
+						if strings.Contains(b.Str("value"), pick) {
 							button = b
 							button["block_id"] = row["block_id"]
 						}
 					}
 				}
 				if button == nil || !strings.Contains(post.Text, "Em uso:") {
-					t.Fatal(panelJSON(post.Blocks))
+					t.Fatal(base.JSON(post.Blocks))
 				}
 				button["action_ts"] = fmt.Sprintf("%.6f", panelNow())
 				payload := func(b Event) Event {
 					return Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM}, "message": Event{"ts": "1777000099.000001", "user": botUser}, "container": Event{"type": "message", "channel_id": botDM, "message_ts": "1777000099.000001"}, "actions": []Event{b}}
 				}
-				forged := panelDecode(panelJSON(button))
+				forged := base.Parse(base.JSON(button))
 				forged["value"] = "modelo outro sempre"
 				if menuClick(ctx, db, payload(forged)) != nil {
 					t.Fatal("accepted a model that was not offered")
@@ -158,7 +160,7 @@ func TestModelSelection(t *testing.T) {
 					t.Fatal("click refused")
 				}
 				click["ts"] = "1777000098.000001"
-				if _, status = send(click.str("text"), click.str("thread_ts"), click); status != "ready" {
+				if _, status = send(click.Str("text"), click.Str("thread_ts"), click); status != "ready" {
 					t.Fatal(status)
 				}
 				same, _ := send("faz uma coisa", topic, nil)
@@ -235,7 +237,7 @@ func TestSubagentModel(t *testing.T) {
 		for k, v := range who {
 			e[k] = v
 		}
-		if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending','claude',1,1)", id, e.key(), panelJSON(e), e.conversation()); err != nil {
+		if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending','claude',1,1)", id, eventKey(e), base.JSON(e), eventConversation(e)); err != nil {
 			t.Fatal(err)
 		}
 		panelDo(t, db, func(tx *sql.Tx) error { return classify(tx, id, e, 1) })
@@ -254,7 +256,7 @@ func TestSubagentModel(t *testing.T) {
 		return body
 	}
 	const topic = "1776000000.000001"
-	here := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1", "thread_ts": topic}.conversation()
+	here := eventConversation(Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1", "thread_ts": topic})
 	is := func(step, inTopic, elsewhere string) {
 		t.Helper()
 		if a, b := subagentModel(db, here, "claude"), subagentModel(db, "outra", "claude"); a != inTopic || b != elsewhere || subagentModel(db, here, "codex") != "" {
@@ -278,7 +280,7 @@ func TestSubagentModel(t *testing.T) {
 	if err := db.QueryRow("SELECT json_extract(event,'$._models') FROM jobs WHERE id=?", id).Scan(&items); err != nil {
 		t.Fatal(err)
 	}
-	blocks := panelJSON(modelBlocks(id, "x", slackItems(panelDecode(`{"m":` + items + `}`)["m"])))
+	blocks := base.JSON(modelBlocks(id, "x", base.Items(base.Parse(`{"m":` + items + `}`)["m"])))
 	if !strings.Contains(blocks, `"modelo subagentes opus aqui"`) {
 		t.Fatal(blocks)
 	}

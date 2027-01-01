@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"murilinho/internal/base"
 )
 
 // Permission modes apply only to requests authenticated as the owner. Guest,
@@ -56,7 +58,7 @@ func setPermission(tx *sql.Tx, v string) (string, error) {
 
 // Ask rules take precedence over allow rules inherited from the user's own
 // Claude settings, so every decision reaches the controller in every mode.
-var claudeAskSettings = panelJSON(Event{"permissions": Event{"ask": []string{"Bash", "Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "WebFetch", "WebSearch", "Skill", "Agent", "mcp__*"}}})
+var claudeAskSettings = base.JSON(Event{"permissions": Event{"ask": []string{"Bash", "Read", "Edit", "Write", "NotebookEdit", "Glob", "Grep", "WebFetch", "WebSearch", "Skill", "Agent", "mcp__*"}}})
 
 func autoApproved(mode, root, method string, p Event) bool {
 	switch mode {
@@ -67,9 +69,9 @@ func autoApproved(mode, root, method string, p Event) bool {
 	}
 	switch method {
 	case claudeTool:
-		return readOnlyTool(root, p.str("tool_name"), providerObject(p["input"]))
+		return readOnlyTool(root, p.Str("tool_name"), base.Map(p["input"]))
 	case codexCommand:
-		return !p.has("additionalPermissions") && !p.has("networkApprovalContext") && readOnlyShell(root, p.str("cwd"), shellBody(p.str("command")))
+		return !p.Has("additionalPermissions") && !p.Has("networkApprovalContext") && readOnlyShell(root, p.Str("cwd"), shellBody(p.Str("command")))
 	}
 	return false
 }
@@ -93,18 +95,18 @@ func resolve(dir, p string) string {
 func readOnlyTool(root, name string, in Event) bool {
 	switch name {
 	case "Read":
-		return in.str("file_path") != "" && !secretPath.MatchString(in.str("file_path"))
+		return in.Str("file_path") != "" && !secretPath.MatchString(in.Str("file_path"))
 	case "Glob", "LS", "TodoWrite", "WebSearch", "BashOutput", "TaskOutput", "ToolSearch", "Skill", "Agent", "Task":
 		// Tools used inside a skill or subagent are submitted separately.
 		return true
 	case "Grep":
-		target := resolve(root, in.str("path"))
-		if secretPath.MatchString(target) || secretPath.MatchString(in.str("glob")) {
+		target := resolve(root, in.Str("path"))
+		if secretPath.MatchString(target) || secretPath.MatchString(in.Str("glob")) {
 			return false
 		}
-		return in.str("output_mode") != "content" || !holdsProfile(root, target)
+		return in.Str("output_mode") != "content" || !holdsProfile(root, target)
 	case "Bash":
-		return !in.has("dangerouslyDisableSandbox") && !in.has("run_in_background") && readOnlyShell(root, root, in.str("command"))
+		return !in.Has("dangerouslyDisableSandbox") && !in.Has("run_in_background") && readOnlyShell(root, root, in.Str("command"))
 	}
 	if strings.HasPrefix(name, "mcp__") {
 		return readOnlyMCP(name[strings.LastIndex(name, "__")+2:])
@@ -626,7 +628,7 @@ func maskValue(key string, v any, limit int) (any, bool) {
 		}
 		return maskValue(key, out, limit)
 	}
-	m := providerObject(v)
+	m := base.Map(v)
 	if m == nil {
 		return "[oculto]", true
 	}
@@ -640,16 +642,16 @@ func maskValue(key string, v any, limit int) (any, bool) {
 }
 
 func touchesSecret(detail Event) bool {
-	in := providerObject(detail["input"])
-	for _, c := range slackItems(detail["changes"]) {
-		if secretPath.MatchString(c.str("path")) {
+	in := base.Map(detail["input"])
+	for _, c := range base.Items(detail["changes"]) {
+		if secretPath.MatchString(c.Str("path")) {
 			return true
 		}
 	}
-	for _, v := range []string{detail.str("command"), in.str("command")} {
+	for _, v := range []string{detail.Str("command"), in.Str("command")} {
 		if sensitiveCommand.MatchString(v) {
 			return true
 		}
 	}
-	return in.str("file_path") != "" && secretPath.MatchString(path.Clean(in.str("file_path")))
+	return in.Str("file_path") != "" && secretPath.MatchString(path.Clean(in.Str("file_path")))
 }

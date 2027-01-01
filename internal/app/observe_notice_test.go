@@ -40,7 +40,7 @@ func TestReviewNoticeOwnerOnly(t *testing.T) {
 		if err != nil || (asked != nil) != c.ephemeral || got.RateLimited != c.limited || got.OK == c.limited {
 			t.Fatal(name, got, err, asked)
 		}
-		if c.ephemeral && (asked.str("user") != owner || asked.str("channel") != "COTHER" || asked.str("thread_ts") != "1.2") {
+		if c.ephemeral && (asked.Str("user") != owner || asked.Str("channel") != "COTHER" || asked.Str("thread_ts") != "1.2") {
 			t.Fatal(name, asked)
 		}
 		if c.sentTo == "" {

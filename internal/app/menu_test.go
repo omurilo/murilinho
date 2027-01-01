@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 func TestDMHelpAndQuota(t *testing.T) {
@@ -29,7 +31,7 @@ func TestDMHelpAndQuota(t *testing.T) {
 	runtime := Runtime{Root: root, DB: db}
 	var log strings.Builder
 	for i, text := range []string{"ajuda", "HELP", "comandos", "cota status", "fila status"} {
-		log.WriteString(jsonText(Event{"kind": "request", "user": owner, "channel": botDM, "thread_ts": "1", "ts": string(rune('2' + i)), "text": text}) + "\n")
+		log.WriteString(base.JSON(Event{"kind": "request", "user": owner, "channel": botDM, "thread_ts": "1", "ts": string(rune('2' + i)), "text": text}) + "\n")
 	}
 	must(os.WriteFile(filepath.Join(root, "events.log"), []byte(log.String()), 0600))
 	must(runtime.intake())
@@ -41,7 +43,7 @@ func TestDMHelpAndQuota(t *testing.T) {
 			t.Fatal("wrong destination")
 		}
 		if sent < 3 {
-			if len(p.Blocks) < 5 || p.Blocks[0].str("type") != "header" {
+			if len(p.Blocks) < 5 || p.Blocks[0].Str("type") != "header" {
 				t.Fatal("missing native menu")
 			}
 			for _, spec := range dmCommands {
@@ -128,7 +130,7 @@ func TestDMMenuClick(t *testing.T) {
 	e["text"] = "ajuda"
 	e["thread_ts"] = "123.456"
 	body, _ := commandMenu(0)
-	_, err := db.Exec("UPDATE jobs SET status='ready',event=?,response=? WHERE id=1", panelJSON(e), body)
+	_, err := db.Exec("UPDATE jobs SET status='ready',event=?,response=? WHERE id=1", base.JSON(e), body)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,16 +144,16 @@ func TestDMMenuClick(t *testing.T) {
 	var picked Event
 	n := 0
 	for _, row := range menu.Blocks {
-		for _, b := range slackItems(row["elements"]) {
+		for _, b := range base.Items(row["elements"]) {
 			n++
-			cmd := b.str("value")
-			if b.has("confirm") == strings.HasSuffix(cmd, " status") {
+			cmd := b.Str("value")
+			if b.Has("confirm") == strings.HasSuffix(cmd, " status") {
 				t.Fatal("invalid confirmation", cmd)
 			}
 			b["block_id"] = row["block_id"]
 			b["action_ts"] = slackStamp(time.Now())
 			payload := Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM}, "message": Event{"ts": ts, "user": botUser}, "container": Event{"type": "message", "channel_id": botDM, "message_ts": ts}, "actions": []Event{b}}
-			if click := menuClick(ctx, db, payload); click.str("text") != cmd || click.thread() != e.thread() || click.str("channel") != botDM {
+			if click := menuClick(ctx, db, payload); click.Str("text") != cmd || eventThread(click) != eventThread(e) || click.Str("channel") != botDM {
 				t.Fatal("unroutable", cmd)
 			}
 			if cmd == "fila status" {
@@ -163,15 +165,15 @@ func TestDMMenuClick(t *testing.T) {
 		t.Fatal("wrong actions", n)
 	}
 	for _, field := range []string{"user", "channel", "team", "message", "api_app_id", "container"} {
-		bad := panelDecode(panelJSON(picked))
+		bad := base.Parse(base.JSON(picked))
 		delete(bad, field)
 		if menuClick(ctx, db, bad) != nil {
 			t.Fatal("wrong origin", field)
 		}
 	}
 	for key, value := range map[string]string{"value": "autorizar #1 #2", "action_ts": "1000000000.000001", "block_id": "menu:2:queue:0", "action_id": "menu_tunnel_0"} {
-		bad := panelDecode(panelJSON(picked))
-		slackItems(bad["actions"])[0][key] = value
+		bad := base.Parse(base.JSON(picked))
+		base.Items(bad["actions"])[0][key] = value
 		if menuClick(ctx, db, bad) != nil {
 			t.Fatal("tampered", key)
 		}
@@ -194,7 +196,7 @@ func TestDMMenuClick(t *testing.T) {
 		t.Fatal("duplicate", count, err)
 	}
 	sent, err = deliverOne(ctx, db, func(_ context.Context, p SlackPost) (Receipt, error) {
-		if p.Channel != botDM || p.Thread != e.thread() || !strings.Contains(p.Text, "fila status") || !strings.Contains(p.Text, "Em execução") {
+		if p.Channel != botDM || p.Thread != eventThread(e) || !strings.Contains(p.Text, "fila status") || !strings.Contains(p.Text, "Em execução") {
 			t.Fatal("wrong reply")
 		}
 		return Receipt{OK: true, TS: "2"}, nil

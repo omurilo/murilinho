@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"murilinho/internal/base"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"murilinho/internal/base"
 )
 
 // Sound on Linux comes through the PulseAudio protocol, which PipeWire speaks
@@ -45,9 +46,9 @@ func parseStreams(raw []byte) ([]soundStream, error) {
 	}
 	var out []soundStream
 	for _, s := range list {
-		p := object(s.Properties)
-		pid, _ := strconv.Atoi(p.str("application.process.id"))
-		one := soundStream{index: s.Index, app: p.str("application.name"), binary: p.str("application.process.binary"), pid: pid}
+		p := base.Object(s.Properties)
+		pid, _ := strconv.Atoi(p.Str("application.process.id"))
+		one := soundStream{index: s.Index, app: p.Str("application.name"), binary: p.Str("application.process.binary"), pid: pid}
 		if one.name() != "" {
 			out = append(out, one)
 		}
