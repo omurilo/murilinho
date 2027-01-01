@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"strconv"
-	"time"
 )
 
 // A request that ran out of time is not a failure of what it was doing. It
@@ -44,8 +43,6 @@ func continueClick(ctx context.Context, db *sql.DB, p Event) Event {
 	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != v || a.str("block_id") != "continue_"+v {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-	defer cancel()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil

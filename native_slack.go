@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"strconv"
-	"time"
 )
 
 // Slack refuses the whole message when a confirmation passes 300 characters.
@@ -81,8 +80,6 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 	if err != nil || aid <= 0 || strconv.FormatInt(aid, 10) != v || action == "" || a.str("block_id") != "approval_"+v {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
-	defer cancel()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil

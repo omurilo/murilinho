@@ -82,6 +82,8 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 			payload := slackMap(envelope["payload"])
 			if payload.str("type") == "message_action" {
 				w.messageShortcut(ctx, payload, socketApp)
+			} else if decisionButton(payload) {
+				w.decide(ctx, payload)
 			} else if w.agentAction(ctx, payload) { /* already handled */
 			} else if e := menuClick(ctx, w.db, payload); e != nil {
 				if err := w.emit(e); err != nil {
@@ -89,11 +91,6 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 				}
 			} else if ok, link := parallelClick(ctx, w.db, payload); ok {
 				go dismissQuestion(ctx, link)
-			} else if update := approvalClick(ctx, w.db, payload); update != nil {
-				select {
-				case w.decisions <- update:
-				default:
-				}
 			}
 		}
 		if envelope.str("type") == "events_api" {

@@ -189,7 +189,7 @@ func watchCursor(root, name, def string) (string, error) {
 type slackWatcher struct {
 	homeUntil                   atomic.Int64
 	db                          *sql.DB
-	decisions                   chan Event
+	clicks                      sync.WaitGroup
 	root                        string
 	api                         slackRequest
 	state, mirror               Event
@@ -315,12 +315,6 @@ func (w *slackWatcher) ackLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case update := <-w.decisions:
-			method := "chat.update"
-			if !update.has("text") {
-				method = "chat.delete"
-			}
-			_, _ = w.api(ctx, "bot_token", method, update)
 		case e := <-w.ack:
 			a, why := e.decision()
 			if why == "acknowledgement" && e.str("channel") == workChannel() {
@@ -350,10 +344,9 @@ func (s Slack) Watch(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	w.db = db
-	w.decisions = make(chan Event, 32)
 	ctx, stop := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	defer func() { stop(); wg.Wait() }()
+	defer func() { stop(); wg.Wait(); w.clicks.Wait() }()
 	failures := make(chan error, 1)
 	wg.Add(3)
 	// A panic in one part restarts the whole reader, from the saved cursor.

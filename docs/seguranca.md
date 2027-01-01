@@ -74,7 +74,7 @@ Estados: `pending`, `granted`, `denied`, `revoked`, `consumed` e `expired`. Uma 
 
 O dono decide por três caminhos:
 
-- **Botões no Slack:** "Liberar uma vez", "Liberar o pedido todo", "Liberar a conversa" e "Bloquear". O clique é conferido contra o aviso entregue, o canal, a pessoa e o vencimento.
+- **Botões no Slack:** "Liberar uma vez", "Liberar o pedido todo", "Liberar a conversa" e "Bloquear". O clique é conferido contra o aviso entregue, o canal, a pessoa e o vencimento. A gravação (`click.go`) não segura a conexão com o Slack: com o banco ocupado, são 4 tentativas de 5 segundos. Se nenhuma gravar, o bot avisa na thread e registra no log, sem assumir a decisão.
 - **Texto:** `autorizar`, `negar` ou `revogar #PEDIDO #AUTORIZAÇÃO`, em mensagem nova na DM do bot ou no canal de trabalho.
 - **Painel:** autorizar exige a senha do acesso remoto.
 
