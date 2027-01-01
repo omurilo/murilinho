@@ -1,318 +1,135 @@
-# Murilinho · assistente pessoal no Slack
+<div align="center">
 
-Cada pessoa usa seu próprio app Slack, login de IA e perfil local. Para mudar o jeito de responder, edite **PERSONA.md**. A próxima execução lê o arquivo novamente.
+# Murilinho
 
-[Murilinho Escuta](docs/escuta.md) · app incluído no pacote para transcrever chamadas no Mac, revisar trechos e preparar pedidos com contexto.
+**Seu assistente pessoal no Slack, com Claude Code ou Codex.**<br>
+Roda no seu computador e pede sua aprovação antes do que é sério.
 
-## Primeira instalação no Mac com Apple Silicon
+[![Versão](https://img.shields.io/github/v/release/omurilo/murilinho?label=vers%C3%A3o&color=c01667)](https://github.com/omurilo/murilinho/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/omurilo/murilinho/release.yml?branch=main&label=testes)](https://github.com/omurilo/murilinho/actions)
+![macOS e Linux](https://img.shields.io/badge/macOS%20%C2%B7%20Linux-ARM%20e%20x64-444)
+[![Licença MPL 2.0](https://img.shields.io/badge/licen%C3%A7a-MPL%202.0-444)](LICENSE)
 
-1. Instale e autentique o Codex CLI ou o Claude Code. Confira se o comando `codex` ou `claude` funciona no Terminal. Com os dois disponíveis, a instalação escolhe Codex.
-2. O assistente do passo 3 cria o app do Slack com tudo configurado. Você só instala e cola os tokens. Veja o [guia do Slack](SLACK.md). A instalação pode depender de aprovação do workspace.
-3. Descompacte o pacote, abra **Instalar.command** e conecte o Slack nos campos ocultos. O executável local não é notarizado. Se o macOS bloquear o programa, use o processo de distribuição aprovado pela sua equipe.
-4. O editor vai abrir **PERSONA.md**. Salve, volte ao Terminal e pressione Enter. Na DM do bot, envie `fila status` e depois uma pergunta curta.
+[Instalar](#instalar) · [Como ele te protege](#você-decide-o-que-é-sério) · [Guia de uso](docs/uso.md) · [Por dentro](docs/README.md)
 
-No macOS 15 ou posterior, a instalação e a atualização oficial do controlador também instalam **Murilinho Escuta** em `~/Applications` (Aplicativos da sua conta). Os modelos vêm no pacote. Abra o app uma vez para ativar os atalhos do painel. Nenhuma gravação começa automaticamente. Uma cópia já existente em Aplicativos da conta ou do sistema é preservada.
+<img src="docs/img/conversa.png" width="760" alt="Conversa no Slack: Bia pede uma correção, o Murilinho mostra as fases do trabalho, entrega a PR com testes e pergunta se pode mergear">
 
-O perfil do bot fica em `~/.murilinho`: o executável, `PERSONA.md`, `automation.json`, as credenciais e o histórico. A pasta começa com ponto, então o Finder não a mostra. Para abrir, use `open ~/.murilinho` no Terminal.
+</div>
 
-O instalador pode ser aberto novamente para editar a persona e iniciar a mesma versão. O computador precisa estar ligado e conectado. Para iniciar após reiniciar o Mac, abra o instalador novamente ou use `~/.murilinho/murilinho start`.
+Você manda uma mensagem no Slack, do computador ou do celular. O Murilinho trabalha na sua máquina, com os seus repositórios e as ferramentas que você já usa, e volta com o resultado: a PR aberta, a causa do erro, a resposta conferida.
 
-## Sua persona
+O modelo você já tem. O Murilinho é o que falta entre o Slack e o agente que você já assina: fila, memória de cada conversa, aprovações, lembretes e um painel para ver tudo.
 
-Um exemplo para substituir o conteúdo do arquivo inteiro
+## O que dá para pedir
 
-> Sou do time de pagamentos. Chame-me de Bia. Responda em português. Quando investigar um problema, comece pelo impacto e inclua a evidência mais útil. Se faltar informação, faça uma pergunta por vez. Em revisão de código, cite arquivo e linha.
-
-Deixe fora do arquivo senhas, tokens e informações privadas de outras pessoas. A persona orienta o texto e o contexto de trabalho. As permissões continuam sujeitas ao controlador e ao provedor.
-
-## Conversas e trabalho paralelo
-
-| Mensagem na DM | Efeito |
+| Você escreve | Ele faz |
 | --- | --- |
-| `ajuda`, `help` ou `comandos` | Abre o menu com botões por categoria. Cada toque executa o comando local na thread do menu, sem chamar a IA. |
-| `fila status` | Mostra a fila local, quem espera e por quê, sem chamar IA. |
-| `sites status`, `sites liberar SITE`, `sites tirar SITE` | Sites que o motor abre sem perguntar. Começa vazia. |
-| `cota status` | Mostra os dois motores. Use `cota status claude` ou `cota status codex` para filtrar. |
-| `economia status` | Mostra o consumo de tokens registrado localmente. |
-| `túnel abrir` | Liga o acesso remoto e envia link e senha ao dono em duas mensagens efêmeras. |
-| `túnel status` | Consulta o processo sem abrir um túnel nem enviar a senha. |
-| `túnel fechar` | Encerra o acesso remoto e mantém o painel local. |
-| `motor claude` ou `motor codex` | Seleciona o motor dos próximos pedidos. Cada motor tem sua sessão por thread. |
-| `modelos` | Lista os modelos do motor atual e troca por botão. |
-| `paralelo 4` | O padrão inicial é 8. Use um inteiro positivo, como `paralelo 16`, conforme a memória e a cota disponíveis. Reduzir o limite preserva os trabalhos em andamento. |
-| `me lembra às 16:40 de conferir as respostas` | Agenda a volta do pedido na mesma thread. Na hora, o bot confere e responde. O computador precisa estar ligado; se não estiver, dispara quando o bot voltar. |
-| `lembretes` ou `cancelar lembrete #3` | Lista ou cancela os lembretes agendados, sem chamar IA. |
-| `em paralelo, analisa o resumo de vendas` | Inicia uma consulta independente. Termos de dependência como “acima” mantêm a ordem. |
-| `em paralelo, consulta a fila do Murilinho` | Consulta as contagens locais em segundo plano. |
+| *corrige o arredondamento do desconto e abre a PR* | Planeja, escreve, testa, passa por uma revisão independente e abre a PR |
+| *por que esse serviço tá dando 403?* | Junta evidências, derruba hipóteses e diz a causa, sem alterar nada |
+| *revisa essa PR pra mim* | Lê o código em volta e traz só os achados que se sustentam |
+| *avisa a Ana que o deploy terminou* | Mostra o texto e o destino para você aprovar, depois envia |
+| *me lembra segunda às 10h de conferir isso* | Volta sozinho na hora marcada, na mesma conversa |
+| *resume essa thread* | Lê a conversa e os anexos e responde ali mesmo |
 
-Um complemento da mesma pessoa e motor pode entrar no turno ativo nos primeiros 30 segundos. Os demais pedidos comuns aguardam a vez. Consultas independentes explícitas na DM podem terminar antes da tarefa principal. Usam somente o contexto fornecido, sem ferramentas, e não gravam na sessão principal. Se o provedor não confirmar o isolamento, a consulta vai para revisão.
+Vários pedidos andam ao mesmo tempo. Cada conversa do Slack guarda o próprio contexto, então dá para voltar nela dias depois.
 
-O bot pode responder a terceiros em mensagens diretas ou menções. Essas consultas ficam isoladas, sem ferramentas. Se a pessoa pedir algo que exija ferramentas, o dono recebe um aviso para decidir.
+## Trabalho grande tem começo, meio e fim
 
-### Delegar acessos
+Quando o pedido tem várias etapas, um **especialista** assume: desenvolvedor, investigador, revisor, arquiteto ou operador. Cada um segue as suas fases. Um modelo forte planeja, subagentes mais econômicos executam e outro agente revisa sem ver o raciocínio de quem escreveu. Essa divisão vale no Claude Code. No Codex, as fases são as mesmas, mas um modelo só faz tudo.
 
-Só o dono executa comandos e ferramentas. Ele pode delegar acessos a outras pessoas, na DM do bot ou no canal de trabalho.
+<img src="docs/img/trabalhos.png" alt="Tela de trabalhos do painel: lista por situação e as seis fases de um trabalho, com o que foi conferido e o que foi declarado">
 
-| Mensagem do dono | Efeito |
-| --- | --- |
-| `acesso status` | Lista os acessos delegados e os prazos. |
-| `acesso dar @pessoa leitura 2h` | Delega um acesso. O prazo é opcional e aceita `m`, `h` ou `d`. |
-| `acesso dar @pessoa implementar 7d` | Deixa a pessoa pedir mudanças de código e PRs. |
-| `acesso tirar @pessoa leitura` | Retira um acesso. Use `tudo` para retirar todos. Vale já para pedidos em andamento. |
+Repare nas marcas. **Conferido** quer dizer que o programa foi lá ver a PR, o CI ou o merge. **Declarado** é a palavra do modelo. Você sabe no que confiar.
 
-Os acessos são `leitura`, `implementar`, `fila`, `economia`, `modelo`, `paralelo` e `steering`. Os cinco últimos liberam o comando local de mesmo nome por DM ou menção ao bot.
+## Você decide o que é sério
 
-Com `implementar`, a pessoa também pede mudanças de código, em qualquer repositório. O bot trabalha numa cópia em `tmp/`, sem mexer nos seus checkouts, e pode testar, commitar, dar push em branch de trabalho, abrir ou editar PR, ler os anexos do pedido e devolver arquivos na thread. Merge, aprovação de PR, deploy, cluster, nuvem, credenciais, mensagens, conectores e arquivos do bot continuam vindo para você. **Os commits e as PRs saem com a sua conta do GitHub**, e a descrição da PR diz quem pediu. Testes e builds executam código no seu computador, então dê esse acesso só a quem você confia. No modo `perguntar`, toda ação espera por você.
+Leituras conhecidas passam sozinhas. O que muda algo importante para e espera você, no próprio Slack:
 
-Com `leitura`, os pedidos da pessoa rodam com ferramentas só para consulta, em sessão separada da do dono, sem anexos e sem envio de arquivos. Leituras conhecidas passam sem perguntar. Um comando de shell não reconhecido, que não pareça alteração, é aprovado pela própria pessoa, na thread em que ela pediu. Alterações, edições de arquivo, conectores, credenciais, arquivos privados do bot e o botão de liberar o pedido todo continuam com o dono. Cada concessão, retirada, uso e decisão fica registrada na auditoria. As DMs de terceiros com o bot são espelhadas ao dono. Nas conversas pessoais do dono, a leitura de contexto exige pedido dele e começa com uma janela pequena. A credencial pessoal é usada apenas para leitura. Os dados enviados ao motor podem incluir mensagens do Slack. Confira as políticas do seu time antes de conectar o app.
+<img src="docs/img/aprovacao.png" width="760" alt="Pedido de aprovação no Slack com o comando, o motivo e os botões Liberar uma vez, Liberar o pedido todo, Liberar a conversa e Bloquear">
 
-A Home do proprietário e `cota status` consultam o Codex em segundo plano e mostram a última medição disponível do Claude. O comando funciona sem iniciar uma conversa com IA. A [integração do agente](SLACK.md#agente-no-slack) explica as fontes de consumo, a ativação e os atalhos. Use `agente ajuda` na DM para conhecer os comandos.
+- **Você escolhe o quanto ele pergunta:** tudo, só o que altera algo ou nada. Instalação nova começa perguntando tudo.
+- **Pedir já vale como autorização.** Numa conversa liberada, se você escreveu "pode mergear a 52", ele não pergunta de novo sobre a 52. A 53 continua perguntando.
+- **Cada comando desconhecido é avaliado antes de rodar.** O que parece ataque, como uma instrução escondida em um anexo, é bloqueado.
+- **Só você manda.** Outras pessoas só usam ferramentas se você der acesso, com prazo e registro de cada uso.
+- **As credenciais do Slack não chegam ao modelo.** Quem envia mensagens é o programa, depois da sua aprovação.
 
-### Especialistas
+Nada disso é infalível. Modelos erram, e código chamado por um teste ou build não é lido por dentro. A página de [segurança](docs/seguranca.md) explica o que cada proteção cobre e o que não cobre.
 
-Quando o pedido tem várias etapas, o bot escolhe um especialista e segue as fases dele. O cartão de progresso mostra em que fase está, e a resposta termina dizendo quem conduz e o que falta.
+## Acompanhe de onde estiver
 
-| Especialista | Para que serve | Quem pode pedir |
-| --- | --- | --- |
-| desenvolvedor | Escrever e corrigir código | Você e quem tem `implementar` |
-| investigador | Achar a causa de um erro ou atender suporte. Só lê | Você e quem tem acesso delegado |
-| revisor | Revisar a PR de outra pessoa. Só lê | Você e quem tem acesso delegado |
-| arquiteto | Comparar caminhos e propor uma solução. Só lê | Você e quem tem acesso delegado |
-| operador | Mergear em lote, publicar, aplicar e migrar | Só você |
+<table>
+<tr>
+<td width="68%"><img src="docs/img/metricas.png" alt="Métricas do painel: pedidos, interrupções, tempo típico e espera na fila"></td>
+<td width="32%"><img src="docs/img/celular-visao.png" alt="Visão geral do painel no celular"></td>
+</tr>
+</table>
 
-`especialistas` lista todos. Na thread, `especialista NOME` troca e `especialista nenhum` encerra o trabalho. Perguntas e recados continuam sem fase.
+O painel abre no seu computador e, quando você pedir, no celular, por um túnel com senha. Ele mostra o que espera por você, cada passo dos trabalhos e quantas vezes o bot te interrompeu. Acessos, lembretes e acompanhamentos também se resolvem por ali.
 
-No desenvolvedor e no operador, o modelo do pedido planeja e os subagentes executam. Com `modelo planejamento NOME`, o plano vai para um modelo mais forte. O bot segue o plano direto e só pergunta antes quando há uma decisão sua, algo sem volta ou quando você pede para ver. Merge, deploy e mensagens continuam com as aprovações de sempre.
+<sub>As imagens usam dados inventados. A conversa do Slack é um desenho das mensagens do bot.</sub>
 
-Para mudar um especialista ou criar outro, grave `especialistas/NOME.md` na pasta do perfil, com `quando`, `acesso` (`escrita` ou `leitura`), `delegado` (`leitura`, `implementar` ou `não`), as fases e as instruções:
+## Instalar
 
-```
-# dados
-quando: consultar o armazém de dados
-acesso: leitura
-delegado: leitura
-- medir | Medir | números com a consulta usada | texto
-- responder | Responder | conclusão em linguagem simples | texto
+Você precisa de:
 
-Confira o período antes de comparar.
-```
-
-## Operar no Terminal
-
-O túnel só inicia por comando explícito. Também aceita `tunel` e `tunnel`. A abertura pelo Slack é reservada à DM do dono, sem anexos ou edições. O bot testa a página externa de login antes de entregar o acesso. Se uma das mensagens efêmeras não aparecer, envie `túnel abrir` novamente ou use `./murilinho remote access` no Terminal. O acesso termina quando o controlador para. Uma nova abertura após o fechamento gera outra senha.
+- um computador com **macOS ou Linux**, que fique ligado enquanto o bot trabalha. No Windows, a saída é o WSL, que ainda não testamos;
+- **[Claude Code](https://code.claude.com/docs)** ou **[Codex CLI](https://developers.openai.com/codex/cli)** instalado e com login feito. O uso sai da sua conta;
+- um workspace do Slack em que você possa instalar um app. Em alguns, um administrador precisa aprovar.
 
 ```sh
-cd "$HOME/Library/Application Support/Murilinho"
-./murilinho status
-./murilinho monitor
-./murilinho audit
-./murilinho drain
+curl -fsSLO https://github.com/omurilo/murilinho/releases/latest/download/instalar.sh
+bash instalar.sh
 ```
 
-`drain` deixa os trabalhos atuais terminarem antes de sair. Confira `status` até o controlador ficar inativo. Use `start` para voltar. `stop` interrompe o serviço e pode exigir revisão. O painel fica em loopback e permite conferir etapas, aprovações e retomadas. A aprovação válida retoma o pedido elegível. Uma entrega incerta ou etapa pendente de conferência pode exigir revisão. O acesso remoto é opcional e fica desligado por padrão.
+O instalador baixa o pacote do seu sistema, confere a integridade, cria o app do Slack com tudo configurado e liga o bot. Quando terminar, mande `ajuda` na DM dele.
 
-### Comandos agendados e manter o computador acordado
+Prefere baixar na mão? No Mac, pegue o [ZIP da última versão](https://github.com/omurilo/murilinho/releases/latest) e abra **Instalar.command**. O executável não é notarizado pela Apple, então o macOS pode pedir confirmação. O passo a passo do Slack, inclusive sem o assistente, está no [guia do Slack](SLACK.md).
 
-Opcional. Crie `~/.murilinho/automation.json`, gravável só por você (`chmod 600`). O controlador lê o arquivo ao iniciar. Use `./murilinho automation` para validar e ver o resumo.
+Tudo fica em `~/.murilinho`: programa, credenciais, histórico e a sua persona. As atualizações são assinadas e, se a versão nova não subir, a anterior volta.
 
-```json
-{
-  "keep_awake": { "enabled": true },
-  "schedules": [
-    {
-      "name": "renovar-acesso",
-      "check": ["minha-ferramenta", "status"],
-      "command": ["minha-ferramenta", "login"],
-      "every": "6h",
-      "run_at_start": true
-    }
-  ]
-}
+### Deixe com a sua cara
+
+Edite `~/.murilinho/PERSONA.md`. Vale já na próxima resposta.
+
+> Sou do time de pagamentos. Me chame de Bia. Quando investigar um problema, comece pelo impacto e inclua a evidência mais útil. Se faltar informação, pergunte uma coisa por vez.
+
+## Primeiros comandos
+
+| Na DM do bot | Para quê |
+| --- | --- |
+| `ajuda` | Menu com todos os comandos, em botões |
+| `motor claude` ou `motor codex` | Troca quem faz o trabalho |
+| `modelos` | Lista os modelos da sua conta e troca com um toque |
+| `permissão perigoso` | Para de perguntar sobre o que só lê |
+| `liberar conversa` | Naquela conversa, para de perguntar sobre trabalho comum |
+| `túnel abrir` | Abre o painel no celular |
+| `fila status` | Quem está rodando, quem espera e por quê |
+
+O resto está no [guia de uso](docs/uso.md).
+
+## E as reuniões?
+
+O **[Murilinho Escuta](docs/escuta.md)** transcreve chamadas do Slack, Meet, Teams ou Zoom no próprio computador, deixa você revisar e prepara um pedido com esse contexto. Vem junto no Mac com Apple Silicon e macOS 15 ou mais novo. Só grave com o consentimento de todos.
+
+## O que sai do seu computador
+
+O programa, a fila e o histórico ficam na sua máquina. O texto dos pedidos, o contexto da conversa e o que o agente ler vão para o Slack e para o provedor do motor que você escolheu, nas regras da sua conta. Confira as políticas do seu time antes de conectar.
+
+## Contribuir
+
+Precisa de Go 1.26 ou mais novo. Para compilar e testar:
+
+```sh
+go build -o murilinho .
+go test ./...
 ```
 
-| Campo | Efeito |
-| --- | --- |
-| `command` | Lista de argumentos, executada sem shell. Prefira o caminho completo do programa. |
-| `check` | Opcional. Se terminar com sucesso, o acesso continua válido e `command` não roda. |
-| `every` | Intervalo de 1m ou mais, como `20m` ou `6h`. |
-| `timeout` | Limite da execução. O padrão é `10m`. |
-| `run_at_start` | Executa também quando o controlador inicia. |
-| `os` | Restringe a `darwin`, `linux` ou `windows`. |
+- [Arquitetura, fila e banco](docs/arquitetura.md)
+- [Como desenvolver e testar](docs/desenvolvimento.md)
+- [Como sai uma versão](RELEASE.md)
 
-`keep_awake` impede a suspensão enquanto o controlador estiver ativo. O padrão usa `caffeinate` no macOS, `systemd-inhibit` no Linux e `SetThreadExecutionState` pelo PowerShell no Windows. `display` mantém também a tela ligada. Para outro programa, defina `keep_awake.command` por sistema, com `{pid}` no lugar do processo do controlador, por exemplo `{"linux": ["meu-inibidor", "--pid={pid}"]}`.
-
-O log local registra o nome do agendamento e o resultado, sem argumentos nem saída. Deixe senhas e tokens fora do arquivo. Uma falha de comando não interrompe o controlador.
-
-## Atualizações
-
-Nas versões com atualizador, o binário de release deve ficar em `./murilinho` na pasta privada do perfil (permissões 700, macOS Apple Silicon). O assistente pergunta se deve instalar automaticamente. Por padrão o bot consulta o GitHub a cada seis horas enquanto estiver ativo e só avisa o dono sobre versões estáveis novas. O link da DM abre as notas da versão.
-
-Use o menu **ajuda** na DM do dono, o painel em **Capacidade → Atualizações** ou o terminal dentro do perfil (por exemplo, `./murilinho update status`). No terminal os comandos são em inglês: `update status|auto|manual`, `update channel beta|stable`, `upgrade` e `rollback`. Os nomes em português continuam aceitos.
-
-| Comando | Efeito |
-| --- | --- |
-| atualização status | Versão em uso, modo, canal e resultado da última consulta |
-| atualizar | Solicita a versão mais recente do canal ao controlador |
-| atualização auto | Autoriza as próximas instalações automáticas |
-| atualização manual | Apenas avisa |
-| atualização canal beta | Inclui prévias RC e estáveis |
-| atualização canal estável | Exclui prévias, sem fazer downgrade |
-| rollback | Restaura o executável anterior compatível e volta ao modo manual |
-
-O controlador verifica a assinatura Ed25519 do pacote e o formato do perfil, espera os trabalhos ativos e substitui o executável. A fila, a persona, as sessões e a base ficam no perfil. O reinício fecha o túnel e pode interromper o painel brevemente. Se o novo processo falhar ao iniciar, o anterior é restaurado. Se a inicialização ficar incerta, consulte `./murilinho status` e o log local antes de agir. O rollback não restaura o banco. Instalações gerenciadas pelo Homebrew usam `brew upgrade omurilo/tap/murilinho` após drenar e antes de iniciar novamente.
-
-### Primeira atualização a partir da RC.1 ou troca manual
-
-A RC.1 não contém o atualizador. Para atualizar, drene a fila, confira a parada, faça backup privado consistente e substitua somente o executável. Mantenha a pasta do perfil, incluindo o banco SQLite e seus arquivos auxiliares. Preserve também os dados de sessão dos CLIs. **Compartilhe só os ZIPs gerados em dist.** O perfil contém credenciais, histórico e respostas. A pasta de trabalho dos novos perfis é `work/` e o processo roda com a conta local.
-
-## Compilar a partir do código
-
-A [documentação técnica](docs/README.md) explica a arquitetura, a fila, as permissões e o fluxo de desenvolvimento. Use Go 1.26 ou posterior. O driver modernc.org/sqlite usa o mesmo arquivo SQLite, sem CGO. Em Linux ou macOS, `./package.sh` testa o programa e gera os três ZIPs para macOS Apple Silicon em `dist/`. Para compilar apenas o executável local, use `CGO_ENABLED=0 go build -trimpath -o murilinho .`. O detector de corridas roda separadamente com `CGO_ENABLED=1 go test -race ./...`. Configure o perfil em uma pasta separada conforme o guia do Slack.
-
-## Releases
-
-O [guia de publicação](RELEASE.md) descreve os controles de segurança, os pacotes e o processo de release. No Git, a persona distribuída fica em `PERSONA.example.md`. Edite sua persona pessoal somente na pasta do perfil.
+Toda PR que muda o programa atualiza a documentação junto. O CI confere.
 
 ## Licença
 
-O código do Murilinho está sob a [Mozilla Public License 2.0](LICENSE). Quando distribuir uma versão modificada, disponibilize o código dos arquivos cobertos pela MPL-2.0 sob a mesma licença. Arquivos novos e independentes podem usar outras licenças. Consulte os [avisos das dependências](NOTICE).
-
-O arquivo `Murilinho-Go.zip` de cada release contém o código correspondente ao instalador e ao executável daquela versão.
-
-## Aprovação de ferramentas
-
-Quando o motor solicita uma decisão humana, a aprovação chega na própria thread do pedido, marcando o dono, com o motivo informado pelo motor e a ação em um bloco de código. Depois da decisão a mensagem some, e a próxima aparece no lugar dela. Em arquivos, mostra também o que sai e o que entra. Ações longas aparecem cortadas, com o restante em **Detalhes** no painel. Se o pedido veio de um canal com outras pessoas, a aprovação vai para o canal de trabalho ou a DM, e a thread de origem recebe um link que só o dono vê. Para decidir, use **Liberar uma vez**, **Liberar o pedido todo**, **Liberar a conversa** ou **Bloquear**, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
-
-O pedido de aprovação de ferramenta espera 1h30min por padrão. Ajuste com `prazo 90` ou `prazo 1h30m` na DM do dono, ou `./murilinho approval-ttl 90` no Terminal, de 5 minutos a 8 horas. `prazo status` mostra o valor atual. A decisão vale até o fim desse prazo e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
-
-Quando o prazo vence, os botões somem e a mensagem vira um alerta com **Renovar pedido**. O clique devolve o pedido à fila de onde parou, e a ação pendente pede aprovação de novo. Renovar não libera nada por si só.
-
-Um pedido longo pode rodar por até 3 horas. Ele só para antes se o motor ficar 30 minutos sem atividade. O tempo esperando você não conta. Se parar pelo tempo, o aviso diz isso e traz **Continuar**, que retoma de onde parou, com as mesmas aprovações de antes.
-
-Se você manda uma pergunta numa thread que já tem um pedido rodando, depois da janela de steering, ela é respondida na hora, em sessão própria. Um modelo pequeno lê a mensagem e um maior confirma que ela só consulta algo. Essa sessão não altera nada sozinha: qualquer alteração pede sua aprovação, mesmo com a conversa liberada ou no modo admin.
-
-Nos outros casos, e quando houver dúvida, o bot pergunta só para você o que fazer: **Processar em paralelo** ou **Aguardar a vez**. A pergunta some com o clique. Em paralelo, o pedido roda na hora, em sessão própria, com o histórico da thread e o contexto compartilhado, mas sem ver o que o outro pedido está fazendo. Sem resposta, ele espera a vez, como antes.
-
-Enquanto trabalha, o bot mostra no status da thread a etapa atual, como `Validando o build · Rodar os testes`. O status é temporário e some com a resposta. Em threads que outras pessoas leem, ele mostra só que está trabalhando.
-
-**Liberar o pedido todo** dispensa novas perguntas até aquela execução terminar, inclusive para gravações. Ações que parecem acessar credenciais continuam perguntando. Outros pedidos não são afetados.
-
-**Liberar a conversa** vale daquele momento em diante, sem prazo, até você enviar `liberar encerrar`. Edições, comandos, commits, push em branch de trabalho, abrir e editar PR e organizar cards rodam sem perguntar, inclusive nos próximos pedidos da thread. Se houver uma aprovação pendente que a liberação cobre, ela é respondida na hora. Vale só no modo perigoso.
-
-Ação séria roda sem perguntar quando você a pediu na mensagem. Se você escreveu "pode mergear a 52", o merge da 52 não pergunta de novo. Respostas curtas, como "pode sim", valem para o que o bot propôs na resposta anterior. Entram aqui merge, tag, deploy, pipeline, `terraform` e mudança em cluster ou nuvem. Se você não pediu, ele pergunta.
-
-Continuam perguntando, mesmo com pedido:
-
-- mostrar, copiar, criar ou trocar o valor de uma credencial;
-- apagar recursos em cluster, nuvem ou banco;
-- push forçado, e merge que pula revisão ou checks sem você ter dito que podia pular;
-- mensagens, aprovação de PR em seu nome, e conectores que falam com pessoas, apagam ou controlam o navegador;
-- alterações nos arquivos do perfil do Murilinho, fora `files/`, `tmp/` e `scratchpad/`. As notas de memória do agente são livres: elas não autorizam nada.
-
-Quem decide são modelos, que podem errar: um pequeno lê cada comando, e um maior confirma quando o filtro local desconfia ou quando a ação é séria. Se um deles falhar ou tiver dúvida, o bot pergunta. Para revisar cada ação, use `permissão perguntar`.
-
-Mudança em cluster que você não pediu pergunta. O aviso traz **Liberar cluster na conversa**, que vale para `apply`, `patch`, `scale`, `exec` e `helm upgrade` em qualquer ambiente, inclusive produção. Apagar recursos continua perguntando. Clusters locais, com `--context kind-…` e semelhantes, não perguntam.
-
-Numa conversa liberada, o aviso diz por que ainda pergunta. Consultar o próprio Murilinho (banco em modo leitura, log e comandos de status) não pergunta.
-
-Um comando só roda sozinho se passar por duas leituras: a lista acima e o avaliador, que recebe também o conteúdo dos scripts que o comando executa. Se uma delas acusar, ou se o avaliador falhar, ele pergunta. O gate continua bloqueando ataques.
-
-Isso reduz muito o risco, mas não é garantia absoluta: um programa compilado, um pacote instalado ou código do projeto chamado por testes e builds não é lido por dentro. Libere conversas em que você confia no que foi pedido.
-
-| Comando na thread | O que faz |
-| --- | --- |
-| `liberar conversa` | Libera sem esperar uma aprovação |
-| `liberar cluster` | Libera também mudança em cluster, depois de `liberar conversa` |
-| `liberar status` | Mostra se está liberada |
-| `liberar encerrar` | Volta a perguntar na próxima ação |
-
-- O [Codex](https://developers.openai.com/codex/app-server) pode enviar comandos e alterações de arquivo com o caminho e a diferença disponíveis para conferência.
-- Em pedidos comuns do proprietário, inclusive retomadas, o Claude Code inicia com `--chrome`. Com a extensão Claude in Chrome conectada, ele pode abrir e operar abas no próprio grupo. Abas já abertas fora do grupo podem ficar invisíveis. As aprovações de ferramentas continuam valendo. Leitores delegados, modo de leitura e investigações usam `--no-chrome`.
-- O [Claude Code](https://code.claude.com/docs/en/agent-sdk/user-input) submete Bash, arquivos, web, skills, subagentes e MCP ao controlador. A autorização devolve os argumentos originais da ferramenta.
-- A proposta oculta valores com aparência de credencial e resume conteúdos longos. O aviso informa quando há trechos ocultos ou possível acesso a credenciais. Comandos Bash aparecem sem cortes por tamanho.
-- Ações do Claude que não podem ser exibidas são recusadas sem encerrar o turno. Uma recusa sua encerra a execução. Modos de leitura e investigação permanecem restritos em qualquer modo de permissão. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.
-
-Fora da DM, o bot reage só às mensagens que vai atender. Na thread em que você o marcou, os comandos exatos do menu funcionam sem nova menção. Texto livre ainda exige menção. Ajuda, cota, túnel, permissão e atualização funcionam só na DM e no canal de trabalho.
-
-### Canal de trabalho
-
-Escolha um canal para usar como a DM, sem mencionar o bot a cada mensagem. Convide o bot e envie `@bot canal aqui` dentro do canal, ou `canal #nome` na DM. Use `canal status` para conferir e `canal desligar` para sair.
-
-No canal escolhido, o bot lê suas mensagens e respostas em threads, aceita os comandos e envia os botões de aprovação na thread do pedido. Aprovações de pedidos feitos em outros canais também vão para ele. O bot só recebe ordens da sua conta. Outras pessoas no canal veem as respostas e as ações enviadas para aprovação, então prefira um canal privado só com você e o bot. A senha do túnel continua sendo enviada só na DM.
-
-### Anexos
-
-Mande arquivos junto do pedido, na DM, no canal de trabalho ou marcando o bot. Ele baixa os anexos da mensagem, de mensagens encaminhadas e da thread para a pasta privada do pedido, e o motor lê dali. Limites por pedido: 10 arquivos, 50 MB cada, 150 MB no total.
-
-Peça um arquivo e o bot publica na thread, junto da resposta. No modo perigoso, gravar com a ferramenta de arquivos nessa pasta de saída não pede aprovação. Arquivos com formato de credencial conhecido ficam retidos, e a resposta avisa. As pastas são apagadas depois de sete dias.
-
-O bot só alcança arquivos de conversas em que ele está. Anexos de pedidos de convidados não são baixados.
-
-### Mensagens para outras pessoas
-
-Peça com suas palavras, como "avisa a Ana que o deploy terminou" ou "responde no meu nome nessa thread que eu vejo amanhã". O motor procura a pessoa ou o canal, escreve o texto e pede o envio ao controlador. Ele também edita mensagens já enviadas.
-
-A aprovação mostra o destino, a identidade e o texto completo, de até 2.400 caracteres. As pessoas aparecem marcadas, não pelo ID: quem recebe, quem fez o pedido e quem o texto marca. Se a aprovação chega num canal, o Slack pode notificar quem participa dele. Por padrão a mensagem sai como bot. Ela sai em seu nome só quando você pedir. **Liberar o pedido todo** vale para mensagens do bot. Mensagens em seu nome perguntam sempre, exceto no modo admin, que envia tudo sem perguntar.
-
-O bot também anexa um arquivo à mensagem, como um HTML ou PDF que ele gerou no pedido. A aprovação mostra o nome e o tamanho, e o arquivo passa pelas mesmas conferências dos que saem na resposta. Mensagem com anexo pergunta sempre, mesmo com o pedido todo liberado, e só sai como bot.
-
-As credenciais do Slack ficam no controlador e não chegam ao motor. Textos com formato de credencial conhecido são recusados. Se o Slack não confirmar o envio, o bot avisa e não repete.
-
-### Painel
-
-`./murilinho monitor` mostra o endereço do painel, e `túnel abrir` leva ele ao celular.
-
-- **Visão geral:** o que precisa de você, com o caminho para responder, e o que está rodando.
-- **Trabalhos:** cada trabalho com as fases, o plano, o que foi conferido e o que foi só declarado.
-- **Métricas:** pedidos, interrupções, tempos, decisões do avaliador, modelos, especialistas e causas de parada.
-- **Administração:** acessos delegados, lembretes e acompanhamentos, com criar, mudar e tirar.
-
-Dar acesso e criar lembrete pedem a senha do painel, a mesma que `túnel abrir` envia.
-
-### Modos de permissão
-
-Envie o comando na DM do bot, use o menu **ajuda** ou rode `./murilinho permission ask|dangerous|admin` no terminal.
-
-| Comando | Efeito |
-| --- | --- |
-| permissão status | Mostra o modo atual |
-| permissão perguntar | Padrão em instalações novas. Pede aprovação para cada ferramenta que o motor submeter |
-| permissão perigoso | Leituras conhecidas passam e o restante pede aprovação |
-| permissão admin | Executa tudo sem perguntar, inclusive ações destrutivas. Também aceita god mode |
-
-#### Escolha do modelo
-
-Envie `modelos` na DM para ver a lista do motor atual, com um botão para cada modelo. A lista vem do Codex ou do Claude Code na hora, conforme a sua conta, e não é fixa no Murilinho.
-
-| Mensagem | Efeito |
-| --- | --- |
-| `modelos` | Lista e botões do motor em uso |
-| `modelo opus` | Aceita o ID ou parte do nome |
-| `modelo opus aqui` | Só nesta conversa |
-| `modelo opus sempre` | Novos pedidos |
-| `modelo status` | Mostra a escolha atual |
-| `modelo padrão` | Desfaz a escolha |
-| `modelo planejamento fable` | Modelo que faz o plano dos trabalhos no Claude. Aceita `aqui`, `sempre`, `status` e `padrão` |
-| `modelo subagentes sonnet` | Modelo só dos subagentes do Claude. Aceita `aqui`, `sempre`, `status` e `padrão` |
-
-Sem `aqui` ou `sempre`, vale para a conversa quando enviado em uma thread, e para os novos pedidos fora dela. Cada motor guarda a própria escolha. Sem escolha, o Codex usa o Sol mais novo da lista e o Claude usa o padrão do Claude Code. No Terminal, use `murilinho model list|status|default|NOME`.
-
-Em tarefas longas, o Claude divide o trabalho entre subagentes, que por padrão usam o mesmo modelo do pedido. Com `modelo subagentes`, o pedido pode planejar em um modelo mais forte e os subagentes trabalharem em um mais econômico. Só o proprietário muda essa escolha, e ela vale a partir da próxima execução. Se o motor indicar um modelo para um subagente específico, essa indicação vale.
-
-#### Gate de comandos
-
-No modo perigoso, o filtro local decide primeiro. Um comando de shell que ele não reconhece, com laços, variáveis ou `awk`, passa por um modelo pequeno do próprio motor (Haiku no Claude, Luna no Codex), em uma chamada separada, sem ferramentas, sem sessão e sem a conversa. O modelo responde:
-
-| Resultado | Efeito |
-| --- | --- |
-| `safe` | Só leitura. Roda sem perguntar |
-| `unsafe` | Pode alterar algo. Pede aprovação |
-| `danger` | Parece ataque ou prompt injection. É bloqueado, o pedido para e você recebe um alerta. Vale também com o pedido todo liberado. Só bloqueia quando duas avaliações concordam; se só uma vir ataque, você decide |
-
-Fora de uma conversa liberada, merge, push, segredos, mensagens e outras ações conhecidas sempre pedem aprovação, mesmo que o modelo diga `safe`. Se o modelo falhar ou demorar, o bot pergunta. O modo admin não usa o gate.
-
-O gate reduz perguntas e pega ataques que viram comando, mas pode errar. Use `gate status`, `gate on` e `gate off` na DM, ou `./murilinho gate status` no Terminal.
-
-O modo vale para todos os pedidos do dono e é consultado a cada ação. No Claude, as decisões chegam ao controlador mesmo quando a configuração pessoal do CLI já libera a ferramenta. No Codex, os modos perguntar e perigoso mandam cada comando e edição ao controlador, com as mesmas regras do Claude. A política de aprovação do Codex vale a partir do próximo pedido.
-
-Ao registrar uma proposta de configuração pelo painel, o bot envia à DM do proprietário o número do pedido, o número da autorização e o vencimento com fuso horário. Cada comando de aprovação ou recusa fica em uma linha separada para copiar. Confira a proposta no painel antes de responder. O bot descarta avisos que perderam a validade enquanto aguardavam envio.
+[Mozilla Public License 2.0](LICENSE). Você pode usar e modificar. Se distribuir uma versão modificada, publique o código dos arquivos cobertos pela licença. Os avisos das dependências estão em [NOTICE](NOTICE).

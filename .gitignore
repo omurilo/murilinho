@@ -26,6 +26,11 @@ migration_test.go
 !/docs/
 /docs/*
 !/docs/*.md
+!/docs/img/
+/docs/img/*
+!/docs/img/*.png
+!/docs/img/slack.html
+!/docs/img/prints.js
 
 !/LICENSE
 !/NOTICE

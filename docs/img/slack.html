@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Conversas de exemplo no Slack</title>
+<!-- Desenho das mensagens do bot, para as imagens da documentação. Nomes e textos inventados. -->
+<style>
+body{margin:0;background:#3a3a3a;padding:30px;font:15px/1.47 -apple-system,"Segoe UI",Lato,sans-serif;color:#d1d2d3}
+.tela{width:860px;background:#1a1d21;border-radius:12px;overflow:hidden;margin-bottom:40px}
+.topo{padding:13px 20px;border-bottom:1px solid #35373b;font-weight:700;color:#fff;display:flex;gap:9px;align-items:center}
+.topo i{width:9px;height:9px;border-radius:50%;background:#2bac76}.topo small{color:#9b9c9e;font-weight:400;font-size:13px}
+.msg{display:grid;grid-template-columns:38px 1fr;gap:9px;padding:11px 20px}.msg:last-child{padding-bottom:20px}
+.foto{width:38px;height:38px;border-radius:8px;display:grid;place-items:center;font-weight:700;color:#fff;font-size:19px}
+.bot{background:#c01667}.bia{background:#2b6f8f}
+.quem{font-weight:800;color:#fff}.quem small{font-weight:400;color:#9b9c9e;font-size:12px;margin-left:5px}.app{background:#35373b;color:#b9babd;font-size:10px;font-weight:700;border-radius:3px;padding:1px 4px;margin-left:5px;vertical-align:1px}
+p{margin:2px 0 7px}ul{margin:2px 0 7px;padding-left:22px}b{color:#fff}a{color:#1d9bd1}em{color:#abacae}
+.cartao{border:1px solid #42454a;border-radius:10px;padding:12px 15px;margin:5px 0 3px;max-width:560px}.cartao h4{margin:0 0 8px;color:#fff;font-size:15px}
+.passo{display:flex;gap:10px;align-items:center;padding:3px 0}.passo i{width:17px;height:17px;border-radius:50%;flex:none;display:grid;place-items:center;font:700 11px/1 sans-serif;color:#1a1d21}
+.ok i{background:#2bac76}.agora i{border:2px solid #1d9bd1;border-right-color:transparent;box-sizing:border-box}.agora{color:#fff}.depois{color:#8b8d90}.depois i{border:2px solid #55585d;box-sizing:border-box}
+pre{background:#222529;border:1px solid #42454a;border-radius:5px;padding:9px 11px;margin:7px 0;font:13px/1.5 ui-monospace,Menlo,monospace;color:#e0e0e0;white-space:pre-wrap}
+.botoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}.botoes span{border:1px solid #6b6e73;border-radius:8px;padding:5px 12px;font-weight:700;font-size:14px;color:#fff}.botoes .sim{background:#007a5a;border-color:#007a5a}.botoes .nao{background:#c0143c;border-color:#c0143c}
+.reacao{display:inline-block;background:#22354a;border:1px solid #1d5b87;border-radius:12px;padding:0 8px;font-size:13px}
+.menc{background:#4a3a14;color:#f2c744;border-radius:3px;padding:0 2px}
+</style>
+<div class="tela" id="conversa"><div class="topo"><i></i>Murilinho <small>Mensagem direta</small></div>
+<div class="msg"><span class="foto bia">B</span><div><span class="quem">Bia <small>10:02</small></span><p>o pessoal tá perdendo o carrinho quando o login vence. corrige isso na loja e abre a PR</p><span class="reacao">👀 1</span></div></div>
+<div class="msg"><span class="foto bot">m</span><div><span class="quem">Murilinho<span class="app">APP</span> <small>10:02</small></span>
+<div class="cartao"><h4>Desenvolvedor · Renovar o login sem derrubar o carrinho</h4>
+<div class="passo ok"><i>✓</i>Planejar</div><div class="passo ok"><i>✓</i>Implementar</div><div class="passo ok"><i>✓</i>Validar</div><div class="passo agora"><i></i>Revisar · Consultando um subagente</div><div class="passo depois"><i></i>Abrir PR</div><div class="passo depois"><i></i>Entregar</div></div></div></div>
+<div class="msg"><span class="foto bot">m</span><div><span class="quem">Murilinho<span class="app">APP</span> <small>11:07</small></span>
+<p>Pronto, a <a>PR 318</a> está aberta e com CI verde. O login agora renova 5 minutos antes de vencer, e o carrinho continua lá.</p>
+<ul><li><b>Causa:</b> a sessão nova não herdava o carrinho da antiga.</li><li><b>Testes:</b> 212 passaram, com o caso que falhava antes.</li><li><b>Revisão:</b> achou uma falha minha, duas renovações ao mesmo tempo. Já corrigi.</li></ul>
+<p><b>Posso mergear?</b></p><p><em>Desenvolvedor · 6 de 6, entregar · esperando você</em></p></div></div>
+<div class="msg"><span class="foto bia">B</span><div><span class="quem">Bia <small>11:09</small></span><p>pode mergear</p><span class="reacao">👀 1</span></div></div>
+</div>
+<div class="tela" id="aprovacao"><div class="topo"><i></i>Murilinho <small>Mensagem direta</small></div>
+<div class="msg"><span class="foto bot">m</span><div><span class="quem">Murilinho<span class="app">APP</span> <small>14:31</small></span>
+<p><span class="menc">@Bia</span> <b>Bash · Pedido #732 · Aprovação #96</b><br>Pedido: Publica a versão nova da documentação<br>Motivo, segundo o motor: Publicar a documentação no endereço público</p><pre>make publicar</pre>
+<p><em>Expira em 1h30min. Também aceita autorizar #732 #96 ou negar #732 #96.</em></p>
+<div class="botoes"><span class="sim">Liberar uma vez</span><span>Liberar o pedido todo</span><span>Liberar a conversa</span><span class="nao">Bloquear</span></div></div></div></div>
+</html>

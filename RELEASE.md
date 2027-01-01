@@ -17,13 +17,15 @@ O build roda no Ubuntu 24.04 com permissão de leitura, sem credenciais do Slack
 
 | Arquivo | Uso |
 | --- | --- |
-| Murilinho-macOS-arm64.zip | Primeira instalação com assistente, manifesto e documentação |
-| murilinho-darwin-arm64.zip | Executável avulso para atualizar uma instalação |
+| instalar.sh | Instala no Mac e no Linux. Baixa o pacote do sistema e confere a soma |
+| Murilinho-macOS-arm64.zip e Murilinho-macOS-Intel.zip | Instalação com dois cliques no Mac |
+| Murilinho-Instalador-SISTEMA-ARQUITETURA.tar.gz | Pacote que o instalar.sh baixa, para darwin e linux, em arm64 e amd64 |
+| murilinho-SISTEMA-ARQUITETURA.zip | Executável avulso para atualizar uma instalação |
+| murilinho-SISTEMA-ARQUITETURA.zip.sig | Assinatura Ed25519 do pacote avulso, vinculada à tag e ao nome do arquivo |
 | Murilinho-Go.zip | Código selecionado, testes e arquivos de build |
-| murilinho-darwin-arm64.zip.sig | Assinatura Ed25519 do pacote avulso, vinculada à tag |
-| SHA256SUMS | Conferência de integridade dos três ZIPs |
+| SHA256SUMS | Conferência de integridade de todos os arquivos acima, menos as assinaturas |
 
-Baixe os três ZIPs e SHA256SUMS na mesma pasta e execute `shasum -a 256 -c SHA256SUMS`. A assinatura de atualização requer o secret de Actions MURILINHO_RELEASE_KEY (Ed25519 em PEM). O job de publicação confere a assinatura contra a chave pública distribuída em release_key.go antes de publicar. Nunca inclua material privado no repositório ou nos ZIPs. A mensagem assinada contém a tag, o nome do ZIP avulso e seu SHA-256 hexadecimal em minúsculas, cada um seguido de LF. Uma rotação exige uma versão de transição confiável antes da troca. Se perder a chave, distribua uma nova base confiável manualmente. Forks precisam configurar sua própria chave, os endereços do repositório e a distribuição inicial.
+Para conferir, baixe os arquivos e SHA256SUMS na mesma pasta e execute `shasum -a 256 --ignore-missing -c SHA256SUMS`. A assinatura de atualização requer o secret de Actions MURILINHO_RELEASE_KEY (Ed25519 em PEM). O job de publicação confere a assinatura contra a chave pública distribuída em release_key.go antes de publicar. Nunca inclua material privado no repositório ou nos ZIPs. A mensagem assinada contém a tag, o nome do ZIP avulso e seu SHA-256 hexadecimal em minúsculas, cada um seguido de LF. Uma rotação exige uma versão de transição confiável antes da troca. Se perder a chave, distribua uma nova base confiável manualmente. Forks precisam configurar sua própria chave, os endereços do repositório e a distribuição inicial.
 
 O binário inclui a tag via GITHUB_REF_NAME. Para testar o empacotamento local use RELEASE_VERSION com uma tag de teste em um perfil isolado. Builds dev não executam o atualizador. Incremente profileFormat antes de mudanças incompatíveis no banco ou no perfil para exigir migração manual.
 
@@ -33,13 +35,13 @@ O GitHub também gera arquivos do código da tag. O histórico e toda a árvore 
 
 ## Licenciamento
 
-Mantenha LICENSE e NOTICE nos três pacotes. Ao distribuir o instalador ou o executável, disponibilize também o Murilinho-Go.zip da mesma compilação e garanta que os destinatários possam acessá-lo. Revise os avisos de terceiros ao mudar as dependências.
+Mantenha LICENSE e NOTICE em todos os pacotes. Ao distribuir o instalador ou o executável, disponibilize também o Murilinho-Go.zip da mesma compilação e garanta que os destinatários possam acessá-lo. Revise os avisos de terceiros ao mudar as dependências.
 
 ## Validação do build sem CGO
 
-O script usa `CGO_ENABLED=0` para os testes normais e a compilação. No Ubuntu ele executa o binário nativo de teste, compila para `darwin/arm64`, verifica o formato Mach-O e confere a plataforma e a ausência de CGO nos metadados do executável. O pacote traz as licenças do módulo SQLite fixado no go.mod. A etapa separada de `go test -race` exige CGO e um compilador C no Linux. Os binários distribuídos são os da etapa anterior.
+O script usa `CGO_ENABLED=0` para os testes normais e a compilação. No Ubuntu ele compila para macOS e Linux, em arm64 e amd64, verifica o formato de cada executável e confere a plataforma e a ausência de CGO nos metadados do executável. O pacote traz as licenças do módulo SQLite fixado no go.mod. A etapa separada de `go test -race` exige CGO e um compilador C no Linux. Os binários distribuídos são os da etapa anterior.
 
-Para validar a execução do instalador no sistema de destino, teste o ZIP no macOS Apple Silicon. Nesse ambiente o script também executa o comando de ajuda do binário extraído.
+O script executa o comando de ajuda do binário que corresponde ao sistema do build. Antes de uma versão estável, rode o instalador no Mac e em um Linux limpo.
 
 ## Escuta no pacote oficial
 
