@@ -10,6 +10,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/review"
 	"murilinho/internal/store"
 )
 
@@ -59,7 +60,7 @@ func TestContinueAfterTimeLimit(t *testing.T) {
 	c := timeFixture(t)
 	ctx := context.Background()
 	for round := 1; round <= 2; round++ {
-		if s, cause := c.job(t); s != "needs_review" || cause != causeTime {
+		if s, cause := c.job(t); s != "needs_review" || cause != review.CauseTime {
 			t.Fatal(round, s, cause)
 		}
 		if strings.Contains(c.prompts[0], "TEMPO_ESGOTADO") || round == 2 && !strings.Contains(c.prompts[1], "TEMPO_ESGOTADO") {
@@ -122,15 +123,15 @@ func TestContinueRefusals(t *testing.T) {
 func TestTimeLimitIsNotARepeat(t *testing.T) {
 	c := timeFixture(t)
 	panelDo(t, c.db, func(tx *sql.Tx) error {
-		if _, err := tx.Exec("UPDATE review_guard SET armed_cause=?", causeTime); err != nil {
+		if _, err := tx.Exec("UPDATE review_guard SET armed_cause=?", review.CauseTime); err != nil {
 			return err
 		}
-		return recordGuardFailure(tx, 1, 999, causeTime)
+		return review.Record(tx, 1, 999, review.CauseTime)
 	})
 	if c.count(t, "SELECT repeat_blocked FROM review_guard WHERE job_id=1") != 0 {
 		t.Fatal("blocked")
 	}
-	shown := base.JSON(continueBlocks("x", 7))
+	shown := base.JSON(review.ContinueBlocks("x", 7))
 	if !strings.Contains(shown, "continue_7") || !strings.Contains(shown, "run_continue") {
 		t.Fatal(shown)
 	}

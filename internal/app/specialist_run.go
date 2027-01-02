@@ -12,6 +12,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/review"
 	"murilinho/internal/works"
 )
 
@@ -98,7 +99,7 @@ func (a *attempt) settle(ctx context.Context, req engine.Request, out engineResu
 		// Something the owner must see stops the request as always. Otherwise
 		// the answer already given is still good.
 		var pe *engine.Error
-		if a.gate.Danger || ctx.Err() != nil || approvalLapsed(a.r.DB, a.run) || errors.As(err, &pe) && base.In(pe.Reason, "approval_required", "computer_use", "permission_denied") {
+		if a.gate.Danger || ctx.Err() != nil || review.Lapsed(a.r.DB, a.run) || errors.As(err, &pe) && base.In(pe.Reason, "approval_required", "computer_use", "permission_denied") {
 			return out, err
 		}
 		return out, nil

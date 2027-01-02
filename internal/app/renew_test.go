@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/review"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -58,7 +59,7 @@ func renewFixture(t *testing.T, delivered bool) *renewCase {
 			t.Error(err)
 		}
 		go c.expire(t, delivered)
-		if req.Approve(engine.ClaudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch um-arquivo"}}) || req.Denied() != lapsedReply {
+		if req.Approve(engine.ClaudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": "touch um-arquivo"}}) || req.Denied() != review.LapsedReply {
 			t.Error("approval should have run out of time")
 		}
 		return "s1", "", nil, engine.Failure("approval_required")
@@ -123,7 +124,7 @@ func renewPayload(update Event) Event {
 func TestRenewExpiredApproval(t *testing.T) {
 	c := renewFixture(t, true)
 	ctx := context.Background()
-	if s, cause := c.job(t); s != "needs_review" || cause != causeLapsed {
+	if s, cause := c.job(t); s != "needs_review" || cause != review.CauseLapsed {
 		t.Fatal(s, cause)
 	}
 	if c.count(t, "SELECT count(*) FROM review_notifications") != 0 {
@@ -212,10 +213,10 @@ func TestRenewRefusals(t *testing.T) {
 func TestRenewTwice(t *testing.T) {
 	c := renewFixture(t, true)
 	panelDo(t, c.db, func(tx *sql.Tx) error {
-		if err := store.Exec(tx, "UPDATE review_guard SET armed_cause=?", causeLapsed); err != nil {
+		if err := store.Exec(tx, "UPDATE review_guard SET armed_cause=?", review.CauseLapsed); err != nil {
 			return err
 		}
-		return recordGuardFailure(tx, 1, 77, causeLapsed)
+		return review.Record(tx, 1, 77, review.CauseLapsed)
 	})
 	if c.count(t, "SELECT repeat_blocked FROM review_guard WHERE job_id=1") != 0 {
 		t.Fatal("blocked as a repeated failure")

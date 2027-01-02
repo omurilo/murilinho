@@ -11,6 +11,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/review"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -123,7 +124,7 @@ func TestApprovalNamesPeople(t *testing.T) {
 	if s := approval.Line("avisa a <@UMARIA001>", 14); s != "avisa a …" {
 		t.Fatal(s)
 	}
-	first := renewBlocks("Expirou\nPara: <@UMARIA001>", 9)[0]
+	first := review.RenewBlocks("Expirou\nPara: <@UMARIA001>", 9)[0]
 	if s := base.JSON(first); !strings.Contains(s, `"user_id":"UMARIA001"`) || strings.Contains(s, "@U") {
 		t.Fatal(s)
 	}

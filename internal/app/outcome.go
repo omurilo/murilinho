@@ -11,6 +11,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/gate"
+	"murilinho/internal/review"
 	"murilinho/internal/store"
 )
 
@@ -30,7 +31,7 @@ func (a *attempt) stopCause(err error, public string) string {
 		case "computer_use":
 			cause = "tool_permission:computer_use"
 		case engine.ReasonTime:
-			cause = causeTime
+			cause = review.CauseTime
 		default:
 			cause = "transport:" + pe.Reason
 		}
@@ -38,8 +39,8 @@ func (a *attempt) stopCause(err error, public string) string {
 	if err != nil && a.gate.Danger {
 		cause = gate.CauseDanger
 	}
-	if err != nil && cause != "quota" && cause != gate.CauseDanger && approvalLapsed(a.r.DB, a.run) {
-		cause = causeLapsed
+	if err != nil && cause != "quota" && cause != gate.CauseDanger && review.Lapsed(a.r.DB, a.run) {
+		cause = review.CauseLapsed
 	}
 	if a.mode == "reconcile" && cause == "" {
 		cause = "reconciled"
@@ -135,7 +136,7 @@ func (a *attempt) save(tx *sql.Tx, out engineResult, cause, public string, hando
 		if _, err := tx.Exec("UPDATE job_reviews SET last_error=?,version=version+1,mode='resume',result=CASE WHEN ?='reconciled' THEN ? ELSE result END WHERE job_id=?", cause, cause, base.SafeText(public, 2000), j.ID); err != nil {
 			return err
 		}
-		if err := recordGuardFailure(tx, j.ID, a.run, cause); err != nil {
+		if err := review.Record(tx, j.ID, a.run, cause); err != nil {
 			return err
 		}
 		return notifyReview(tx, j, cause)

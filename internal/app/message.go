@@ -24,6 +24,7 @@ import (
 	"murilinho/internal/gate"
 	"murilinho/internal/release"
 	"murilinho/internal/reminder"
+	"murilinho/internal/review"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -322,9 +323,9 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 		proposal["file"], proposal["size"], proposal["digest"] = attached.name, attached.size, attached.digest
 	}
 	if !m.allowed(proposal) {
-		if m.stop != nil && approvalLapsed(m.db, m.run) {
+		if m.stop != nil && review.Lapsed(m.db, m.run) {
 			m.stop()
-			return "", errors.New(lapsedReply)
+			return "", errors.New(review.LapsedReply)
 		}
 		return "", errors.New("O proprietário não aprovou. Nada foi enviado. Não repita o envio. Pergunte o que mudar.")
 	}
@@ -426,9 +427,9 @@ func (m messenger) remove(ctx context.Context, channel, ts string) (string, erro
 		text = string(cut[:messageLimit]) + "…"
 	}
 	if !m.allowed(Event{"target": channel, "person": person, "where": where, "as": "bot", "thread": ts, "delete": true, "text": text}) {
-		if m.stop != nil && approvalLapsed(m.db, m.run) {
+		if m.stop != nil && review.Lapsed(m.db, m.run) {
 			m.stop()
-			return "", errors.New(lapsedReply)
+			return "", errors.New(review.LapsedReply)
 		}
 		return "", errors.New("O proprietário não aprovou. Nada foi apagado. Não repita. Pergunte o que mudar.")
 	}

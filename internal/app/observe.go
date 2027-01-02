@@ -17,6 +17,7 @@ import (
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
 	"murilinho/internal/remote"
+	"murilinho/internal/review"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -69,7 +70,7 @@ func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
 
 func notifyReview(tx *sql.Tx, j Job, cause string) error {
 	// The approval message itself turns into the alert, if it reached Slack.
-	if cause == causeLapsed && len(j.Events) > 0 && event.FromOwner(j.Events[0]) {
+	if cause == review.CauseLapsed && len(j.Events) > 0 && event.FromOwner(j.Events[0]) {
 		var shown bool
 		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM jobs WHERE event_key=(SELECT 'notice:approval:'||max(id) FROM task_authorizations WHERE job_id=? AND scope=?) AND status IN ('ready','sending','done'))", j.ID, approval.ToolScope).Scan(&shown); err != nil || shown {
 			return err
@@ -102,10 +103,10 @@ func queueReview(tx *sql.Tx, j Job, cause string) error {
 		msg = "Você interrompeu o pedido no Slack. Confira os efeitos antes de retomar."
 	case cause == gate.CauseDanger:
 		msg = "Um comando foi bloqueado porque parece ataque ou prompt injection. Confira a origem antes de retomar."
-	case cause == causeLapsed:
+	case cause == review.CauseLapsed:
 		msg = "A aprovação venceu sem resposta. Retome pelo painel para ela ser pedida de novo."
-	case cause == causeTime:
-		msg = timeNotice
+	case cause == review.CauseTime:
+		msg = review.TimeNotice
 	case cause == "reconciled":
 		msg = "Conferência concluída. Revise o resultado antes de continuar."
 	}
@@ -156,11 +157,11 @@ func (r Runtime) notify(ctx context.Context, s slack.Client) error {
 	subject := strings.NewReplacer("<", "", " >", "", ">", "", "@", "", "\n", " ").Replace(rules.Clean(e.Str("text"), 100))
 	body := fmt.Sprintf("⚠️ Pedido #%d em revisão · %s\n%s. %s\n<%s/#job-%d|Abrir detalhes>", id, subject, reason, msg, page, id)
 	blocks := []Event{{"type": "markdown", "text": body}}
-	if reason == causeTime {
+	if reason == review.CauseTime {
 		body = fmt.Sprintf("⏱️ Pedido #%d parou pelo tempo · %s\n%s\n<%s/#job-%d|Abrir detalhes>", id, subject, msg, page, id)
 		blocks = []Event{{"type": "markdown", "text": body}}
 		if event.OwnerHome(ch) && event.FromOwner(e) {
-			blocks = continueBlocks(body, id)
+			blocks = review.ContinueBlocks(body, id)
 		}
 	}
 	save := func(status string, wait float64) error {

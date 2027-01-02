@@ -164,7 +164,7 @@ Cada conversa tem uma sessão por motor (tabela `sessions`), então trocar de mo
 
 Quando o Claude responde com subagentes ainda rodando, o pedido continua aberto: fechar o processo mataria os subagentes no meio. O Claude avisa quais tarefas estão vivas (`background_tasks_changed`) e abre um turno novo quando cada uma termina. O controlador publica só a última resposta. No Codex, cada subagente é uma thread do mesmo processo (`subAgentActivity`). O controlador acompanha só as que o pedido abriu e, quando a última termina, abre o turno que reúne os resultados (`provider_codex_agents.go`). Comandos de shell em segundo plano não seguram o pedido, porque um servidor local nunca terminaria.
 
-A execução para depois de 30 minutos sem nenhum evento do motor, ou de 3 horas no total. O tempo esperando aprovação do dono não conta. Consultas em paralelo têm limite total de 30 minutos. A causa é `run:time_limit`, que pode se repetir sem travar a retomada, e o aviso traz o botão **Continuar** (`timelimit.go`), que recoloca o pedido na fila sem conceder permissão.
+A execução para depois de 30 minutos sem nenhum evento do motor, ou de 3 horas no total. O tempo esperando aprovação do dono não conta. Consultas em paralelo têm limite total de 30 minutos. A causa é `run:time_limit`, que pode se repetir sem travar a retomada, e o aviso traz o botão **Continuar** (`timelimit.go`, em `internal/review`), que recoloca o pedido na fila sem conceder permissão.
 
 ### Trabalhos e especialistas
 
