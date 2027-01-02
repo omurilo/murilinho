@@ -16,6 +16,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/room"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -33,6 +34,10 @@ func jobFiles(root string, job int64) (in, out string) {
 	jobDir := filepath.Join(engine.Dir(root), "files", fmt.Sprint(job))
 	return filepath.Join(jobDir, "entrada"), filepath.Join(jobDir, "saida")
 }
+
+// uploadsDir keeps what the owner attaches in the panel. The name is not a
+// number, so the cleaning of requests never touches it.
+func uploadsDir(root string) string { return filepath.Join(engine.Dir(root), "files", "painel") }
 
 func fileName(s string) string {
 	s = strings.Map(func(r rune) rune {
@@ -115,7 +120,14 @@ func downloadFiles(ctx context.Context, s slack.Client, api slack.Request, job i
 			continue
 		}
 		path := filepath.Join(in, fmt.Sprintf("%02d-%s", i+1, name))
-		n, err := s.FetchFile(ctx, address, f.Str("mimetype"), path, min(maxDownload, maxDownloads-total))
+		limit := min(maxDownload, maxDownloads-total)
+		var n int64
+		var err error
+		if kept := room.UploadPath(uploadsDir(s.Root), f.Str("id")); kept != "" {
+			n, err = copyUpload(kept, path, limit)
+		} else {
+			n, err = s.FetchFile(ctx, address, f.Str("mimetype"), path, limit)
+		}
 		if err != nil {
 			item["error"] = err.Error()
 			continue
@@ -124,6 +136,25 @@ func downloadFiles(ctx context.Context, s slack.Client, api slack.Request, job i
 		item["path"], item["size"] = path, n
 	}
 	return result, nil
+}
+
+// copyUpload gives the request its own copy of an attachment of the panel.
+func copyUpload(from, to string, limit int64) (int64, error) {
+	info, err := os.Lstat(from)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, errors.New("arquivo apagado, anexe de novo")
+	}
+	if info.Size() > limit {
+		return 0, errors.New("arquivo acima do limite")
+	}
+	data, err := os.ReadFile(from)
+	if err == nil {
+		err = os.WriteFile(to, data, 0600)
+	}
+	if err != nil {
+		return 0, errors.New("não foi possível copiar")
+	}
+	return int64(len(data)), nil
 }
 
 func filesPrompt(root string, job int64, files []Event) string {
@@ -305,6 +336,15 @@ func (r Runtime) sendFiles(ctx context.Context, api slack.Request) error {
 
 // cleanFiles removes only numbered request folders that nothing still needs.
 func (r Runtime) cleanFiles(now time.Time) error {
+	var waiting bool
+	if err := r.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM jobs WHERE status NOT IN ('done','ignored','legacy_ignored','failed') AND event LIKE '%\"painel-%')").Scan(&waiting); err != nil {
+		return err
+	}
+	if !waiting {
+		if err := room.CleanUploads(uploadsDir(r.Root), now.Add(-filesLifetime)); err != nil {
+			return err
+		}
+	}
 	filesRoot := filepath.Join(engine.Dir(r.Root), "files")
 	entries, err := os.ReadDir(filesRoot)
 	if err != nil {

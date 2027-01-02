@@ -40,6 +40,11 @@ CREATE INDEX IF NOT EXISTS gate_decisions_at ON gate_decisions(at);`,
 CREATE INDEX IF NOT EXISTS room_messages_thread ON room_messages(thread,ts);
 CREATE UNIQUE INDEX IF NOT EXISTS room_messages_client ON room_messages(client) WHERE client IS NOT NULL;
 CREATE TABLE IF NOT EXISTS room_sessions(digest TEXT PRIMARY KEY, expires REAL NOT NULL);`,
+	`CREATE TABLE IF NOT EXISTS room_files(
+ id TEXT PRIMARY KEY, ts TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS room_files_ts ON room_files(ts);
+CREATE TABLE IF NOT EXISTS room_threads(
+ thread TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', pinned INTEGER NOT NULL DEFAULT 0, archived TEXT NOT NULL DEFAULT '');`,
 }
 
 // schemaFloor is the oldest schema number a controller must know to use this

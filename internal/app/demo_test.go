@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,8 +70,8 @@ func demoRoom(t *testing.T, db *sql.DB, talk *room.Room) {
 	if err := room.SetPassword(db, roomPass); err != nil {
 		t.Fatal(err)
 	}
-	say := func(thread, text string) string {
-		ts, err := talk.Say(thread, text, func(*sql.Tx, Event) error { return nil })
+	say := func(thread, text string, files ...Event) string {
+		ts, err := talk.Say(thread, text, files, func(*sql.Tx, Event) error { return nil })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,6 +91,15 @@ func demoRoom(t *testing.T, db *sql.DB, talk *room.Room) {
 	}
 	old := say("", "quais PRs minhas estão abertas?")
 	post(old, "Duas abertas, as duas com CI verde:\n- [#318](https://github.com/acme/loja/pull/318) Renovar o login sem derrubar o carrinho\n- [#321](https://github.com/acme/loja/pull/321) Limite de requisições\n\nA #318 só espera o teu ok.", nil)
+	id, _, err := talk.Receive(strings.NewReader(strings.Repeat("loja;1\n", 2600)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sales := say("", "compara as vendas de dezembro com as de novembro", Event{"id": id, "name": "vendas-dezembro.csv"})
+	post(sales, "Dezembro fechou **18% acima** de novembro. O maior salto foi em acessórios.", nil)
+	if err := talk.Arrange(sales, "pin", ""); err != nil {
+		t.Fatal(err)
+	}
 	thread := say("", "limpa os arquivos temporários do build da loja e roda os testes de novo")
 	post(thread, "Achei **1,2 GB** em `build/tmp`, tudo gerado pelo build. Vou apagar e rodar os testes.\n\n| Pasta | Tamanho |\n| --- | --- |\n| build/tmp/cache | 940 MB |\n| build/tmp/out | 260 MB |", nil)
 	view := approval.View("Claude · Bash", base.JSON(Event{"tool": "Bash", "input": Event{"command": "rm -r ~/projetos/loja/build/tmp && npm test", "description": "Apagar os temporários do build e rodar os testes"}}), "limpa os arquivos temporários do build da loja e roda os testes de novo", 52, 9, 90)

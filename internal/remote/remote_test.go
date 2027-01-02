@@ -2,6 +2,7 @@ package remote
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -170,5 +171,33 @@ func TestServeAndStop(t *testing.T) {
 	}
 	if err = <-done; err != nil || syscall.Kill(pid, 0) == nil || enabled(root) {
 		t.Fatal("still open", err)
+	}
+}
+
+// Only the address of attachments receives a large body, and only after the
+// login.
+func TestGateUpload(t *testing.T) {
+	var got int64
+	panel := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got, _ = io.Copy(io.Discard, r.Body) }))
+	defer panel.Close()
+	site := testAccess("")
+	site.Upload, site.UploadSize, site.UploadTime = "/envio", 200000, time.Minute
+	site.Serves = func(string, string) bool { return true }
+	g := &gate{site: site, host: "unit.invalid", local: panel.URL, sessions: map[string]time.Time{}}
+	session := g.session(true, "")
+	for _, c := range []struct {
+		path, session string
+		size, want    int
+	}{{"/envio", session, 150000, 200}, {"/envio", "outra", 150000, 401}, {"/envio", session, 200001, 400}, {"/outra", session, 150000, 400}} {
+		got = 0
+		r := httptest.NewRequest("POST", "https://unit.invalid"+c.path, strings.NewReader(strings.Repeat("a", c.size)))
+		r.Header.Set("Origin", "https://unit.invalid")
+		r.Header.Set("X-Murilinho-Review", "1")
+		r.AddCookie(&http.Cookie{Name: "murilinho_remote", Value: c.session})
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, r)
+		if w.Code != c.want || c.want == 200 && got != int64(c.size) || c.want != 200 && got != 0 {
+			t.Error(c.path, c.size, w.Code, got)
+		}
 	}
 }

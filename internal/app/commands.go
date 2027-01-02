@@ -29,7 +29,23 @@ func summaryText(s Summary) string {
 	}
 	return fmt.Sprintf("Motor: %s · paralelismo: %d\nEm execução: %d · aguardando: %d · revisão necessária: %d\n%s", s.Motor, s.Workers, s.Counts["running"], s.Counts["pending"]+s.Counts["retry_wait"], s.Counts["needs_review"], pause)
 }
+
+// homeWords changes what an answer says about Slack in a profile without it.
+func homeWords(s string) string {
+	if !event.PanelOnly() {
+		return s
+	}
+	return homeNames.Replace(s)
+}
+
+var homeNames = strings.NewReplacer("na DM do bot ou no canal de trabalho", "na conversa do painel", "na DM do bot", "na conversa do painel", "na DM", "na conversa do painel", "nesta thread", "nesta conversa", "Em uma thread", "Em uma conversa", "Fora de uma thread", "Fora dela", "Na thread de um pedido", "Na conversa de um pedido", "em duas mensagens efêmeras somente ao dono", "no terminal, com murilinho remote access")
+
 func command(tx *sql.Tx, id int64, e Event) (string, error) {
+	reply, err := runCommand(tx, id, e)
+	return homeWords(reply), err
+}
+
+func runCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 	action, reason := eventDecision(e)
 	if action == "local" {
 		if reason == "greeting" {

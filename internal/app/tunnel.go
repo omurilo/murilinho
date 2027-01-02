@@ -12,6 +12,7 @@ import (
 	"murilinho/internal/event"
 	"murilinho/internal/panel"
 	"murilinho/internal/remote"
+	"murilinho/internal/room"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -60,6 +61,9 @@ func remoteAccess(root string) remote.Access {
 		Root:       root,
 		Name:       func() string { return event.BotName },
 		Serves:     remoteRoute,
+		Upload:     panel.UploadRoute,
+		UploadSize: room.MaxUpload,
+		UploadTime: panel.UploadTime,
 		Controller: func() (int, error) { return livePID(root) },
 	}
 }

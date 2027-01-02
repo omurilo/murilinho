@@ -102,7 +102,7 @@ func TestEphemeralOwnerOnly(t *testing.T) {
 }
 
 func TestRemoteRoutes(t *testing.T) {
-	for route, want := range map[string]bool{"GET /": true, "GET /api/state": true, "POST /api/admin": true, "GET /api/works": true, "GET /api/talk": true, "POST /api/talk/1700000000.000001": true, "GET /api/talk/files/7": true, "GET /api/talk/files/../../token": false, "GET /api/escuta": false, "GET /token": false, "POST /api/works": false, "GET /../token": false} {
+	for route, want := range map[string]bool{"GET /": true, "GET /api/state": true, "POST /api/admin": true, "GET /api/works": true, "GET /api/talk": true, "POST /api/talk/1700000000.000001": true, "GET /api/talk/files/7": true, "POST /api/talk/upload": true, "POST /api/talk/upload/x": false, "GET /api/talk/files/../../token": false, "GET /api/escuta": false, "GET /token": false, "POST /api/works": false, "GET /../token": false} {
 		method, path, _ := strings.Cut(route, " ")
 		if remoteRoute(method, path) != want {
 			t.Error(route)

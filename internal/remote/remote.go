@@ -34,6 +34,10 @@ type Access struct {
 	Name func() string
 	// Serves reports whether an address of the panel may be opened from outside.
 	Serves func(method, path string) bool
+	// Upload is the only address that receives a large body, with its limits.
+	Upload     string
+	UploadSize int64
+	UploadTime time.Duration
 	// Controller is the process that owns the panel. The tunnel ends with it.
 	Controller func() (int, error)
 }

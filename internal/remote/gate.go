@@ -91,6 +91,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host := g.getHost()
 	origin := r.Header.Get("Origin")
 	path := r.URL.RequestURI()
+	large := r.Method == "POST" && g.site.Upload != "" && path == g.site.Upload
 	if host == "" || r.Host != host || len(r.Header.Values("Origin")) > 1 || origin != "" && origin != "https://"+host {
 		reject(403)
 		return
@@ -100,7 +101,11 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reject(403)
 			return
 		}
-		if r.ContentLength < 1 || r.ContentLength > 80000 || len(r.TransferEncoding) > 0 {
+		limit := int64(80000)
+		if large {
+			limit = g.site.UploadSize
+		}
+		if r.ContentLength < 1 || r.ContentLength > limit || len(r.TransferEncoding) > 0 {
 			reject(400)
 			return
 		}
@@ -146,6 +151,14 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reject(404)
 		return
 	}
+	wait := 60 * time.Second
+	if large {
+		// Only after the login: a phone may take minutes to send a file.
+		wait = g.site.UploadTime + 30*time.Second
+		limit := http.NewResponseController(w)
+		_ = limit.SetReadDeadline(time.Now().Add(g.site.UploadTime))
+		_ = limit.SetWriteDeadline(time.Now().Add(wait))
+	}
 	var body io.Reader
 	if r.Method == "POST" {
 		body = io.LimitReader(r.Body, r.ContentLength)
@@ -171,7 +184,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if origin != "" {
 		req.Header.Set("Origin", g.local)
 	}
-	client := http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := http.Client{Timeout: wait, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
 		reject(502)

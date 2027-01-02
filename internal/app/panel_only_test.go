@@ -141,3 +141,22 @@ func TestPanelOnlyConnectsLater(t *testing.T) {
 		t.Error("saved identity", id)
 	}
 }
+
+// Nothing in the menu asks for what this profile does not have.
+func TestPanelOnlyMenu(t *testing.T) {
+	c, _ := panelOnly(t)
+	text, blocks := commandMenu(7)
+	for _, s := range []string{text, base.JSON(blocks)} {
+		for _, word := range []string{"DM", "Canal de trabalho", "canal status", "acesso dar", "nesta thread"} {
+			if strings.Contains(s, word) {
+				t.Error(word)
+			}
+		}
+		if !strings.Contains(s, "fila status") || !strings.Contains(s, "túnel abrir") {
+			t.Error("menu incomplete")
+		}
+	}
+	if _, out := c.ask("GET", "/api/state", nil); out["slack"] != false {
+		t.Error("the page would show Slack")
+	}
+}

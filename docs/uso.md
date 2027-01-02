@@ -269,8 +269,12 @@ murilinho panel password
 - A senha protege as conversas e as aprovações. O resto do painel continua aberto no próprio computador.
 - O navegador fica conectado por 7 dias. **Sair** encerra antes, e trocar a senha desconecta todos.
 - No celular, abra o painel com `túnel abrir`. São duas senhas: a do túnel, nova a cada abertura, e a da conversa.
-- Arquivos que o bot entrega aparecem com **Baixar arquivo**. Enviar anexos por ali ainda não funciona.
+- **Anexar** envia até 10 arquivos de até 50 MB por mensagem. No computador, também dá para arrastar o arquivo ou colar uma imagem. Os anexos ficam guardados por 7 dias.
+- Arquivos que o bot entrega aparecem com **Baixar arquivo**.
 - Cada conversa tem contexto próprio. **Nova conversa** abre outra, e a lista troca entre elas. Várias podem trabalhar ao mesmo tempo.
+- **Opções** dá nome à conversa, fixa no topo ou arquiva. Uma conversa arquivada volta com uma mensagem nova, e enquanto espera uma aprovação ela continua na lista.
+- A busca olha todas as mensagens, os nomes e os anexos, inclusive nas arquivadas.
+- **Ligar avisos** mostra uma notificação do navegador quando o bot responde ou precisa de você. Ela traz só o nome da conversa e depende do painel aberto em alguma aba. Não funciona no navegador do celular.
 - Num perfil com Slack, alguns recursos continuam só na DM do bot: memórias, perfis, acompanhamentos e os botões de continuação embaixo da resposta.
 
 ### Usar sem o Slack
@@ -279,7 +283,7 @@ O Slack é opcional. No `setup`, responda `n` a **Conectar ao Slack agora?**, ou
 
 A tela Conversas passa a ser o lugar principal do bot: pedidos, comandos, aprovações, lembretes, memórias, perfis, acompanhamento de PR e botões de continuação funcionam ali.
 
-O que depende do Slack fica desligado: ler e enviar mensagens por lá, atender outras pessoas, acompanhar conversas e o canal de trabalho. Se você pedir para avisar alguém, o bot entrega o texto pronto e diz que não enviou.
+O que depende do Slack some do painel e do menu de `ajuda`, e fica desligado: ler e enviar mensagens por lá, atender outras pessoas, acompanhar conversas e o canal de trabalho. Se você pedir para avisar alguém, o bot entrega o texto pronto e diz que não enviou.
 
 No celular, envie `túnel abrir` na conversa e rode `murilinho remote access` no terminal para ver o link e a senha. Eles não aparecem na conversa, porque ela fica guardada.
 

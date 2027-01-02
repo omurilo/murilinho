@@ -72,12 +72,16 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(820px,96vw);max-width:
 .msg p{color:inherit}.msg pre{white-space:pre-wrap;font:12.5px/1.6 ui-monospace,monospace;background:var(--raise);border:1px solid var(--line);border-radius:9px;padding:10px 12px;max-height:360px;overflow:auto}.msg code{font:12.5px ui-monospace,monospace;background:var(--raise);border-radius:5px;padding:1px 5px}.msg ul,.msg ol{margin:0;padding-left:20px}.msg table{width:auto;font-size:13px}.msg th,.msg td{padding:6px 12px}
 .ask{border:1px solid var(--brand);border-radius:12px;padding:14px 16px;background:var(--card)}.ask .acts{margin-top:4px}.sureness{display:grid;gap:10px;background:var(--raise);border-radius:10px;padding:12px 14px}
 .typing{color:var(--muted);font-size:13px;min-height:20px;padding:0 18px}.composer{display:flex;gap:10px;align-items:flex-end;padding:10px 14px 14px;border-top:1px solid var(--line)}.composer textarea{min-height:44px;max-height:34dvh;resize:none}.composer button{min-height:44px}
+.talktools{display:grid;gap:8px;padding:0 12px 10px}.talktools input{width:100%}.talktools .acts{justify-content:space-between}.talktools .text-btn{font-size:13px;padding:4px 2px}
+.talkhead .talkmenu{position:relative;margin:0;padding:0;border:0}.talkmenu summary{list-style:none;cursor:pointer;color:var(--brandink);font-weight:600;font-size:14px;margin:0;padding:8px 4px}.talkmenu summary::-webkit-details-marker{display:none}.talkmenu>div{position:absolute;right:0;top:100%;z-index:5;display:grid;gap:8px;width:min(290px,78vw);padding:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px #0003}.talkmenu form{display:grid;gap:8px}.talkmenu input{width:100%}
+.files{display:flex;flex-wrap:wrap;gap:6px}.files:empty{display:none}.file{display:inline-flex;align-items:center;gap:6px;max-width:100%;border:1px solid var(--line);border-radius:8px;padding:4px 9px;font-size:13px;background:var(--card);white-space:normal;overflow-wrap:anywhere}.file.bad{border-color:var(--bad,#c33)}.file button{min-height:0;padding:0 4px;border:0;background:transparent}.composer{flex-wrap:wrap}.composer .files{flex:1 1 100%}.composer textarea{flex:1;min-width:0;width:auto}.talkpane.drop{outline:2px dashed var(--brand);outline-offset:-6px}
+body[data-slack=no] .slack-only{display:none!important}
 .lock{display:grid;gap:14px;max-width:440px;margin:6vh auto;padding:26px}.lock input{width:100%}
-@media(max-width:760px){.talks{grid-template-columns:1fr;height:calc(100dvh - 210px)}.talks[data-open=yes] .talklist,.talks[data-open=no] .talkpane{display:none}.talkback{display:inline-flex;align-items:center}.composer textarea,.lock input{font-size:16px}main:has(.talks[data-open=yes]:not([hidden])){padding:10px 10px 0}main:has(.talks[data-open=yes]:not([hidden])) :is(.page-head,.footer,#pauses){display:none}.talks[data-open=yes]{height:calc(100dvh - 125px);min-height:0}}
+@media(max-width:760px){.talks{grid-template-columns:1fr;height:calc(100dvh - 210px)}.talks[data-open=yes] .talklist,.talks[data-open=no] .talkpane{display:none}.talkback{display:inline-flex;align-items:center}.composer textarea,.lock input,.talktools input,.talkmenu input{font-size:16px}main:has(.talks[data-open=yes]:not([hidden])){padding:10px 10px 0}main:has(.talks[data-open=yes]:not([hidden])) :is(.page-head,.footer,#pauses){display:none}.talks[data-open=yes]{height:calc(100dvh - 125px);min-height:0}}
 </style></head>
 <body><a class="skip" href="#main">Pular para o conteúdo</a><div class="layout">
 <aside class="sidebar"><div class="brand"><span class="brandmark">m</span>murilinho</div>
-<nav class="nav" aria-label="Navegação principal"><b>Agora</b><a href="#talk" data-view="talk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Conversas<span class="count" id="talkCount" hidden></span></a><a href="#overview" data-view="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zM14 20h6V4h-6zM4 20h6v-3H4z"/></svg>Visão geral<span class="count" id="needCount" hidden></span></a><a href="#works" data-view="works"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><path d="M5 8v8M11 6h9M11 12h6M11 18h9"/></svg>Trabalhos</a><a href="#requests" data-view="requests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Pedidos<span class="count" id="reviewCount" hidden></span></a><a href="#activity" data-view="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Atividade</a><a href="#escuta" data-view="escuta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg>Murilinho Escuta</a><b>Análise</b><a href="#metrics" data-view="metrics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Métricas</a><b>Administração</b><a href="#access" data-view="access"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.700-6 6-6s6 2.500 6 6M17 8v6M14 11h6"/></svg>Acessos</a><a href="#reminders" data-view="reminders"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 9v4l3 2M5 3 2 6M19 3l3 3"/></svg>Lembretes</a><a href="#watches" data-view="watches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.500-6.500 10-6.500S22 12 22 12s-3.500 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="2.800"/></svg>Acompanhamentos</a><a href="#specialists" data-view="specialists"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.600 5.600 6 .8-4.400 4.200 1.100 6L12 16.700 6.700 19.600l1.100-6L3.400 9.400l6-.8z"/></svg>Especialistas</a><a href="#settings" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100"/></svg>Ajustes</a></nav>
+<nav class="nav" aria-label="Navegação principal"><b>Agora</b><a href="#talk" data-view="talk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Conversas<span class="count" id="talkCount" hidden></span></a><a href="#overview" data-view="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zM14 20h6V4h-6zM4 20h6v-3H4z"/></svg>Visão geral<span class="count" id="needCount" hidden></span></a><a href="#works" data-view="works"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><path d="M5 8v8M11 6h9M11 12h6M11 18h9"/></svg>Trabalhos</a><a href="#requests" data-view="requests"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Pedidos<span class="count" id="reviewCount" hidden></span></a><a href="#activity" data-view="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Atividade</a><a href="#escuta" data-view="escuta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg>Murilinho Escuta</a><b>Análise</b><a href="#metrics" data-view="metrics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Métricas</a><b>Administração</b><a href="#access" data-view="access" class="slack-only"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.5 2.700-6 6-6s6 2.500 6 6M17 8v6M14 11h6"/></svg>Acessos</a><a href="#reminders" data-view="reminders"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="M12 9v4l3 2M5 3 2 6M19 3l3 3"/></svg>Lembretes</a><a href="#watches" data-view="watches"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.500-6.500 10-6.500S22 12 22 12s-3.500 6.500-10 6.500S2 12 2 12z"/><circle cx="12" cy="12" r="2.800"/></svg>Acompanhamentos</a><a href="#specialists" data-view="specialists"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.600 5.600 6 .8-4.400 4.200 1.100 6L12 16.700 6.700 19.600l1.100-6L3.400 9.400l6-.8z"/></svg>Especialistas</a><a href="#settings" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M18.400 5.600l-2.100 2.100M7.700 16.300l-2.100 2.100"/></svg>Ajustes</a></nav>
 <div class="sidebar-foot"><span class="status-pill" id="connection"><i class="dot"></i>Conectando</span><span id="syncTime">Aguardando conexão</span><button class="theme-toggle" id="themeToggle" type="button" aria-label="Ativar tema claro"><span id="themeIcon" aria-hidden="true">☀</span> <span id="themeLabel">Tema claro</span></button></div></aside>
 <main id="main"><div class="page-head"><div><h1 id="pageTitle">Visão geral</h1><p id="pageDescription"></p></div><button id="refreshNow">Atualizar</button></div>
 <div id="pauses" class="view"></div>
@@ -88,8 +92,8 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(820px,96vw);max-width:
 <section class="panel"><div class="panel-head"><div><h2>Pedidos concluídos por hora</h2><p>Últimas 24 horas</p></div><small id="hourThroughput"></small></div><div class="body"><div class="chart" id="throughputChart" role="img"></div><div class="chart-axis" id="chartAxis"></div></div></section></div>
 
 <div data-page="talk" hidden><section class="panel lock" id="talkLock" hidden></section>
-<div class="talks" id="talks" data-open="no" hidden><section class="panel talklist" aria-label="Conversas"><button class="primary new" id="talkNew" type="button">Nova conversa</button><div class="rows" id="talkRows"></div></section>
-<section class="panel talkpane" aria-label="Conversa aberta"><div class="talkhead"><button class="text-btn talkback" id="talkBack" type="button">Voltar</button><h2 id="talkTitle">Nova conversa</h2><button class="text-btn" id="talkLeave" type="button">Sair</button></div><div class="talklog" id="talkLog" role="log" aria-live="polite" tabindex="0"></div><div class="typing" id="talkStatus" role="status"></div><form class="composer" id="talkForm"><textarea id="talkText" rows="1" maxlength="12000" aria-label="Mensagem" placeholder="O que você precisa?" enterkeyhint="send"></textarea><button class="primary" id="talkSend">Enviar</button></form></section></div></div>
+<div class="talks" id="talks" data-open="no" hidden><section class="panel talklist" aria-label="Conversas"><button class="primary new" id="talkNew" type="button">Nova conversa</button><div class="talktools"><input type="search" id="talkSearch" placeholder="Buscar nas conversas" aria-label="Buscar nas conversas" autocomplete="off"><div class="acts"><button class="text-btn" id="talkArchived" type="button" aria-pressed="false">Ver arquivadas</button><button class="text-btn" id="talkNotify" type="button" hidden></button></div></div><div class="rows" id="talkRows"></div></section>
+<section class="panel talkpane" aria-label="Conversa aberta"><div class="talkhead"><button class="text-btn talkback" id="talkBack" type="button">Voltar</button><h2 id="talkTitle">Nova conversa</h2><details class="talkmenu" id="talkMenu" hidden><summary>Opções</summary><div><form id="talkRename"><label>Nome da conversa<input id="talkName" maxlength="120" autocomplete="off"></label><button>Salvar nome</button></form><button type="button" id="talkPin"></button><button type="button" id="talkArchive"></button></div></details><button class="text-btn" id="talkLeave" type="button">Sair</button></div><div class="talklog" id="talkLog" role="log" aria-live="polite" tabindex="0"></div><div class="typing" id="talkStatus" role="status"></div><form class="composer" id="talkForm"><div class="files" id="talkFiles" aria-live="polite"></div><input type="file" id="talkPick" multiple hidden><button type="button" id="talkAttach">Anexar</button><textarea id="talkText" rows="1" maxlength="12000" aria-label="Mensagem" placeholder="O que você precisa?" enterkeyhint="send"></textarea><button class="primary" id="talkSend">Enviar</button></form></section></div></div>
 
 <div class="works" data-page="works" hidden><section class="panel worklist" id="workList" aria-label="Lista de trabalhos"></section><section class="panel workpane" id="workPane" aria-live="polite"></section></div>
 
@@ -102,12 +106,12 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(820px,96vw);max-width:
 <div class="listen-actions"><h2>Escuta neste computador</h2><span class="tag" id="escutaPhase">Consultando…</span></div>
 <div class="view" data-listen="darwin"><p>Escolha Slack, Teams, Zoom ou o navegador do Meet no aplicativo. Confirme o consentimento de todos antes de iniciar. O microfone é opcional.</p>
 <div class="listen-actions"><a href="murilinho-escuta://open">Abrir Murilinho Escuta</a><a href="murilinho-escuta://drive">Configurar Google Drive</a></div>
-<p>Abra o app uma vez para ativar os atalhos. Ao encerrar, revise os trechos e use “Preparar pedido com contexto” para anexar o TXT assinado na DM.</p>
+<p>Abra o app uma vez para ativar os atalhos. Ao encerrar, revise os trechos e use “Preparar pedido com contexto” para anexar o TXT assinado <span data-panel-only="em Conversas">na DM</span>.</p>
 </div>
 <div class="view" data-listen="linux" hidden>
 <p>Entre na chamada e abra <b>Murilinho Escuta</b> no menu de aplicativos, ou rode o comando. O app mostra os aplicativos com som e pede o consentimento de todos.</p>
 <pre class="box">~/.murilinho/murilinho escuta open</pre>
-<p>Depois, confira o texto e baixe o pedido assinado para anexar na DM do bot. O painel nunca inicia uma gravação.</p>
+<p>Depois, confira o texto e baixe o pedido assinado para anexar <span data-panel-only="em Conversas">na DM do bot</span>. O painel nunca inicia uma gravação.</p>
 </div>
 </section>
 <section class="panel listen">
@@ -133,12 +137,12 @@ dialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(820px,96vw);max-width:
 <section class="panel"><div class="panel-head"><h2>Quem tem acesso</h2></div><div class="table-scroll"><table class="stack"><thead><tr><th>Pessoa</th><th>Acesso</th><th>Até</th><th>Uso em 30 dias</th><th></th></tr></thead><tbody id="accessRows"></tbody></table></div></section>
 <section class="panel"><div class="panel-head"><h2>Histórico de acessos</h2></div><div class="body log" id="accessAudit"></div></section></div>
 
-<div class="view" data-page="reminders" hidden><section class="panel"><div class="panel-head"><div><h2>Novo lembrete</h2><p>Na hora marcada, o texto vira um pedido seu, em uma conversa na DM do bot.</p></div></div>
+<div class="view" data-page="reminders" hidden><section class="panel"><div class="panel-head"><div><h2>Novo lembrete</h2><p data-panel-only="Na hora marcada, o texto vira um pedido seu, em Conversas.">Na hora marcada, o texto vira um pedido seu, em uma conversa na DM do bot.</p></div></div>
 <form class="form" id="reminderForm"><label class="wide">O que fazer<textarea id="reminderText" maxlength="2000" required placeholder="Conferir se o job da madrugada passou e me dizer o que falhou"></textarea></label><label>Quando<input type="datetime-local" id="reminderWhen" required></label><label data-password>Senha do painel<input type="password" id="reminderPass" autocomplete="off" required></label><div class="acts wide"><button class="primary">Criar lembrete</button><span class="say" id="reminderSay" role="status"></span></div></form></section>
 <section class="panel"><div class="panel-head"><h2>Agendados</h2></div><div id="reminderRows"></div></section><section class="panel"><div class="panel-head"><h2>Últimos 7 dias</h2></div><div id="reminderPast"></div></section></div>
 
-<div class="view" data-page="watches" hidden><section class="panel"><div class="panel-head"><div><h2>Acompanhar</h2><p>Por 24 horas, o bot avisa na DM quando o CI de uma PR muda ou chega mensagem nova em uma conversa.</p></div></div>
-<form class="form" id="watchForm"><label class="wide">Link da PR no GitHub ou da mensagem no Slack<input id="watchLink" required placeholder="https://"></label><label class="check wide" style="display:flex;margin:0"><input type="checkbox" id="watchDM"> Se for uma DM, acompanhar a conversa toda, e não só a thread</label><div class="acts wide"><button class="primary">Acompanhar</button><span class="say" id="watchSay" role="status"></span></div></form></section>
+<div class="view" data-page="watches" hidden><section class="panel"><div class="panel-head"><div><h2>Acompanhar</h2><p data-panel-only="Por 24 horas, o bot avisa em Conversas quando o CI de uma PR muda.">Por 24 horas, o bot avisa na DM quando o CI de uma PR muda ou chega mensagem nova em uma conversa.</p></div></div>
+<form class="form" id="watchForm"><label class="wide"><span data-panel-only="Link da PR no GitHub">Link da PR no GitHub ou da mensagem no Slack</span><input id="watchLink" required placeholder="https://"></label><label class="check wide slack-only" style="display:flex;margin:0"><input type="checkbox" id="watchDM"> Se for uma DM, acompanhar a conversa toda, e não só a thread</label><div class="acts wide"><button class="primary">Acompanhar</button><span class="say" id="watchSay" role="status"></span></div></form></section>
 <section class="panel"><div class="panel-head"><h2>Acompanhamentos</h2></div><div id="watchRows"></div></section></div>
 
 <div class="view" data-page="specialists" hidden><div id="specialistProblems"></div><div class="active-grid" id="specialistRows"></div><p>Para mudar um especialista ou criar outro, grave <code>especialistas/NOME.md</code> na pasta do perfil. O formato está no README.</p></div>
@@ -176,6 +180,9 @@ const executionCache=new Map(),openExecutionByJob=new Map();
 let selected=null,busy=false,refreshing=false,state=null,filter='all',workerDirty=false,settingsBusy=false,expectedWorkers=null;
 const labels={steering_wait:'Correção vinculada ao atendimento',steering_uncertain:'Entrega da correção a conferir',pending:'Na fila',running:'Em execução',retry_wait:'Pausado por cota',needs_review:'Revisão necessária',ready:'Resposta pronta',sending:'Enviando',done:'Concluído',ignored:'Ignorado',legacy_ignored:'Ignorado',batched:'Agrupado',failed:'Falhou',delivery_uncertain:'Entrega a conferir',uncertain:'A conferir'};
 async function json(url,opts){let response;try{response=await fetch(url,{cache:'no-store',credentials:'same-origin',...opts})}catch(error){throw Error('Falha de rede ao acessar '+url+'. Recarregue a página se o túnel perdeu a sessão.')}if(response.redirected&&new URL(response.url).origin!==location.origin)throw Error('Sua sessão do túnel precisa de login. Recarregue a página e entre novamente.');let body;try{body=await response.json()}catch(error){const type=response.headers?.get('Content-Type')||'';throw Error(type.includes('text/html')?'O túnel devolveu uma página de login ou erro em vez dos dados ('+url+', HTTP '+response.status+'). Recarregue a página para autenticar novamente.':'Resposta inválida em '+url+' (HTTP '+response.status+').')}if(!response.ok)throw Error((body.error||'Não foi possível concluir.')+' ('+url+', HTTP '+response.status+')');return body}
+// Sem Slack, a página esconde o que depende dele.
+let hasSlack=true;
+function showSlack(on){if(on===hasSlack)return;hasSlack=on;document.body.dataset.slack=on?'yes':'no';document.querySelectorAll('[data-panel-only]').forEach(e=>{e.dataset.withSlack??=e.textContent;e.textContent=on?e.dataset.withSlack:e.dataset.panelOnly})}
 // Um pedido nasce no Slack ou aqui. O link leva para onde ele nasceu.
 const whereLink=(link,here,slack,cls='')=>!link?'':link[0]==='#'?'<a class="'+cls+'" href="'+esc(link)+'" data-here>'+here+'</a>':'<a class="'+cls+'" href="'+esc(link)+'" target="_blank" rel="noreferrer">'+slack+'</a>';
 const activity=s=>String(s||'Preparando atendimento').replace(/^(?:Consultando ferramenta|Ferramenta): js$/,'Executando automação').replace(/^Executando comando$/,'Executando comando no terminal');
@@ -293,7 +300,7 @@ function paintActivity(now){
  $('#activityMore').hidden=!activityMore;
 }
 function toggleActivity(node){const key=node.dataset.activity,item=activityItems.get(key);if(node.open){activityOpen.add(key);if(item)activityBody(item,node.lastElementChild)}else activityOpen.delete(key)}
-async function refresh(){if(refreshing)return;refreshing=true;try{let s;try{s=await json('/api/state');render(s);openPendingJobRoute()}catch(error){console.error('Dashboard: '+error.message);$('#connection').className='status-pill offline';$('#connection').innerHTML='<i class="dot"></i>Sem conexão';$('#syncTime').textContent=error.message;return}if(selected&&$('#reviewDialog').open&&!busy&&['pending','running','ready','sending'].includes(selected.status)){const latest=s.jobs.find(j=>j.id===selected.id);if(latest){const id=selected.id,request=detailRequest;try{const detail=await json('/api/jobs/'+id);if(selected?.id===id&&detailRequest===request&&!busy)renderDetail(detail)}catch(error){if(selected?.id===id&&detailRequest===request)showReviewFeedback('Não foi possível atualizar os detalhes: '+error.message,'error')}}}}finally{refreshing=false}}
+async function refresh(){if(refreshing)return;refreshing=true;try{let s;try{s=await json('/api/state');showSlack(s.slack!==false);render(s);openPendingJobRoute()}catch(error){console.error('Dashboard: '+error.message);$('#connection').className='status-pill offline';$('#connection').innerHTML='<i class="dot"></i>Sem conexão';$('#syncTime').textContent=error.message;return}if(selected&&$('#reviewDialog').open&&!busy&&['pending','running','ready','sending'].includes(selected.status)){const latest=s.jobs.find(j=>j.id===selected.id);if(latest){const id=selected.id,request=detailRequest;try{const detail=await json('/api/jobs/'+id);if(selected?.id===id&&detailRequest===request&&!busy)renderDetail(detail)}catch(error){if(selected?.id===id&&detailRequest===request)showReviewFeedback('Não foi possível atualizar os detalhes: '+error.message,'error')}}}}finally{refreshing=false}}
 
 function setFilter(value){filter=value;renderJobs()}
 function editWorkers(delta){const input=$('#parallelism');if(delta)input.value=Math.max(1,Math.min(state.limits.max_workers,Number(input.value)+delta));workerDirty=true;$('#capacityMessage').textContent='';capacity()}
@@ -365,7 +372,7 @@ $('#escutaVerify').onsubmit=async event=>{
  if(check===escutaCheck)out.textContent=result;
 };
 setInterval(refreshEscuta,4000);
-const pages={talk:['Conversas','Peça, acompanhe e aprove por aqui.'],escuta:['Murilinho Escuta','Transcreva chamadas, revise o texto e confira arquivos compartilhados.'],overview:['Visão geral','O que precisa de você e o que está rodando.'],works:['Trabalhos','Do pedido à entrega, fase por fase.'],requests:['Pedidos','Encontre um pedido, veja o que ele fez e revise o que parou.'],activity:['Atividade','Cada ferramenta, mensagem e aprovação, na ordem em que aconteceu.'],metrics:['Métricas','Quanto o bot faz, quanto ele te interrompe e onde ele trava.'],access:['Acessos','Quem mais pode pedir coisas ao bot, e até onde.'],reminders:['Lembretes','Pedidos que voltam sozinhos em uma hora marcada.'],watches:['Acompanhamentos','PRs e conversas que o bot observa por você.'],specialists:['Especialistas','Como o bot conduz cada tipo de trabalho.'],settings:['Ajustes','Quantidade de pedidos ao mesmo tempo e versão do bot.']};
+const pages={talk:['Conversas','Peça, anexe, acompanhe e aprove por aqui.'],escuta:['Murilinho Escuta','Transcreva chamadas, revise o texto e confira arquivos compartilhados.'],overview:['Visão geral','O que precisa de você e o que está rodando.'],works:['Trabalhos','Do pedido à entrega, fase por fase.'],requests:['Pedidos','Encontre um pedido, veja o que ele fez e revise o que parou.'],activity:['Atividade','Cada ferramenta, mensagem e aprovação, na ordem em que aconteceu.'],metrics:['Métricas','Quanto o bot faz, quanto ele te interrompe e onde ele trava.'],access:['Acessos','Quem mais pode pedir coisas ao bot, e até onde.'],reminders:['Lembretes','Pedidos que voltam sozinhos em uma hora marcada.'],watches:['Acompanhamentos','PRs e conversas que o bot observa por você.'],specialists:['Especialistas','Como o bot conduz cada tipo de trabalho.'],settings:['Ajustes','Quantidade de pedidos ao mesmo tempo e versão do bot.']};
 const adminPages=['access','reminders','watches','specialists'];
 function navigate(next){
  const review=next==='review';if(review)next='requests';if(next==='capacity')next='settings';
@@ -374,12 +381,47 @@ function navigate(next){
  view=pages[next]?next:'overview';$('#pageTitle').textContent=pages[view][0];$('#pageDescription').textContent=pages[view][1];
  document.querySelectorAll('[data-page]').forEach(p=>p.hidden=p.dataset.page!==view);
  document.querySelectorAll('[data-view]').forEach(a=>{const on=a.dataset.view===view;a.classList.toggle('active',on);if(on){a.setAttribute('aria-current','page');if(innerWidth<=760)a.scrollIntoView({inline:'center',block:'nearest'})}else a.removeAttribute('aria-current')});
- filter=review?'review':'all';renderJobs();refreshActivity();if(view==='works'||view==='overview')loadWorks();if(view==='escuta')refreshEscuta();else $('#escutaVerify').reset();if(view==='metrics')loadMetrics();if(adminPages.includes(view))loadAdmin();if(view==='talk'){paintedTalk='';loadTalk()}
+ filter=review?'review':'all';renderJobs();refreshActivity();if(view==='works'||view==='overview')loadWorks();if(view==='escuta')refreshEscuta();else $('#escutaVerify').reset();if(view==='metrics')loadMetrics();if(adminPages.includes(view))loadAdmin();if(view==='talk'){paintedTalk='';talkNow()}
 }
 
 // Conversas
 let openTalk='',paintedTalk='',talks=[],talkBusy=false,talkSure='',talkEpoch=0;
-const talkPost=(path,body)=>json(path,{method:'POST',headers:{'Content-Type':'application/json','X-Murilinho-Review':'1'},body:JSON.stringify(body)});
+let talkOpen=null,talkFound=null,talkQuery='',talkOld=false,talkFiles=[],talkSeen=null;
+const talkHeaders={'Content-Type':'application/json','X-Murilinho-Review':'1'};
+const talkPost=(path,body)=>json(path,{method:'POST',headers:talkHeaders,body:JSON.stringify(body)});
+const bytes=n=>n<1024?n+' B':n<1048576?Math.round(n/1024)+' KB':(n/1048576).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB';
+
+// Anexos: o arquivo sobe assim que é escolhido e segue com a próxima mensagem.
+function paintFiles(){
+ setHTML($('#talkFiles'),talkFiles.map((f,i)=>'<span class="file'+(f.error?' bad':'')+'">'+esc(f.name)+' · '+(f.error?esc(f.error):f.id?bytes(f.size):'enviando…')+'<button type="button" data-file="'+i+'" aria-label="Tirar '+esc(f.name)+'">×</button></span>').join(''));
+ $('#talkSend').disabled=talkSending||talkFiles.some(f=>!f.id&&!f.error);
+}
+let talkSending=false;
+async function attach(list){
+ for(const file of list){
+  if(talkFiles.length>=10){notify('Envie até 10 arquivos por mensagem.');break}
+  const f={name:file.name||'imagem.png',size:file.size};talkFiles.push(f);
+  if(!file.size)f.error='vazio';else if(file.size>50*1048576)f.error='passa de 50 MB';
+  else talkJSON('/api/talk/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Murilinho-Review':'1'},body:file}).then(r=>{if(r)f.id=r.id;else f.error='entre de novo'}).catch(e=>{f.error=plainError(e)}).finally(paintFiles);
+ }
+ paintFiles();
+}
+
+// Avisos do navegador: só com a página aberta, e sem o texto da resposta.
+const canNotify='Notification'in window&&isSecureContext&&!/Android|iPhone|iPad/i.test(navigator.userAgent);
+let notifyOn=false;try{notifyOn=canNotify&&Notification.permission==='granted'&&localStorage.getItem('murilinho_notify')==='yes'}catch{}
+function paintNotify(){const b=$('#talkNotify');b.hidden=!canNotify;b.textContent=notifyOn?'Avisos ligados':'Ligar avisos';b.setAttribute('aria-pressed',notifyOn)}
+function noticeTalk(){
+ const first=!talkSeen;talkSeen??={};
+ for(const t of talks){
+  const key=t.last+(t.waiting?'!':'');
+  if(first||t.mine){talkSeen[t.thread]=key;continue}
+  if(t.busy&&!t.waiting||talkSeen[t.thread]===key)continue;
+  const was=talkSeen[t.thread];talkSeen[t.thread]=key;
+  if(!notifyOn||was===t.last+'!'&&!t.waiting||document.hasFocus()&&view==='talk'&&openTalk===t.thread)continue;
+  try{const n=new Notification(t.waiting?'Preciso de você':'Respondi',{body:t.title,tag:'murilinho-'+t.thread});n.onclick=()=>{focus();location.hash='#talk-'+t.thread;n.close()}}catch{}
+ }
+}
 const plainError=e=>e.message.replace(/ \(\/api.*$/,'');
 function inline(t){
  const kept=[];const keep=h=>{kept.push(h);return '\u0000'+(kept.length-1)+'\u0000'};
@@ -419,41 +461,66 @@ function paintTalk(){
  const log=$('#talkLog'),stick=paintedTalk!==openTalk||log.scrollHeight-log.scrollTop-log.clientHeight<80;
  const html=talkMessages.map(m=>{const ask=(m.blocks||[]).some(b=>b.type==='actions'&&(b.elements||[]).some(x=>/^(approval_|run_continue)/.test(x.action_id)));
   const body=m.mine?esc(m.text):(m.blocks||[]).length?m.blocks.map(b=>blockHTML(b,m.ts)).join(''):rich(m.text);
-  return '<article class="msg'+(m.mine?' mine':'')+(ask?' ask':'')+'">'+body+(m.file?'<div class="acts"><a class="btn" href="/api/talk/files/'+Number(m.file)+'" download>Baixar arquivo</a></div>':'')+'<time>'+(m.mine?'você':'bot')+' · '+stamp(m.at)+'</time></article>'}).join('')||'<div class="empty"><p>Escreva o que você precisa. Vale pedir, perguntar ou mandar um comando, como <code>fila status</code> ou <code>ajuda</code>.</p></div>';
+  return '<article class="msg'+(m.mine?' mine':'')+(ask?' ask':'')+'">'+body+(m.files?'<div class="files">'+m.files.map(f=>'<span class="file">'+esc(f.name)+' · '+bytes(f.size)+'</span>').join('')+'</div>':'')+(m.file?'<div class="acts"><a class="btn" href="/api/talk/files/'+Number(m.file)+'" download>Baixar arquivo</a></div>':'')+'<time>'+(m.mine?'você':'bot')+' · '+stamp(m.at)+'</time></article>'}).join('')||'<div class="empty"><p>Escreva o que você precisa. Vale pedir, perguntar ou mandar um comando, como <code>fila status</code> ou <code>ajuda</code>.</p></div>';
  setHTML(log,html);if(stick)log.scrollTop=log.scrollHeight;paintedTalk=openTalk;
 }
 function paintTalkRows(){
- setHTML($('#talkRows'),talks.map(t=>'<button type="button" data-talk="'+esc(t.thread)+'" aria-pressed="'+(t.thread===openTalk)+'"><b>'+esc(t.title)+'</b><small>'+(t.waiting?'<span class="tag owner">Precisa de você</span> ':t.busy?'<span class="tag">Trabalhando</span> ':'')+ago(t.at)+' · '+esc(t.latest.replace(/\[([^\]]+)\]\([^)]*\)?/g,'$1').replace(/[*`]/g,''))+'</small></button>').join('')||'<div class="empty">Nenhuma conversa ainda.</div>');
+ setHTML($('#talkRows'),(talkFound||talks).map(t=>'<button type="button" data-talk="'+esc(t.thread)+'" aria-pressed="'+(t.thread===openTalk)+'"><b>'+esc(t.title)+'</b><small>'+(t.pinned?'<span class="tag">Fixada</span> ':'')+(t.archived?'<span class="tag">Arquivada</span> ':'')+(t.waiting?'<span class="tag owner">Precisa de você</span> ':t.busy?'<span class="tag">Trabalhando</span> ':'')+ago(t.at)+' · '+esc(t.latest.replace(/\[([^\]]+)\]\([^)]*\)?/g,'$1').replace(/[*`]/g,''))+'</small></button>').join('')||'<div class="empty">'+(talkQuery?'Nada encontrado.':talkOld?'Nenhuma conversa arquivada.':'Nenhuma conversa ainda.')+'</div>');
  badgeCount('#talkCount',talks.filter(t=>t.waiting).length);
 }
 function lockTalk(r){
- $('#talks').hidden=true;$('#talkLock').hidden=false;talks=[];talkMessages=[];badgeCount('#talkCount',0);
+ $('#talks').hidden=true;$('#talkLock').hidden=false;talks=[];talkFound=null;talkSeen=null;talkMessages=[];badgeCount('#talkCount',0);
  setHTML($('#talkLock'),r.password?'<h2>Entre para conversar</h2><p>Quem entra aqui dá ordens ao bot e aprova ações no teu lugar. Por isso a conversa tem uma senha própria.</p><form id="talkLogin" style="display:grid;gap:12px"><label style="display:grid;gap:5px;font-weight:550">Senha do painel<input type="password" id="talkPass" autocomplete="current-password" required maxlength="200"></label><button class="primary">Entrar</button></form><p class="say bad" id="talkLoginError" role="alert"></p>':'<h2>Crie a senha da conversa</h2><p>Ela evita que outro programa do computador fale no teu lugar. Crie no terminal do computador onde o bot roda:</p><pre class="box"><code>murilinho panel password</code></pre><button id="talkRetry" type="button">Já criei</button>');
 }
 async function talkJSON(path,opts){const r=await fetch(path,{cache:'no-store',credentials:'same-origin',...opts});const b=await r.json().catch(()=>({}));if(r.status===401&&b.locked){lockTalk(b);return null}if(!r.ok)throw Error(b.error||'Não consegui ler a conversa.');return b}
 async function loadTalk(){
  if(talkBusy)return;talkBusy=true;const at=talkEpoch,id=openTalk;
  try{
-  const list=await talkJSON('/api/talk');if(!list)return;talks=list.threads;$('#talkLock').hidden=true;$('#talks').hidden=false;
+  const list=await talkJSON('/api/talk');if(!list)return;talks=list.threads;noticeTalk();
+  if(view==='talk'&&(talkQuery||talkOld)){const r=await talkJSON('/api/talk',{method:'POST',headers:talkHeaders,body:JSON.stringify({action:'find',text:talkQuery,archived:talkOld})});if(!r)return;if(at!==talkEpoch)return;talkFound=r.threads}else talkFound=null;$('#talkLock').hidden=true;$('#talks').hidden=false;
   if(view!=='talk'){paintTalkRows();return}
-  const t=talks.find(t=>t.thread===id);let status='';
+  const t=[...talks,...(talkFound||[])].find(t=>t.thread===id)||(id&&id===talkOpen?.thread?talkOpen:null);talkOpen=t;let status='';
   if(id){const r=await talkJSON('/api/talk/'+id);if(!r)return;if(at!==talkEpoch||id!==openTalk)return;talkMessages=r.messages;status=r.status||(t?.busy?'trabalhando…':'')}else talkMessages=[];
-  $('#talks').dataset.open=id||$('#talks').dataset.fresh==='yes'?'yes':'no';$('#talkTitle').textContent=t?.title||'Nova conversa';$('#talkStatus').textContent=status;
+  $('#talks').dataset.open=id||$('#talks').dataset.fresh==='yes'?'yes':'no';$('#talkTitle').textContent=t?.title||(id?'Conversa':'Nova conversa');$('#talkMenu').hidden=!t;if(t){$('#talkPin').textContent=t.pinned?'Desafixar':'Fixar no topo';$('#talkArchive').textContent=t.archived?'Desarquivar':'Arquivar'}$('#talkStatus').textContent=status;
   paintTalkRows();paintTalk();
  }catch(e){if(view==='talk')$('#talkStatus').textContent=plainError(e)}finally{talkBusy=false;if(at!==talkEpoch)loadTalk()}
 }
 function talkNow(){talkEpoch++;loadTalk()}
 async function sendTalk(){
- const box=$('#talkText'),text=box.value.trim();if(!text||$('#talkSend').disabled)return;
- $('#talkSend').disabled=true;
- try{const r=await talkPost('/api/talk'+(openTalk?'/'+openTalk:''),{action:'say',text});box.value='';box.style.height='';if(!openTalk){openTalk=r.thread;history.replaceState(null,'','#talk-'+r.thread)}paintedTalk='';talkNow()}
- catch(e){$('#talkStatus').textContent=plainError(e)}finally{$('#talkSend').disabled=false;box.focus()}
+ const box=$('#talkText'),text=box.value.trim(),files=talkFiles.filter(f=>f.id);if(!text&&!files.length||$('#talkSend').disabled)return;
+ if(talkFiles.some(f=>f.error)){$('#talkStatus').textContent='Tire o anexo com erro antes de enviar.';return}
+ talkSending=true;paintFiles();
+ try{const r=await talkPost('/api/talk'+(openTalk?'/'+openTalk:''),{action:'say',text,files:files.map(f=>({id:f.id,name:f.name}))});box.value='';box.style.height='';talkFiles=[];if(!openTalk){openTalk=r.thread;history.replaceState(null,'','#talk-'+r.thread)}paintedTalk='';talkNow()}
+ catch(e){$('#talkStatus').textContent=plainError(e)}finally{talkSending=false;paintFiles();box.focus()}
+}
+async function arrange(what,title){
+ if(!openTalk)return;
+ try{await talkPost('/api/talk/'+openTalk,{action:'arrange',what,title});$('#talkMenu').open=false;if(what==='archive'){notify('Conversa arquivada. Ela volta com uma mensagem nova.');$('#talks').dataset.fresh='no';location.hash='#talk'}talkNow()}catch(e){notify(plainError(e))}
 }
 async function clickTalk(id){
  const [ts,button,...value]=id.split(' ');talkSure='';document.querySelectorAll('[data-talk-button],[data-talk-sure]').forEach(b=>b.disabled=true);
  try{await talkPost('/api/talk',{action:'click',ts,button,value:value.join(' ')});$('#talkLog').shown=''}catch(e){notify(plainError(e));$('#talkLog').shown=''}talkNow();
 }
 $('#talkForm').onsubmit=e=>{e.preventDefault();sendTalk()};
+$('#talkAttach').onclick=()=>$('#talkPick').click();
+$('#talkPick').onchange=e=>{attach([...e.target.files]);e.target.value=''};
+$('#talkFiles').onclick=e=>{const b=e.target.closest('[data-file]');if(b){talkFiles.splice(Number(b.dataset.file),1);paintFiles()}};
+$('#talkText').onpaste=e=>{const f=[...(e.clipboardData?.files||[])];if(f.length){e.preventDefault();attach(f)}};
+{const pane=$('.talkpane'),has=e=>[...(e.dataTransfer?.types||[])].includes('Files');
+pane.ondragover=e=>{if(has(e)){e.preventDefault();pane.classList.add('drop')}};pane.ondragleave=e=>{if(!pane.contains(e.relatedTarget))pane.classList.remove('drop')};
+pane.ondrop=e=>{if(has(e)){e.preventDefault();pane.classList.remove('drop');attach([...e.dataTransfer.files])}}}
+let searchWait;$('#talkSearch').oninput=e=>{clearTimeout(searchWait);searchWait=setTimeout(()=>{talkQuery=e.target.value.trim();talkNow()},250)};
+$('#talkArchived').onclick=e=>{talkOld=!talkOld;e.target.textContent=talkOld?'Ver ativas':'Ver arquivadas';e.target.setAttribute('aria-pressed',talkOld);talkNow()};
+$('#talkMenu').ontoggle=e=>{if(e.target.open)$('#talkName').value=talkOpen?.title||''};
+document.addEventListener('click',e=>{if(!e.target.closest('#talkMenu'))$('#talkMenu').open=false});
+$('#talkRename').onsubmit=e=>{e.preventDefault();arrange('rename',$('#talkName').value)};
+$('#talkPin').onclick=()=>arrange(talkOpen?.pinned?'unpin':'pin');
+$('#talkArchive').onclick=()=>arrange(talkOpen?.archived?'unarchive':'archive');
+$('#talkNotify').onclick=async()=>{
+ if(!notifyOn&&await Notification.requestPermission()!=='granted'){notify('O navegador bloqueou os avisos. Libere nas permissões deste site.');return}
+ notifyOn=!notifyOn;try{localStorage.setItem('murilinho_notify',notifyOn?'yes':'no')}catch{}paintNotify();
+};
+paintNotify();
 $('#talkText').oninput=e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight+2,innerHeight*.34)+'px'};
 $('#talkText').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&matchMedia('(hover:hover)').matches){e.preventDefault();sendTalk()}};
 $('#talkNew').onclick=()=>{$('#talks').dataset.fresh='yes';if(openTalk)location.hash='#talk';else talkNow();$('#talkText').focus()};
@@ -471,7 +538,7 @@ document.addEventListener('click',e=>{
  if(x?.confirm){talkSure=talkSure===id?'':id;paintTalk()}else clickTalk(id);
 });
 setInterval(()=>{if(!document.hidden&&view==='talk'&&$('#talkLock').hidden)loadTalk()},2000);
-setInterval(()=>{if(!document.hidden&&view!=='talk'&&talks.length)loadTalk()},10000);
+setInterval(()=>{if((document.hidden?notifyOn:view!=='talk')&&(talks.length||notifyOn)&&$('#talkLock').hidden)loadTalk()},10000);
 
 // Trabalhos
 let works=[],openWork=0,worksBusy=false;
@@ -541,7 +608,7 @@ async function change(say,body){
 }
 function paintAdmin(d){
  admin=d;
- document.querySelectorAll('[data-password]').forEach(l=>{const i=l.querySelector('input');i.disabled=!d.password_ready;i.placeholder=d.password_ready?'A mesma do acesso remoto':'Envie túnel abrir na DM do bot'});
+ document.querySelectorAll('[data-password]').forEach(l=>{const i=l.querySelector('input');i.disabled=!d.password_ready;i.placeholder=d.password_ready?(hasSlack?'A mesma do acesso remoto':'A mesma de Conversas'):(hasSlack?'Envie túnel abrir na DM do bot':'Crie com murilinho panel password')});
  const select=$('#accessCap');if(!select.options.length){select.innerHTML=d.capabilities.map(c=>'<option>'+esc(c.name)+'</option>').join('');capNote()}
  setHTML($('#accessRows'),d.access.map(a=>'<tr><td><b>'+esc(a.name)+'</b></td><td>'+esc(a.capability)+'</td><td>'+(a.expires_at?stamp(a.expires_at):'Sem prazo')+'</td><td>'+(a.uses?a.uses+' · último '+ago(a.last_use):'<span class="job-meta">Nenhum registrado</span>')+'</td><td><button class="danger" data-sure="Tirar mesmo?" data-revoke="'+esc(a.user)+'" data-cap="'+esc(a.capability)+'">Tirar</button></td></tr>').join('')||'<tr><td colspan="5" class="empty">Só você usa o bot com ferramentas.</td></tr>');
  setHTML($('#accessAudit'),d.audit.map(a=>'<div><time>'+stamp(a.at)+'</time><span>'+esc(a.name)+(a.action==='grant'?' ganhou ':' perdeu ')+esc(a.capability)+(a.action==='grant'?a.expires_at?', até '+stamp(a.expires_at):', sem prazo':'')+(a.source==='panel'?' · pelo painel':'')+'</span></div>').join('')||'<p>Nada registrado.</p>');
