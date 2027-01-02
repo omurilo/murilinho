@@ -10,6 +10,7 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/message"
 )
 
 // The matrix freezes who may do what. Each line is one kind of request in one
@@ -138,7 +139,7 @@ func policyLine(t *testing.T, c policyCase, mode string) string {
 			{"merge", talkBash(root, "cd "+repo+" && gh pr merge 1")},
 			{"private", talkBash(root, "cat events.log")},
 			{"secret", Event{"cwd": root, "tool_name": "Read", "tool_use_id": "t", "input": Event{"file_path": root + "/bot_token"}}},
-			{"send", Event{"cwd": root, "tool_name": "mcp__" + messageServer + "__enviar_mensagem", "tool_use_id": "t", "input": Event{"destino": "C1", "texto": "oi"}}},
+			{"send", Event{"cwd": root, "tool_name": "mcp__" + message.Server + "__enviar_mensagem", "tool_use_id": "t", "input": Event{"destino": "C1", "texto": "oi"}}},
 			{"connector", Event{"cwd": root, "tool_name": "mcp__clickup__update_task", "tool_use_id": "t", "input": Event{"id": "1"}}},
 		} {
 			if q.Auto != nil && q.Auto(engine.ClaudeTool, a.p) {

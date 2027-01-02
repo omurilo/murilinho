@@ -18,12 +18,15 @@ import (
 	"time"
 
 	"murilinho/internal/approval"
+	"murilinho/internal/attachment"
+	"murilinho/internal/automation"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
 	"murilinho/internal/event"
 	"murilinho/internal/history"
 	"murilinho/internal/listen"
+	"murilinho/internal/models"
 	"murilinho/internal/panel"
 	"murilinho/internal/reminder"
 	"murilinho/internal/slack"
@@ -235,16 +238,16 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 		return panel.Serve(front, page, r.Root, r.DB, on)
 	})
 	routine("fila", 500*time.Millisecond, r.intake)
-	routine("lembretes", 5*time.Second, func() error { return reminder.Fire(front, r.DB, time.Now(), topicModel) })
+	routine("lembretes", 5*time.Second, func() error { return reminder.Fire(front, r.DB, time.Now(), models.Topic) })
 	routine("tunel", 400*time.Millisecond, func() error { return r.handleTunnel(ctx, controlTunnel) })
 	routine("cota", time.Second, func() error { return r.completeQuota(ctx, engine.ReadLimits) })
-	routine("modelos", time.Second, func() error { return r.completeModels(ctx, engine.ListModels) })
+	routine("modelos", time.Second, func() error { return models.Complete(ctx, r.DB, steerModelChange, engine.ListModels) })
 	routine("entrega", 350*time.Millisecond, func() error { return r.deliver(ctx, s) })
 	if _, err = r.DB.Exec("UPDATE job_files SET status='uncertain' WHERE status='sending'"); err != nil {
 		return err
 	}
-	routine("arquivos", time.Second, func() error { return r.sendFiles(ctx, s.Do) })
-	routine("limpeza", 6*time.Hour, func() error { return r.cleanFiles(time.Now()) })
+	routine("arquivos", time.Second, func() error { return attachment.Send(ctx, r.DB, s.Do) })
+	routine("limpeza", 6*time.Hour, func() error { return attachment.Clean(r.DB, r.Root, time.Now()) })
 	routine("backup", 10*time.Minute, func() error { return store.Upkeep(front, r.DB, time.Now()) })
 	routine("avisos", time.Second, func() error { return r.notify(ctx, s) })
 	routine("paralelo", time.Second, func() error { return r.offer(ctx, s.Call) })
@@ -261,7 +264,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 		if runtime.GOOS == "linux" && upgrade.Kind(r.Root) == "local" {
 			routine("escuta", time.Second, func() error {
 				if err := escuta.Refresh(front); err != nil {
-					automationLog("escuta", err.Error())
+					automation.Log("escuta", err.Error())
 				}
 				return errRoutineDone
 			})
@@ -269,17 +272,17 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 		if escuta.Bundled() && upgrade.Kind(r.Root) == "local" {
 			routine("escuta", time.Second, func() error {
 				if err := escuta.InstallMac(front); err != nil {
-					automationLog("escuta", err.Error())
+					automation.Log("escuta", err.Error())
 				}
 				return errRoutineDone
 			})
 		}
 		routine("atualizacoes", time.Second, func() error { r.updater().Watch(front, updates); return errRoutineDone })
 		// Optional: a bad file or command must not stop the service.
-		if auto, err := loadAutomation(r.Root); err != nil {
-			automationLog("config", "ignorada, "+err.Error())
+		if auto, err := automation.Load(r.Root); err != nil {
+			automation.Log("config", "ignorada, "+err.Error())
 		} else if auto != nil {
-			routine("automacao", time.Minute, func() error { auto.run(front, r.Root); return errRoutineDone })
+			routine("automacao", time.Minute, func() error { auto.Run(front, r.Root); return errRoutineDone })
 		}
 	}
 	dispatcher := Dispatcher{DB: r.DB, Clock: time.Now, Foreground: r.perform, Investigation: r.perform, Settled: make(chan struct{})}

@@ -12,6 +12,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/models"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -53,14 +54,14 @@ func TestModelCommandShape(t *testing.T) {
 
 func TestRunModel(t *testing.T) {
 	db := fixture(t)
-	if runModel(db, "codex", "") != engine.CodexFallback || runModel(db, "claude", "") != "" {
+	if models.Run(db, "codex", "") != engine.CodexFallback || models.Run(db, "claude", "") != "" {
 		t.Fatal("before the first list")
 	}
 	panelDo(t, db, func(tx *sql.Tx) error {
-		return errors.Join(saveModels(tx, "codex", sampleCodex), saveModels(tx, "claude", sampleClaude))
+		return errors.Join(models.Save(tx, "codex", sampleCodex), models.Save(tx, "claude", sampleClaude))
 	})
 	for _, c := range [][3]string{{"codex", "", "gpt-9.1-sol"}, {"codex", "gpt-9-luna", "gpt-9-luna"}, {"codex", "opus", "gpt-9.1-sol"}, {"codex", "claude-opus-9-6", "gpt-9.1-sol"}, {"claude", "gpt-6.2-sol", ""}, {"claude", "haiku", "haiku"}, {"claude", "", ""}} {
-		if got := runModel(db, c[0], c[1]); got != c[2] {
+		if got := models.Run(db, c[0], c[1]); got != c[2] {
 			t.Error(c, got)
 		}
 	}
@@ -99,7 +100,7 @@ func TestModelSelection(t *testing.T) {
 						t.Fatal(err)
 					}
 					panelDo(t, db, func(tx *sql.Tx) error { return classify(tx, id, e, 1) })
-					if err := r.completeModels(ctx, list); err != nil {
+					if err := models.Complete(ctx, r.DB, steerModelChange, list); err != nil {
 						t.Fatal(err)
 					}
 					var status string
@@ -183,20 +184,20 @@ func TestModelAnswers(t *testing.T) {
 	db := fixture(t)
 	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "1.1"}
 	panelDo(t, db, func(tx *sql.Tx) error {
-		if err := saveModels(tx, "codex", sampleCodex); err != nil {
+		if err := models.Save(tx, "codex", sampleCodex); err != nil {
 			return err
 		}
 		e["text"] = "modelo astra"
-		body, items, err := modelAnswer(tx, 1, e, "claude", sampleClaude)
+		body, items, err := models.Answer(tx, steerModelChange, 1, e, "claude", sampleClaude)
 		if err != nil || !strings.Contains(body, "Não achei astra") || !strings.Contains(body, "motor codex antes") || len(items) != len(sampleClaude)+1 {
 			t.Fatal(body, err)
 		}
-		if body, _, _ = modelAnswer(tx, 1, e, "claude", nil); !strings.Contains(body, "Não consegui consultar") {
+		if body, _, _ = models.Answer(tx, steerModelChange, 1, e, "claude", nil); !strings.Contains(body, "Não consegui consultar") {
 			t.Fatal(body)
 		}
 		// Without the access, another person changes nothing.
 		e["kind"], e["user"], e["text"] = "bot_mention", "UOUTRA0001", "modelo opus sempre"
-		if body, _, _ = modelAnswer(tx, 1, e, "claude", sampleClaude); !strings.Contains(body, "Só o proprietário") || store.Conf(tx, "model_claude", "") != "" {
+		if body, _, _ = models.Answer(tx, steerModelChange, 1, e, "claude", sampleClaude); !strings.Contains(body, "Só o proprietário") || store.Conf(tx, "model_claude", "") != "" {
 			t.Fatal(body)
 		}
 		return nil
@@ -212,7 +213,7 @@ func TestSubagentModel(t *testing.T) {
 			t.Error(text, key)
 			continue
 		}
-		if slot, m := modelTarget(key, "codex", m); slot != "codex"+subagents || m[2]+"|"+m[3] != want {
+		if slot, m := models.Target(key, "codex", m); slot != "codex"+models.Subagents || m[2]+"|"+m[3] != want {
 			t.Error(text, slot, m)
 		}
 	}
@@ -237,7 +238,7 @@ func TestSubagentModel(t *testing.T) {
 			t.Fatal(err)
 		}
 		panelDo(t, db, func(tx *sql.Tx) error { return classify(tx, id, e, 1) })
-		if err := r.completeModels(context.Background(), func(_ context.Context, motor string) ([]engine.Model, error) {
+		if err := models.Complete(context.Background(), r.DB, steerModelChange, func(_ context.Context, motor string) ([]engine.Model, error) {
 			if motor != "claude" {
 				t.Fatal("asked", motor)
 			}
@@ -255,7 +256,7 @@ func TestSubagentModel(t *testing.T) {
 	here := event.Conversation(Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "9.1", "thread_ts": topic})
 	is := func(step, inTopic, elsewhere string) {
 		t.Helper()
-		if a, b := subagentModel(db, here, "claude"), subagentModel(db, "outra", "claude"); a != inTopic || b != elsewhere || subagentModel(db, here, "codex") != "" {
+		if a, b := models.Subagent(db, here, "claude"), models.Subagent(db, "outra", "claude"); a != inTopic || b != elsewhere || models.Subagent(db, here, "codex") != "" {
 			t.Fatal(step, a, b)
 		}
 	}
@@ -276,7 +277,7 @@ func TestSubagentModel(t *testing.T) {
 	if err := db.QueryRow("SELECT json_extract(event,'$._models') FROM jobs WHERE id=?", id).Scan(&items); err != nil {
 		t.Fatal(err)
 	}
-	blocks := base.JSON(modelBlocks(id, "x", base.Items(base.Parse(`{"m":` + items + `}`)["m"])))
+	blocks := base.JSON(models.Blocks(id, "x", base.Items(base.Parse(`{"m":` + items + `}`)["m"])))
 	if !strings.Contains(blocks, `"modelo subagentes opus aqui"`) {
 		t.Fatal(blocks)
 	}
@@ -289,7 +290,7 @@ func TestSubagentModel(t *testing.T) {
 	send("modelo subagentes padrão sempre", topic, nil)
 	is("general undone", "", "")
 	// The model of the request never changes.
-	if topicModel(db, here, "claude") != "" {
+	if models.Topic(db, here, "claude") != "" {
 		t.Fatal("changed the request")
 	}
 }
@@ -302,10 +303,10 @@ func TestHelperModelsByEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ motor, sub, plan string }{{"claude", "haiku", ""}, {"codex", "", "gpt-9-astra"}} {
-		if sub, plan := subagentModel(db, "x", c.motor), plannerModel(db, "x", c.motor); sub != c.sub || plan != c.plan {
+		if sub, plan := models.Subagent(db, "x", c.motor), models.Planner(db, "x", c.motor); sub != c.sub || plan != c.plan {
 			t.Fatal(c.motor, sub, plan)
 		}
-		if out := modelStatus(db, "x", c.motor); !strings.Contains(out, "Subagentes nesta conversa") || !strings.Contains(out, "o mesmo do pedido") {
+		if out := models.Status(db, "x", c.motor); !strings.Contains(out, "Subagentes nesta conversa") || !strings.Contains(out, "o mesmo do pedido") {
 			t.Fatal(out)
 		}
 	}

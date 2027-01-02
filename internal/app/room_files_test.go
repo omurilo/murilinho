@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/attachment"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/panel"
@@ -93,7 +94,7 @@ func TestRoomReceivesFiles(t *testing.T) {
 		t.Error("asked Slack for a file of the panel")
 		return nil, nil
 	}
-	ready, err := downloadFiles(context.Background(), slack.Client{Root: c.r.Root}, api, 7, collectFiles(e, base.Items(rows["messages"])))
+	ready, err := attachment.Download(context.Background(), slack.Client{Root: c.r.Root}, api, 7, attachment.Collect(e, base.Items(rows["messages"])))
 	if err != nil || len(ready) != 1 || ready[0].Has("error") {
 		t.Fatal(ready, err)
 	}
@@ -102,9 +103,9 @@ func TestRoomReceivesFiles(t *testing.T) {
 	}
 
 	// The attachment stays while a request needs it, and then expires.
-	path := room.UploadPath(uploadsDir(c.r.Root), file.Str("id"))
-	later := time.Now().Add(filesLifetime + time.Hour)
-	if err := c.r.cleanFiles(later); err != nil || !base.Exists(path) {
+	path := room.UploadPath(attachment.Uploads(c.r.Root), file.Str("id"))
+	later := time.Now().Add(attachment.Lifetime + time.Hour)
+	if err := attachment.Clean(c.r.DB, c.r.Root, later); err != nil || !base.Exists(path) {
 		t.Fatal("deleted before use", err)
 	}
 	if _, err := c.r.DB.Exec("UPDATE jobs SET status='done'"); err != nil {
@@ -114,10 +115,10 @@ func TestRoomReceivesFiles(t *testing.T) {
 	if err := os.WriteFile(other, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.r.cleanFiles(later); err != nil || base.Exists(path) || !base.Exists(other) {
+	if err := attachment.Clean(c.r.DB, c.r.Root, later); err != nil || base.Exists(path) || !base.Exists(other) {
 		t.Fatal("cleaning", err)
 	}
-	ready, err = downloadFiles(context.Background(), slack.Client{Root: c.r.Root}, api, 8, []Event{file})
+	ready, err = attachment.Download(context.Background(), slack.Client{Root: c.r.Root}, api, 8, []Event{file})
 	if err != nil || !strings.Contains(ready[0].Str("error"), "anexe de novo") {
 		t.Fatal(ready, err)
 	}

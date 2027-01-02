@@ -12,6 +12,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/message"
 	"murilinho/internal/reminder"
 )
 
@@ -47,9 +48,9 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 	if !readonly && !j.Background {
 		if event.FromOwner(j.Events[len(j.Events)-1]) {
 			if event.PanelOnly() {
-				p += panelPrompt
+				p += message.PanelPrompt
 			} else {
-				p += messagePrompt
+				p += message.Prompt
 			}
 			if !j.Consult {
 				p += reminder.Prompt

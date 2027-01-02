@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"path/filepath"
 
+	"murilinho/internal/attachment"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/history"
@@ -59,7 +60,7 @@ func (r Runtime) openRoom() (*room.Room, func()) {
 		reads = r.DB
 	}
 	talk := room.New(r.DB, reads)
-	talk.Dir = uploadsDir(r.Root)
+	talk.Dir = attachment.Uploads(r.Root)
 	slack.Local = func(_, channel string) slack.Request {
 		if channel == event.Room {
 			return talk.API

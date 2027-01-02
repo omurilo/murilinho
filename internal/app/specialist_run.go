@@ -9,9 +9,11 @@ import (
 	"strings"
 
 	"murilinho/internal/access"
+	"murilinho/internal/attachment"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/models"
 	"murilinho/internal/review"
 	"murilinho/internal/works"
 )
@@ -44,7 +46,7 @@ func (a *attempt) desk() *works.Desk {
 
 // planned reports whether the plan goes to a model other than the request's.
 func (a *attempt) planned(model, conversation string) bool {
-	return works.Planning(runModel(a.r.DB, a.j.Motor, model), plannerModel(a.r.DB, conversation, a.j.Motor))
+	return works.Planning(models.Run(a.r.DB, a.j.Motor, model), models.Planner(a.r.DB, conversation, a.j.Motor))
 }
 
 // readPull tells the works what GitHub says about a PR.
@@ -57,7 +59,7 @@ func pullOf(pr Event) works.Pull {
 
 // refuse adds to the rule of the works the folder of answers of the request.
 func (a *attempt) refuse(method string, p Event) string {
-	if outboxWrite(a.r.Root, a.j.ID, method, p) {
+	if attachment.OutboxWrite(a.r.Root, a.j.ID, method, p) {
 		return ""
 	}
 	return a.works.Refuse(p)

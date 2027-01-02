@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"murilinho/internal/access"
+	"murilinho/internal/attachment"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/gate"
@@ -51,10 +52,10 @@ func (a *attempt) stopCause(err error, public string) string {
 func (a *attempt) finish(ctx context.Context, out engineResult, err error) (string, error) {
 	r, j := a.r, a.j
 	public, handoff := splitHandoff(out.answer)
-	var outbox []outgoing
+	var outbox []attachment.File
 	if err == nil && a.role.files() {
 		var held []string
-		outbox, held = scanOutbox(r.Root, j.ID)
+		outbox, held = attachment.Outbox(r.Root, j.ID)
 		if len(held) > 0 {
 			public = strings.TrimSpace(public + "\n\n" + strings.Join(held, "\n"))
 		}
@@ -84,7 +85,7 @@ func (a *attempt) finish(ctx context.Context, out engineResult, err error) (stri
 	})
 }
 
-func (a *attempt) save(tx *sql.Tx, out engineResult, cause, public string, handoff Event, outbox []outgoing, resetAt float64) error {
+func (a *attempt) save(tx *sql.Tx, out engineResult, cause, public string, handoff Event, outbox []attachment.File, resetAt float64) error {
 	j, now := a.j, store.Now()
 	var stopped, tools bool
 	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM agent_stops WHERE run=?)", a.run).Scan(&stopped); err != nil {
@@ -144,7 +145,7 @@ func (a *attempt) save(tx *sql.Tx, out engineResult, cause, public string, hando
 	return a.saveAnswer(tx, sid, public, handoff, outbox, now)
 }
 
-func (a *attempt) saveAnswer(tx *sql.Tx, sid, public string, handoff Event, outbox []outgoing, now float64) error {
+func (a *attempt) saveAnswer(tx *sql.Tx, sid, public string, handoff Event, outbox []attachment.File, now float64) error {
 	j, e, who, key := a.j, a.e, a.role, a.key()
 	if _, err := tx.Exec("DELETE FROM engine_pauses WHERE motor=? AND until_at<=?", j.Motor, a.start); err != nil {
 		return err
@@ -177,7 +178,7 @@ func (a *attempt) saveAnswer(tx *sql.Tx, sid, public string, handoff Event, outb
 			return err
 		}
 	}
-	if err := queueFiles(tx, j.ID, outbox); err != nil {
+	if err := attachment.Queue(tx, j.ID, outbox); err != nil {
 		return err
 	}
 	_, err := tx.Exec("UPDATE jobs SET status='ready',response=?,error=NULL,updated=? WHERE id=? AND status='running'", public, now, j.ID)

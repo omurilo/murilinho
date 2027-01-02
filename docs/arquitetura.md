@@ -45,12 +45,12 @@ Um registro que não pode ser lido, na fila ou na entrega, é separado para revi
 | `handleTunnel` | 400 ms | Comandos do túnel |
 | `completeQuota` | 1 s | Respostas de `cota status` |
 | `deliver` | 350 ms | Publica respostas prontas |
-| `sendFiles` | 1 s | Envia arquivos de saída |
-| `cleanFiles` | 6 h | Remove pastas de arquivos antigas |
+| `attachment.Send` | 1 s | Envia arquivos de saída |
+| `attachment.Clean` | 6 h | Remove pastas de arquivos antigas |
 | `upkeep` | 10 min | Backup diário e limpeza do histórico antigo |
 | `showWaits` | 20 s | Mostra, no status da thread, por que o pedido ainda espera |
 | `notify` | 1 s | Avisos de pedidos em revisão |
-| `completeModels` | 1 s | Consulta os modelos do motor e responde `modelos` e `modelo NOME` |
+| `models.Complete` | 1 s | Consulta os modelos do motor e responde `modelos` e `modelo NOME` |
 | `lapse` | 2 s | Troca a mensagem de aprovação vencida pelo alerta com **Renovar pedido** |
 | automação | conforme config | Comandos agendados e manter acordado |
 | `upgrade.Watch` | 3 s | Verifica pedidos de atualização |

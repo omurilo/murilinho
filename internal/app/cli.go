@@ -16,12 +16,15 @@ import (
 	"time"
 
 	"murilinho/internal/approval"
+	"murilinho/internal/automation"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
 	"murilinho/internal/history"
+	"murilinho/internal/message"
+	"murilinho/internal/models"
 	"murilinho/internal/panel"
 	"murilinho/internal/release"
 	"murilinho/internal/room"
@@ -214,7 +217,7 @@ func cli(args []string) error {
 	switch action {
 	case "mcp":
 		// Internal: started by the engine for one execution.
-		if len(args) != 3 && !(len(args) == 4 && args[3] == onlyWorkArg) {
+		if len(args) != 3 && !(len(args) == 4 && args[3] == message.OnlyWork) {
 			return errors.New("uso interno do motor")
 		}
 		run, err := strconv.ParseInt(args[2], 10, 64)
@@ -228,12 +231,12 @@ func cli(args []string) error {
 			return err
 		}
 		defer db.Close()
-		return serveMessages(ctx, db, run, len(args) == 4, os.Stdin, os.Stdout)
+		return message.Serve(ctx, db, run, len(args) == 4, os.Stdin, os.Stdout)
 	case "home":
 		fmt.Println(root)
 		return nil
 	case "automation":
-		return automationStatus(root)
+		return automation.Status(root)
 	case "adopt":
 		return enrollLegacy(ctx, root, args[1:])
 	case "live", "acompanhar", "report", "relatorio":
@@ -391,7 +394,7 @@ func cli(args []string) error {
 		}
 		return err
 	case "model":
-		body, err := modelCLI(ctx, db, strings.ToLower(arg), engine.ListModels)
+		body, err := models.CLI(ctx, db, strings.ToLower(arg), engine.ListModels)
 		if err == nil {
 			fmt.Println(body)
 		}

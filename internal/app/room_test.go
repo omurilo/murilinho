@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"murilinho/internal/approval"
+	"murilinho/internal/attachment"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -289,7 +290,7 @@ func TestRoomFile(t *testing.T) {
 	c.run(func(req engine.Request) string {
 		var job int64
 		_ = c.r.DB.QueryRow("SELECT max(id) FROM jobs").Scan(&job)
-		_, out := jobFiles(c.r.Root, job)
+		_, out := attachment.Folders(c.r.Root, job)
 		if err := os.MkdirAll(out, 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -299,7 +300,7 @@ func TestRoomFile(t *testing.T) {
 		return "Pronto."
 	})
 	c.deliver()
-	if err := c.r.sendFiles(context.Background(), (slack.Client{Root: c.r.Root}).Do); err != nil {
+	if err := attachment.Send(context.Background(), c.r.DB, (slack.Client{Root: c.r.Root}).Do); err != nil {
 		t.Fatal(err)
 	}
 	m := c.messages(thread)

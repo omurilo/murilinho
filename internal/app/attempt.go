@@ -9,10 +9,12 @@ import (
 
 	"murilinho/internal/access"
 	"murilinho/internal/approval"
+	"murilinho/internal/attachment"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/models"
 	"murilinho/internal/review"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -199,16 +201,16 @@ func (a *attempt) instructions(ctx context.Context, history []Event) string {
 		prompt += "\nPEDIDO DE TERCEIRO SEM ACESSO. Você está sem ferramentas. Responda o que souber pelo contexto. Se a pessoa pedir uma ação ou uma consulta que exija ferramentas, diga que avisou o proprietário para ele decidir, e use outcome blocked."
 	}
 	if who.files() {
-		found := collectFiles(e, history)
+		found := attachment.Collect(e, history)
 		if len(found) > 0 {
 			_, _ = r.DB.Exec("UPDATE job_runs SET stage='Baixando anexos' WHERE id=?", a.run)
 		}
 		s := slack.Client{Root: r.Root}
-		files, err := downloadFiles(ctx, s, s.Do, j.ID, found)
+		files, err := attachment.Download(ctx, s, s.Do, j.ID, found)
 		if err != nil {
 			files = []Event{{"error": "não foi possível preparar a pasta de anexos"}}
 		}
-		prompt += filesPrompt(r.Root, j.ID, files)
+		prompt += attachment.Prompt(r.Root, j.ID, files)
 	}
 	return prompt + a.credentials() + a.workPrompt()
 }
@@ -223,9 +225,9 @@ func (a *attempt) credentials() string {
 
 func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, err error) {
 	r, j := a.r, a.j
-	req := engine.Request{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: a.instructions(ctx, history)}
+	req := engine.Request{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: models.Run(r.DB, j.Motor, j.Model), Subagents: models.Subagent(r.DB, j.Conversation, j.Motor), Prompt: a.instructions(ctx, history)}
 	if a.works != nil {
-		req.Agents = works.Agents(req.Model, plannerModel(r.DB, j.Conversation, j.Motor))
+		req.Agents = works.Agents(req.Model, models.Planner(r.DB, j.Conversation, j.Motor))
 		req.Refuse = a.refuse
 	}
 	req.ReadAgents = []string{works.Reviewer, works.Planner}

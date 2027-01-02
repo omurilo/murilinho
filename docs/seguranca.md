@@ -119,7 +119,7 @@ Limites conhecidos: a trava de pasta vale para as ferramentas de edição. Um co
 
 ## Envio de mensagens
 
-O motor não tem as credenciais do Slack. Para falar com outra pessoa ou canal, ele usa o servidor MCP `murilinho_slack` (`message.go`), que o controlador sobe por execução (`murilinho mcp`):
+O motor não tem as credenciais do Slack. Para falar com outra pessoa ou canal, ele usa o servidor MCP `murilinho_slack` (`internal/message`), que o controlador sobe por execução (`murilinho mcp`):
 
 - `procurar_destino`, `enviar_mensagem`, `editar_mensagem` e `apagar_mensagem`.
 - O servidor só grava o pedido em `outgoing_messages`. Quem valida, pede aprovação e envia é o controlador.

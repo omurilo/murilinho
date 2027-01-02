@@ -14,6 +14,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/models"
 	"murilinho/internal/panel"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -163,7 +164,7 @@ func runCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 		return specialistCommand(tx, root, id, e, m[1])
 	}
 	if keyType == "model" || keyType == "submodel" || keyType == "planmodel" {
-		return modelRequest(tx, id, e, keyType, m)
+		return models.Request(tx, steerModelChange, id, e, keyType, m)
 	}
 	return "", nil
 }
@@ -178,7 +179,7 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 	}
 	if reply, err := command(tx, id, e); err != nil {
 		return err
-	} else if reply == pendingModels {
+	} else if reply == models.Pending {
 		_, err = tx.Exec("UPDATE jobs SET status='local_models' WHERE id=? AND status='pending'", id)
 		return err
 	} else if reply != "" {
@@ -200,7 +201,7 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 	if err := tx.QueryRow("SELECT coalesce(motor,'') FROM jobs WHERE id=?", id).Scan(&motor); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("UPDATE jobs SET model=? WHERE id=?", topicModel(tx, event.Conversation(e), motor), id); err != nil {
+	if _, err := tx.Exec("UPDATE jobs SET model=? WHERE id=?", models.Topic(tx, event.Conversation(e), motor), id); err != nil {
 		return err
 	}
 	if isIndependent(e) {
@@ -216,6 +217,12 @@ func classify(tx *sql.Tx, id int64, e Event, stamp float64) error {
 	}
 	return offerParallel(tx, id, e, stamp)
 }
+
+// steerModelChange is how a choice of model reaches a request in progress.
+func steerModelChange(tx *sql.Tx, job int64, e Event, model string) error {
+	return steer(tx, job, e, "model", model)
+}
+
 func steer(tx *sql.Tx, id int64, e Event, kind, model string) error {
 	var parent int64
 	var active bool

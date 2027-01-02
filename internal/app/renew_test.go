@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/message"
 	"murilinho/internal/review"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -249,21 +250,21 @@ func TestMessageApprovalLapse(t *testing.T) {
 	for _, lapsed := range []bool{true, false} {
 		m, calls, _ := messageFixture(t, engine.ModeRisk)
 		stopped := false
-		m.stop = func() { stopped = true }
-		m.approve = func(Event) bool {
+		m.Stop = func() { stopped = true }
+		m.Approve = func(Event) bool {
 			if lapsed {
-				if _, err := m.db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'expired',1,2,'x','provider',5)", approval.ToolScope); err != nil {
+				if _, err := m.DB.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'expired',1,2,'x','provider',5)", approval.ToolScope); err != nil {
 					t.Fatal(err)
 				}
 			}
 			return false
 		}
-		_, err := m.handle(context.Background(), 1, Event{"tool": messageSend, "input": Event{"destino": "CGERAL0001", "texto": "oi"}})
+		_, err := m.Handle(context.Background(), 1, Event{"tool": message.Send, "input": Event{"destino": "CGERAL0001", "texto": "oi"}})
 		if err == nil || stopped != lapsed || strings.Contains(err.Error(), "venceu") != lapsed || len(posts(*calls)) != 0 {
 			t.Fatal(lapsed, stopped, err)
 		}
 	}
-	if messageWait <= approval.MaxMinutes*time.Minute {
+	if message.Wait <= approval.MaxMinutes*time.Minute {
 		t.Fatal("the tool gives up before the approval")
 	}
 }
