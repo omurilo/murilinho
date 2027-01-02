@@ -436,23 +436,6 @@ func TestAgentOptInReview(t *testing.T) {
 	}
 }
 
-func TestProgressLabels(t *testing.T) {
-	for _, c := range [][3]string{
-		{"tool_use", "Bash · Ver erros do build privado", "Investigar erros de compilação"},
-		{"tool_use", "Bash · Conferir build da PR privada", "Conferir compilação da PR"},
-		{"tool_use", "Bash · Ver andamento dos testes", "Conferir andamento dos testes"},
-		{"tool_use", "Grep · private pattern", "Pesquisar no código"},
-		{"tool_use", "Read · private path", "Ler arquivo"},
-		{"command_execution", "Shell · go test -race ./...", "Testar concorrência"},
-		{"command_execution", "Shell · git diff -- private", "Revisar alterações no código"},
-		{"mcp_tool_call", "github · private · private", "Interagir com o GitHub"},
-		{"tool_use", "private · private", "Usar integração externa"},
-	} {
-		if got := progressLabel(c[0], c[1]); got != c[2] {
-			t.Errorf("%s: %s", c[1], got)
-		}
-	}
-}
 func TestProgressGroups(t *testing.T) {
 	db, _, _ := panelFixture(t)
 	for i, state := range []string{"completed", "failed", "completed", "completed", "completed", "completed", "completed", "completed", "running"} {

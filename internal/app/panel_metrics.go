@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"murilinho/internal/activity"
 	"murilinho/internal/base"
 	"murilinho/internal/store"
 )
@@ -180,7 +181,7 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 		if t.Str("title") == "" {
 			t["title"] = t["objective"]
 		}
-		t["title"] = panelText(t.Str("title"), 120)
+		t["title"] = activity.Text(t.Str("title"), 120)
 		delete(t, "objective")
 		delete(t, "conversation")
 	}

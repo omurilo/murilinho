@@ -6,63 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"murilinho/internal/activity"
 	"murilinho/internal/base"
-	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
-
-func TestRecordKeepsWorkAndHidesCredentials(t *testing.T) {
-	secret := "hunter" + "2x"
-	for _, s := range []string{
-		`{"password": "` + secret + `"}`,
-		`{\"api_key\": \"` + secret + `\"}`,
-		"DB_PASSWORD=" + secret,
-		"FLASH_API_KEY: '" + secret + "'",
-		`{"name":"SMS_TOKEN","value":"` + secret + `"}`,
-		"- name: SMS_TOKEN\n  value: " + secret,
-		"postgres://app:" + secret + "@db.internal/app",
-		"Authorization: Bearer " + secret,
-		"-----BEGIN RSA PRIVATE KEY-----\n" + secret,
-		"xoxb-" + secret,
-	} {
-		out, hidden := recordText(s)
-		if strings.Contains(out, secret) || !hidden {
-			t.Error("credential kept in", strings.ReplaceAll(s, secret, "…"))
-		}
-	}
-	for _, s := range []string{
-		"kubectl --context staging -n agents get pods -o wide",
-		"commit 963557402a603a5fe2ee21daf956ca4d5f35e0d6",
-		"input_tokens 1200, output 300",
-		"docs/arquitetura/visao-geral-do-controlador.md",
-	} {
-		if out, hidden := recordText(s); hidden || out != s {
-			t.Error("ordinary text hidden:", s, "=>", out)
-		}
-	}
-	// The cut comes after the mask: a key broken by the limit has no shape left.
-	long := strings.Repeat("a ", 10) + "sk-abcdefghijklmnop" // ggignore
-	if out, _, cut := recordPart(long, 26); strings.Contains(out, "sk-") || !cut {
-		t.Error("mask must run before the cut")
-	}
-}
-
-func TestOpensSecret(t *testing.T) {
-	bash := func(c string) Event { return Event{"type": "tool_use", "name": "Bash", "input": Event{"command": c}} }
-	for _, c := range []string{"cat token", "cat ./bot_token", "cat .env", "head -5 deploy/secrets.yaml", "kubectl get secret x -o yaml", "vault read a/b", "jq -r .token x", "glab variable get KEY", "gh auth token", "aws ssm get-parameter --name x"} {
-		if !rules.RecordsSecret(bash(c)) {
-			t.Error("should drop the output of", c)
-		}
-	}
-	for _, c := range []string{"git status", "grep -rn token gate.go", "cat release_key.go", "kubectl get pods -A", "go test ./..."} {
-		if rules.RecordsSecret(bash(c)) {
-			t.Error("should keep the output of", c)
-		}
-	}
-	if !rules.RecordsSecret(Event{"input": Event{"file_path": "/work/.npmrc"}}) || rules.RecordsSecret(Event{"input": Event{"file_path": "/work/token_test.go"}}) {
-		t.Error("file rule")
-	}
-}
 
 func TestActivityPage(t *testing.T) {
 	db, root, _ := panelFixture(t)
@@ -119,13 +66,13 @@ func TestActivityPage(t *testing.T) {
 	if pods.Str("input") != "kubectl get pods\n" || !strings.Contains(pods.Str("output"), "api-1 Running") || !strings.Contains(pods.Str("output"), "[imagem não registrada]") || pods.Str("status") != "completed" {
 		t.Fatal(pods)
 	}
-	if s := step["Bash · cat token"]; s.Str("input") != "cat token" || s.Str("output") != "" || s.Str("note") != secretNote {
+	if s := step["Bash · cat token"]; s.Str("input") != "cat token" || s.Str("output") != "" || s.Str("note") != activity.SecretNote {
 		t.Fatal(s)
 	}
 	if s := step["Edit · /w/a.go"]; s.Str("input") != "/w/a.go\n\n+ x\n+ y" || s.Str("output") != "não encontrado" {
 		t.Fatal(s)
 	}
-	if s := step["Resultado de ferramenta"]; s.Str("note") != orphanNote {
+	if s := step["Resultado de ferramenta"]; s.Str("note") != activity.OrphanNote {
 		t.Fatal(s)
 	}
 	if s := step["claude-in-chrome · computer · type"]; !strings.Contains(s.Str("input"), "text: [oculto]") {

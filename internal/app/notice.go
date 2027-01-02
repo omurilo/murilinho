@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/activity"
 	"murilinho/internal/base"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
@@ -118,7 +119,7 @@ func approvalView(label, proposal, request string, job, aid, minutes int64) Even
 	}
 	action := first(in.Str("command"), p.Str("command"), in.Str("file_path"), in.Str("notebook_path"), in.Str("url"))
 	if in.Str("command") == "" && in.Str("file_path") != "" {
-		action += filePreview(in)
+		action += activity.FilePreview(in)
 	}
 	if changes := base.Items(p["changes"]); action == "" && len(changes) > 0 {
 		var paths []string
@@ -135,24 +136,6 @@ func approvalView(label, proposal, request string, job, aid, minutes int64) Even
 	}
 	view["why"], view["code"] = noticeLine(first(in.Str("description"), p.Str("reason")), 200), action
 	return view
-}
-
-// filePreview shows what an edit removes and adds, or what a new file holds.
-func filePreview(in Event) string {
-	mark := func(sign, text string) string {
-		if text == "" {
-			return ""
-		}
-		return "\n" + sign + strings.ReplaceAll(strings.TrimSuffix(text, "\n"), "\n", "\n"+sign)
-	}
-	out := mark("- ", in.Str("old_string")) + mark("+ ", in.Str("new_string"))
-	if out == "" {
-		out = mark("+ ", in.Str("content"))
-	}
-	if out != "" {
-		out = "\n" + out
-	}
-	return out
 }
 
 // viewText is the plain version, used by notifications and as a fallback.
