@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 )
 
 func TestReminderTime(t *testing.T) {
@@ -30,7 +32,7 @@ func reminderCall(m *messenger, tool string, in Event) (string, error) {
 }
 
 func TestReminderFires(t *testing.T) {
-	m, calls, asked := messageFixture(t, modeAsk)
+	m, calls, asked := messageFixture(t, engine.ModeAsk)
 	// Marks of the first run must not return with the request.
 	m.origin["_review_resume"], m.origin["_menu_click"] = true, true
 	if _, err := m.db.Exec("UPDATE jobs SET input_events=? WHERE id=1", base.JSON([]Event{m.origin})); err != nil {
@@ -79,7 +81,7 @@ func TestReminderFires(t *testing.T) {
 		t.Fatal("sem instrução do lembrete")
 	}
 	// The approval rules read the owner's words, never the note.
-	said, _ := (&commandGate{db: m.db, job: j.ID}).ownWords(j.Events, j.Conversation)
+	said, _ := gate.New(m.db, "", "claude", j.ID, 0, nil).OwnWords(j.Events, j.Conversation)
 	if len(said) != 1 || strings.Contains(said[0], "conferir as respostas") {
 		t.Fatal("anotação virou palavra do dono", said)
 	}
@@ -95,7 +97,7 @@ func TestReminderFires(t *testing.T) {
 }
 
 func TestReminderRefuses(t *testing.T) {
-	m, _, _ := messageFixture(t, modeAdmin)
+	m, _, _ := messageFixture(t, engine.ModeAdmin)
 	ok := Event{"quando": "1h", "anotacao": "ver"}
 	for name, in := range map[string]Event{
 		"sem nota":   {"quando": "1h", "anotacao": " "},
@@ -132,7 +134,7 @@ func TestReminderRefuses(t *testing.T) {
 }
 
 func TestReminderCommands(t *testing.T) {
-	m, _, _ := messageFixture(t, modeRisk)
+	m, _, _ := messageFixture(t, engine.ModeRisk)
 	say := func(text string) (out string) {
 		e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "9", "text": text}
 		panelDo(t, m.db, func(tx *sql.Tx) (err error) { out, err = agentCommand(tx, 1, e); return })

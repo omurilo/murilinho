@@ -101,7 +101,7 @@ func TestThreadCommands(t *testing.T) {
 			t.Error(text, reply, err)
 		}
 	}
-	if store.Conf(tx, "permission_mode", modeRisk) != modeRisk {
+	if store.Conf(tx, "permission_mode", engine.ModeRisk) != engine.ModeRisk {
 		t.Fatal("mode changed outside the DM")
 	}
 }

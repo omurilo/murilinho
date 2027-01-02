@@ -9,6 +9,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/works"
@@ -66,7 +67,7 @@ func (a *attempt) approve(ctx context.Context, method string, p Event) bool {
 }
 
 func (a *attempt) permitTests(ctx context.Context, req *engine.Request) {
-	req.Reader, req.ReadOnly, req.Investigation, req.Permission = true, false, false, modeAsk
+	req.Reader, req.ReadOnly, req.Investigation, req.Permission = true, false, false, engine.ModeAsk
 	req.Prompt += "\nREVISÃO COM TESTES. Inspecione o diff do pedido indicado e rode testes relevantes após aprovação. Não altere o código nem faça operações externas. Não repita o pedido original. Se não localizar o código, peça o caminho."
 	var asking sync.Mutex
 	req.Approve = func(method string, p Event) bool {
@@ -78,7 +79,7 @@ func (a *attempt) permitTests(ctx context.Context, req *engine.Request) {
 		if p.Has("additionalPermissions") || obj(p["input"]).Has("dangerouslyDisableSandbox") || obj(p["input"]).Has("run_in_background") {
 			return false
 		}
-		if a.gate.check(ctx, method, p) == gateDanger || a.gate.danger {
+		if a.gate.Check(ctx, method, p) == gate.Danger || a.gate.Danger {
 			return false
 		}
 		return a.approve(ctx, method, p)
@@ -89,7 +90,7 @@ func (a *attempt) permitTests(ctx context.Context, req *engine.Request) {
 // read again on every action, so taking it away stops a request that is running.
 func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 	r, e, job := a.r, a.e, a.j.ID
-	req.Permission = modeAsk
+	req.Permission = engine.ModeAsk
 	req.Auto = func(method string, p Event) bool {
 		if !delegated(r.DB, e) {
 			return false
@@ -101,31 +102,31 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 			p["_private"] = true
 		} else {
 			// Connectors read the owner's accounts, so those go to the owner.
-			if !strings.HasPrefix(p.Str("tool_name"), "mcp__") && r.knownRead(modeRisk, method, p) {
+			if !strings.HasPrefix(p.Str("tool_name"), "mcp__") && gate.KnownRead(r.DB, r.Root, engine.ModeRisk, method, p) {
 				return true
 			}
 			// The owner released this whole request by button.
 			if runApproved(r.DB, a.run, method, p) {
-				return a.gate.decide(ctx, modeRisk, method, p, true)
+				return a.gate.Decide(ctx, engine.ModeRisk, method, p, true)
 			}
-			if a.role.build && builds(r.DB, e) && permissionMode(r.DB) != modeAsk {
+			if a.role.build && builds(r.DB, e) && gate.Mode(r.DB) != engine.ModeAsk {
 				if outboxWrite(r.Root, job, method, p) {
 					return true
 				}
 				if len(rules.HeldForGuest(r.Root, job, method, p)) == 0 {
-					return a.gate.decideTalk(ctx, method, p, false)
+					return a.gate.DecideTalk(ctx, method, p, false)
 				}
 			}
 		}
 		// Otherwise the gate only stops attacks. It never approves.
-		a.gate.check(ctx, method, p)
+		a.gate.Check(ctx, method, p)
 		return false
 	}
 	req.Approve = func(method string, p Event) bool {
 		if a.role.build && builds(r.DB, e) {
-			p["_held"] = a.gate.held(method, p, rules.HeldForGuest(r.Root, job, method, p))
+			p["_held"] = a.gate.Why(method, p, rules.HeldForGuest(r.Root, job, method, p))
 		}
-		return !a.gate.danger && delegated(r.DB, e) && a.approve(ctx, method, p)
+		return !a.gate.Danger && delegated(r.DB, e) && a.approve(ctx, method, p)
 	}
 }
 
@@ -133,42 +134,42 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 // mode is read on every action, so tightening it affects running requests.
 func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 	r, j := a.r, a.j
-	mode := permissionMode(r.DB)
+	mode := gate.Mode(r.DB)
 	other := event.OwnerPresent(a.e)
-	if (j.Consult || other) && mode == modeAdmin {
+	if (j.Consult || other) && mode == engine.ModeAdmin {
 		// A wrong reading of the message must not change anything: neither the
 		// admin mode nor a released conversation counts. The same goes for the
 		// words of another person, even with the owner watching.
-		mode = modeRisk
+		mode = engine.ModeRisk
 	}
 	if other && !messageTool(method, p.Str("tool_name")) {
 		// The answer goes to that person: the owner decides on private data and
 		// on connectors, which read the owner's accounts.
 		if rules.Private(r.Root, j.ID, method, p) {
 			p["_private"] = true
-			a.gate.check(ctx, method, p)
+			a.gate.Check(ctx, method, p)
 			return false
 		}
 		if strings.HasPrefix(p.Str("tool_name"), "mcp__") {
 			return false
 		}
 	}
-	if messageTool(method, p.Str("tool_name")) || r.knownRead(mode, method, p) || mode == modeRisk && outboxWrite(r.Root, j.ID, method, p) {
+	if messageTool(method, p.Str("tool_name")) || gate.KnownRead(r.DB, r.Root, mode, method, p) || mode == engine.ModeRisk && outboxWrite(r.Root, j.ID, method, p) {
 		return true
 	}
 	released := runApproved(r.DB, a.run, method, p)
-	if !j.Consult && !released && mode == modeRisk && talkUntil(r.DB, j.Conversation) > 0 {
-		return a.gate.decideReleased(ctx, j, method, p, rules.Held(r.Root, method, p), clusterReleased(r.DB, j.Conversation))
+	if !j.Consult && !released && mode == engine.ModeRisk && gate.TalkUntil(r.DB, j.Conversation) > 0 {
+		return a.gate.DecideReleased(ctx, j.Events, j.Conversation, method, p, rules.Held(r.Root, method, p), gate.ClusterReleased(r.DB, j.Conversation))
 	}
-	return a.gate.decide(ctx, mode, method, p, released)
+	return a.gate.Decide(ctx, mode, method, p, released)
 }
 
 func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, req *engine.Request) func() {
 	r, j := a.r, a.j
-	req.Permission = permissionMode(r.DB)
-	if event.OwnerPresent(a.e) && req.Permission == modeAdmin {
+	req.Permission = gate.Mode(r.DB)
+	if event.OwnerPresent(a.e) && req.Permission == engine.ModeAdmin {
 		// In the admin mode Codex does not send every action to the controller.
-		req.Permission = modeRisk
+		req.Permission = engine.ModeRisk
 	}
 	req.Auto = func(method string, p Event) bool { return a.ownerAuto(ctx, method, p) }
 	// A new proposal replaces the previous one, so ask one at a time.
@@ -179,19 +180,19 @@ func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, 
 		return a.approve(ctx, method, p)
 	}
 	req.Approve = func(method string, p Event) bool {
-		if a.gate.danger {
+		if a.gate.Danger {
 			return false
 		}
 		if j.Consult {
 			return ask(ctx, method, p)
 		}
-		if permissionMode(r.DB) == modeRisk && talkUntil(r.DB, j.Conversation) > 0 {
-			p["_held"] = a.gate.held(method, p, rules.Held(r.Root, method, p))
+		if gate.Mode(r.DB) == engine.ModeRisk && gate.TalkUntil(r.DB, j.Conversation) > 0 {
+			p["_held"] = a.gate.Why(method, p, rules.Held(r.Root, method, p))
 		}
 		ctx, stop := context.WithCancel(ctx)
 		defer stop()
 		go r.follow(ctx, j, a.run, func() bool {
-			return permissionMode(r.DB) == modeRisk && talkApproved(r.DB, r.Root, j.Conversation, method, p) && a.gate.passed(method, p, clusterReleased(r.DB, j.Conversation))
+			return gate.Mode(r.DB) == engine.ModeRisk && gate.TalkCovers(r.DB, r.Root, j.Conversation, method, p) && a.gate.Passed(method, p, gate.ClusterReleased(r.DB, j.Conversation))
 		})
 		return ask(ctx, method, p)
 	}

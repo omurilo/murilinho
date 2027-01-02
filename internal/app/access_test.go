@@ -11,6 +11,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -70,7 +71,7 @@ func TestAccessCommand(t *testing.T) {
 	if accessSend(t, db, guest(reader, "fila status")) == "" || accessSend(t, db, guest(stranger, "fila status")) != "" || accessSend(t, db, guest(reader, "paralelo 2")) != "" || accessSend(t, db, guest(reader, "permissão admin")) != "" || accessSend(t, db, guest(reader, "acesso status")) != "" {
 		t.Fatal("delegated command scope")
 	}
-	if permissionMode(db) != modeRisk {
+	if gate.Mode(db) != engine.ModeRisk {
 		t.Fatal("mode changed by a guest")
 	}
 	if out := accessSend(t, db, ownerSays("acesso status")); !strings.Contains(out, "leitura") || !strings.Contains(out, "fila") {

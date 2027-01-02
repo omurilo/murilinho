@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/gate"
 	"murilinho/internal/store"
 )
 
@@ -33,10 +34,10 @@ func (a *attempt) stopCause(err error, public string) string {
 			cause = "transport:" + pe.Reason
 		}
 	}
-	if err != nil && a.gate.danger {
-		cause = causeDanger
+	if err != nil && a.gate.Danger {
+		cause = gate.CauseDanger
 	}
-	if err != nil && cause != "quota" && cause != causeDanger && approvalLapsed(a.r.DB, a.run) {
+	if err != nil && cause != "quota" && cause != gate.CauseDanger && approvalLapsed(a.r.DB, a.run) {
 		cause = causeLapsed
 	}
 	if a.mode == "reconcile" && cause == "" {

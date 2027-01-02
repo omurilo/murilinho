@@ -11,6 +11,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -41,7 +42,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			done := make(chan bool, 1)
 			asked := Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "action", "input": Event{"command": "echo private-action"}}
 			if mode == "cluster" {
-				panelDo(t, db, func(tx *sql.Tx) error { return releaseTalk(tx, event.Conversation(e)) })
+				panelDo(t, db, func(tx *sql.Tx) error { return gate.ReleaseTalk(tx, event.Conversation(e)) })
 				asked["_held"] = []string{rules.HeldCluster}
 			}
 			go func() {
@@ -120,7 +121,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			if <-done != base.In(mode, "grant", "run", "talk", "cluster") {
 				t.Fatal("incorrect provider response")
 			}
-			if (talkUntil(db, event.Conversation(e)) > 0) != base.In(mode, "talk", "cluster") || clusterReleased(db, event.Conversation(e)) != (mode == "cluster") {
+			if (gate.TalkUntil(db, event.Conversation(e)) > 0) != base.In(mode, "talk", "cluster") || gate.ClusterReleased(db, event.Conversation(e)) != (mode == "cluster") {
 				t.Fatal("conversation grant")
 			}
 			next := Event{"cwd": "/tmp", "input": Event{"command": "touch x"}}

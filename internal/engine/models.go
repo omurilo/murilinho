@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strings"
 	"time"
 
 	"murilinho/internal/base"
@@ -121,4 +122,31 @@ func claudeModels(ctx context.Context, args []string) ([]Model, error) {
 		return out, nil
 	}
 	return nil, errors.New("o motor não informou os modelos")
+}
+
+// FindModel accepts the exact id or a part of the name, such as opus or
+// gpt-6.1-sol. The engines list the newest first, so the first match wins.
+func FindModel(list []Model, name string) (Model, bool) {
+	plain := func(s string) string {
+		return strings.Trim(strings.Map(func(r rune) rune {
+			if strings.ContainsRune(" ._", r) {
+				return '-'
+			}
+			return r
+		}, strings.ToLower(s)), "-")
+	}
+	want := plain(name)
+	for _, m := range list {
+		if plain(m.ID) == want || plain(m.Name) == want {
+			return m, true
+		}
+	}
+	if len(want) >= 3 {
+		for _, m := range list {
+			if strings.Contains("-"+plain(m.ID)+"-", "-"+want+"-") || strings.Contains("-"+plain(m.Name)+"-", "-"+want+"-") {
+				return m, true
+			}
+		}
+	}
+	return Model{}, false
 }

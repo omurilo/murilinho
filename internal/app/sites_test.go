@@ -6,6 +6,7 @@ import (
 
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/rules"
 )
 
@@ -29,9 +30,9 @@ func TestSites(t *testing.T) {
 		return Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": text}
 	}
 	fetch := func(mode, link string) bool {
-		return r.knownRead(mode, engine.ClaudeTool, Event{"tool_name": "WebFetch", "input": Event{"url": link}})
+		return gate.KnownRead(r.DB, r.Root, mode, engine.ClaudeTool, Event{"tool_name": "WebFetch", "input": Event{"url": link}})
 	}
-	if fetch(modeRisk, "https://istio.io/latest/docs") || !fetch(modeAdmin, "https://istio.io/x") {
+	if fetch(engine.ModeRisk, "https://istio.io/latest/docs") || !fetch(engine.ModeAdmin, "https://istio.io/x") {
 		t.Fatal("a lista começa vazia")
 	}
 	send(say("sites liberar <http://istio.io|istio.io>"))
@@ -50,10 +51,10 @@ func TestSites(t *testing.T) {
 		"https://evil.com\\@istio.io/":     false,
 		"":                                 false,
 	} {
-		if fetch(modeRisk, link) != want {
+		if fetch(engine.ModeRisk, link) != want {
 			t.Error(link)
 		}
-		if fetch(modeAsk, link) {
+		if fetch(engine.ModeAsk, link) {
 			t.Error("modo perguntar", link)
 		}
 	}
@@ -65,11 +66,11 @@ func TestSites(t *testing.T) {
 	other := say("sites liberar evil.com")
 	other["channel"] = "COUTRO"
 	send(other)
-	if got := strings.Join(sites(db), " "); got != "*.amazon.com istio.io" {
+	if got := strings.Join(gate.Sites(db), " "); got != "*.amazon.com istio.io" {
 		t.Fatal(got)
 	}
 	send(say("sites tirar istio.io"))
-	if fetch(modeRisk, "https://istio.io/") {
+	if fetch(engine.ModeRisk, "https://istio.io/") {
 		t.Fatal("site retirado")
 	}
 	if held := rules.Held(dir, engine.ClaudeTool, Event{"tool_name": "WebFetch", "input": Event{"url": "https://evil.com"}}); len(held) != 1 || held[0] != rules.HeldSite {

@@ -11,6 +11,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -141,7 +142,7 @@ func TestReleaseAnswersPendingApproval(t *testing.T) {
 			t.Fatal("answered before the release")
 		default:
 		}
-		panelDo(t, db, func(tx *sql.Tx) error { return releaseTalk(tx, "C1:1.1") })
+		panelDo(t, db, func(tx *sql.Tx) error { return gate.ReleaseTalk(tx, "C1:1.1") })
 		if got := <-done; got != covered {
 			t.Fatal(got)
 		}

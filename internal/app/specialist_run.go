@@ -78,7 +78,7 @@ const settlePrompt = `AVISO DO CONTROLADOR, não é mensagem de quem pediu. O tr
 Se a resposta que você já escreveu continua certa e completa, responda só MANTER. Senão, escreva a resposta final inteira, com o bloco de contexto, porque só ela será publicada.`
 
 func (a *attempt) settle(ctx context.Context, req engine.Request, out engineResult) (engineResult, error) {
-	if a.works == nil || out.session == "" || ctx.Err() != nil || a.gate.danger {
+	if a.works == nil || out.session == "" || ctx.Err() != nil || a.gate.Danger {
 		return out, nil
 	}
 	w := a.works.Current()
@@ -97,7 +97,7 @@ func (a *attempt) settle(ctx context.Context, req engine.Request, out engineResu
 		// Something the owner must see stops the request as always. Otherwise
 		// the answer already given is still good.
 		var pe *engine.Error
-		if a.gate.danger || ctx.Err() != nil || approvalLapsed(a.r.DB, a.run) || errors.As(err, &pe) && base.In(pe.Reason, "approval_required", "computer_use", "permission_denied") {
+		if a.gate.Danger || ctx.Err() != nil || approvalLapsed(a.r.DB, a.run) || errors.As(err, &pe) && base.In(pe.Reason, "approval_required", "computer_use", "permission_denied") {
 			return out, err
 		}
 		return out, nil

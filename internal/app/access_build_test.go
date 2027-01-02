@@ -11,6 +11,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 )
 
 func buildFixture(t *testing.T) (*sql.DB, string, string) {
@@ -33,11 +34,11 @@ func buildFixture(t *testing.T) (*sql.DB, string, string) {
 // Runs a guest's request and hands the engine's side to the test.
 func guestRun(t *testing.T, db *sql.DB, root, verdict string, respond func(engine.Request, int64) string) {
 	t.Helper()
-	prev := gateClassify
-	gateClassify = func(string, bool) func(context.Context, string, string) (string, error) {
+	prev := gate.Classify
+	gate.Classify = func(string, bool) func(context.Context, string, string) (string, error) {
 		return func(context.Context, string, string) (string, error) { return verdict, nil }
 	}
-	defer func() { gateClassify = prev }()
+	defer func() { gate.Classify = prev }()
 	e := Event{"kind": "bot_mention", "user": reader, "channel": "C0OUTRO0001", "thread_ts": "8.1", "ts": "9", "text": "<@UBOT> alinha os campos"}
 	if _, err := db.Exec("UPDATE jobs SET status='running',motor='claude',kind='bot_mention',event=?,input_events=?", base.JSON(e), base.JSON([]Event{e})); err != nil {
 		t.Fatal(err)
@@ -64,7 +65,7 @@ func TestBuildRequest(t *testing.T) {
 		db, root, repo := buildFixture(t)
 		accessSend(t, db, ownerSays("acesso dar <@ureader> implementar 7d"))
 		push := "cd " + repo + " && git push origin fix/x"
-		guestRun(t, db, root, gateUnsafe, func(q engine.Request, _ int64) string {
+		guestRun(t, db, root, gate.Unsafe, func(q engine.Request, _ int64) string {
 			if !q.Reader || !q.Builder || q.ReadOnly || q.Session != "" || len(q.Messages) == 0 {
 				t.Error("engine access", q.Reader, q.Builder, q.ReadOnly)
 			}
@@ -94,7 +95,7 @@ func TestBuildRequest(t *testing.T) {
 	t.Run("serious", func(t *testing.T) {
 		db, root, repo := buildFixture(t)
 		accessSend(t, db, ownerSays("acesso dar <@ureader> implementar"))
-		guestRun(t, db, root, gateSerious, func(q engine.Request, _ int64) string {
+		guestRun(t, db, root, gate.Serious, func(q engine.Request, _ int64) string {
 			if q.Auto(engine.ClaudeTool, bash(root, "cd "+repo+" && node x.js")) {
 				t.Error("serious effect ran alone")
 			}
@@ -105,7 +106,7 @@ func TestBuildRequest(t *testing.T) {
 		db, root, repo := buildFixture(t)
 		accessSend(t, db, ownerSays("acesso dar <@ureader> leitura"))
 		edit := bash(root, "cd "+repo+" && touch a.go")
-		guestRun(t, db, root, gateUnsafe, func(q engine.Request, run int64) string {
+		guestRun(t, db, root, gate.Unsafe, func(q engine.Request, run int64) string {
 			if q.Builder || !strings.Contains(q.Prompt, "SOMENTE LEITURA") || q.Auto(engine.ClaudeTool, edit) || !q.Auto(engine.ClaudeTool, bash(root, "ls")) || q.Auto(engine.ClaudeTool, bash(root, "cat events.log")) {
 				t.Error("reader policy")
 			}

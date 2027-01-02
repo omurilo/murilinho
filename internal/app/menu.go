@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 )
 
 type commandSpec struct {
@@ -26,9 +27,9 @@ var dmCommands = []commandSpec{
 	{"economy", "Consulta", "economia status", "Mostra o uso de tokens relatado pelos motores.", regexp.MustCompile("^economia status$")},
 	{"tunnel", "Painel remoto", "túnel abrir · túnel status · túnel fechar", "Abrir envia link e senha em duas mensagens efêmeras somente ao dono.", regexp.MustCompile("^(?:t[uú]nel|tunnel|remoto) (abrir|status|fechar)$")},
 	{"engine", "Motor e modelo", "motor status · motor codex · motor claude", "Consulta ou muda o motor dos próximos pedidos. Também aceita usar.", motorCmd},
-	{"permission", "Motor e modelo", "permissão status · permissão perguntar · permissão perigoso · permissão admin", "Perguntar pede cada ação. Perigoso libera só leituras conhecidas. Admin executa tudo sem perguntar, inclusive ações destrutivas.", permissionCmd},
-	{"gate", "Motor e modelo", "gate status · gate on · gate off", "No modo perigoso, um modelo pequeno avalia comandos que o filtro não reconhece. Leitura roda, alteração pede aprovação e ataque é bloqueado. Páginas da web também pedem, menos as da lista desta instalação: sites status, sites liberar DOMÍNIO e sites tirar DOMÍNIO.", gateCmd},
-	{"sites", "Motor e modelo", "", "", sitesCmd},           // shown with gate: Slack allows 50 blocks
+	{"permission", "Motor e modelo", "permissão status · permissão perguntar · permissão perigoso · permissão admin", "Perguntar pede cada ação. Perigoso libera só leituras conhecidas. Admin executa tudo sem perguntar, inclusive ações destrutivas.", gate.ModeCmd},
+	{"gate", "Motor e modelo", "gate status · gate on · gate off", "No modo perigoso, um modelo pequeno avalia comandos que o filtro não reconhece. Leitura roda, alteração pede aprovação e ataque é bloqueado. Páginas da web também pedem, menos as da lista desta instalação: sites status, sites liberar DOMÍNIO e sites tirar DOMÍNIO.", gate.SwitchCmd},
+	{"sites", "Motor e modelo", "", "", gate.SitesCmd},      // shown with gate: Slack allows 50 blocks
 	{"submodel", "Motor e modelo", "", "", subagentCommand}, // shown with model: Slack allows 50 blocks
 	{"planmodel", "Motor e modelo", "", "", plannerCommand}, // the same
 	{"specialist", "Consulta", "", "", specialistCmd},       // shown with queue

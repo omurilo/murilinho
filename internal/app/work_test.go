@@ -6,7 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/slack"
 )
 
@@ -83,13 +85,13 @@ func TestWorkCommand(t *testing.T) {
 	if out := send(said(workTest, "<@"+event.BotUser+"> canal aqui")); event.WorkChannel() != workTest || !strings.Contains(out, "quem estiver no canal") {
 		t.Fatal(out)
 	}
-	if out := send(said(workTest, "permissão perguntar")); permissionMode(db) != modeAsk {
+	if out := send(said(workTest, "permissão perguntar")); gate.Mode(db) != engine.ModeAsk {
 		t.Fatal(out)
 	}
 	if out := send(said(workTest, "canal desligar")); event.WorkChannel() != "" {
 		t.Fatal(out)
 	}
-	if send(said(workTest, "permissão admin")); permissionMode(db) != modeAsk {
+	if send(said(workTest, "permissão admin")); gate.Mode(db) != engine.ModeAsk {
 		t.Fatal("privileged command after leaving")
 	}
 	if send(said(event.BotDM, "canal <#C0TRABALHO1|trabalho>")); event.WorkChannel() != workTest {

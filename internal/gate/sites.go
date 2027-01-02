@@ -1,4 +1,4 @@
-package app
+package gate
 
 import (
 	"database/sql"
@@ -19,13 +19,15 @@ import (
 // The list lives in the profile and starts empty. Any other site asks.
 const sitesKey, maxSites = "web_sites", 100
 
-var sitesCmd = regexp.MustCompile(`^sites(?: (status|liberar|tirar)(?: (\S+))?)?$`)
+// SitesCmd is the command that lists and changes them.
+var SitesCmd = regexp.MustCompile(`^sites(?: (status|liberar|tirar)(?: (\S+))?)?$`)
 var siteName = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$`)
 
 // Slack turns a typed domain into <http://site|site>.
 var siteLink = regexp.MustCompile(`^<?(?:https?://)?([^/|>]+)[^|>]*(?:\|[^>]*)?>?$`)
 
-func sites(q store.Query) (out []string) {
+// Sites lists them.
+func Sites(q store.Query) (out []string) {
 	var raw string
 	if q.QueryRow("SELECT value FROM config WHERE key=?", sitesKey).Scan(&raw) != nil || json.Unmarshal([]byte(raw), &out) != nil {
 		return nil
@@ -47,16 +49,17 @@ func siteListed(list []string, link string) bool {
 	return false
 }
 
-// knownRead is rules.AutoApproved plus the sites of this installation.
-func (r Runtime) knownRead(mode, method string, p Event) bool {
-	if rules.AutoApproved(mode, r.Root, method, p) {
+// KnownRead is rules.AutoApproved plus the sites of this installation.
+func KnownRead(q store.Query, root, mode, method string, p Event) bool {
+	if rules.AutoApproved(mode, root, method, p) {
 		return true
 	}
-	return mode == modeRisk && method == engine.ClaudeTool && p.Str("tool_name") == "WebFetch" && siteListed(sites(r.DB), base.Map(p["input"]).Str("url"))
+	return mode == engine.ModeRisk && method == engine.ClaudeTool && p.Str("tool_name") == "WebFetch" && siteListed(Sites(q), base.Map(p["input"]).Str("url"))
 }
 
-func setSites(tx *sql.Tx, m []string) (string, error) {
-	list := sites(tx)
+// SetSites runs that command.
+func SetSites(tx *sql.Tx, m []string) (string, error) {
+	list := Sites(tx)
 	if m[1] == "liberar" || m[1] == "tirar" {
 		name := ""
 		if link := siteLink.FindStringSubmatch(strings.ToLower(m[2])); link != nil {

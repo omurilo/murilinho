@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -60,17 +61,17 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		if !event.FromOwner(e) || !event.OwnerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
-		return setPermission(tx, m[1])
+		return gate.SetMode(tx, m[1])
 	case "gate":
 		if !event.FromOwner(e) || !event.OwnerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
-		return setGate(tx, m[1])
+		return gate.Switch(tx, m[1])
 	case "sites":
 		if !event.FromOwner(e) || !event.OwnerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
-		return setSites(tx, m)
+		return gate.SetSites(tx, m)
 	case "talk":
 		return talkCommand(tx, id, e, m[1])
 	case "approval_ttl":

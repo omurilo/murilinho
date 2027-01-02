@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -11,6 +10,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
@@ -35,34 +35,12 @@ func talkFixture(t *testing.T) (*sql.DB, string, string) {
 			t.Fatal(err)
 		}
 	}
-	panelDo(t, db, func(tx *sql.Tx) error { return releaseTalk(tx, "C1:1.1") })
+	panelDo(t, db, func(tx *sql.Tx) error { return gate.ReleaseTalk(tx, "C1:1.1") })
 	return db, root, repo
 }
 
 func talkBash(root, command string) Event {
 	return Event{"cwd": root, "tool_name": "Bash", "tool_use_id": "a", "input": Event{"command": command}}
-}
-
-// A release belongs to one conversation, and the one for clusters is separate.
-func TestTalkScope(t *testing.T) {
-	db, root, repo := talkFixture(t)
-	ok, apply := talkBash(root, "cd "+repo+" && touch a.go"), talkBash(root, "kubectl apply -f a.yaml")
-	if talkApproved(db, root, "C1:1.1", engine.ClaudeTool, apply) {
-		t.Fatal("cluster was not released")
-	}
-	panelDo(t, db, func(tx *sql.Tx) error { return releaseCluster(tx, "C1:1.1") })
-	if !talkApproved(db, root, "C1:1.1", engine.ClaudeTool, apply) || talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, "kubectl -n a delete pod x")) || clusterReleased(db, "C1:2.2") {
-		t.Fatal("cluster release")
-	}
-	if talkApproved(db, root, "C1:2.2", engine.ClaudeTool, ok) || talkApproved(db, root, "", engine.ClaudeTool, ok) || !talkApproved(db, root, "C1:1.1", engine.ClaudeTool, ok) {
-		t.Fatal("scope is one conversation")
-	}
-	if _, err := db.Exec("UPDATE conversation_grants SET until=?", store.Now()-1); err != nil {
-		t.Fatal(err)
-	}
-	if talkApproved(db, root, "C1:1.1", engine.ClaudeTool, ok) {
-		t.Fatal("expired")
-	}
 }
 
 func TestReleasedRequestMentionsToken(t *testing.T) {
@@ -87,14 +65,14 @@ func TestTalkCommandAndButton(t *testing.T) {
 	}
 	for _, k := range []string{"edited", "files", "bot_id"} {
 		bad := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "9.1", "thread_ts": "1", k: "x"}
-		if say(bad, "conversa"); talkUntil(db, event.Conversation(e)) != 0 {
+		if say(bad, "conversa"); gate.TalkUntil(db, event.Conversation(e)) != 0 {
 			t.Fatal("released by", k)
 		}
 	}
-	if out := say(e, "conversa"); !strings.Contains(out, "daqui para frente") || talkUntil(db, event.Conversation(e)) == 0 || !strings.Contains(say(e, "status"), "está liberada") {
+	if out := say(e, "conversa"); !strings.Contains(out, "daqui para frente") || gate.TalkUntil(db, event.Conversation(e)) == 0 || !strings.Contains(say(e, "status"), "está liberada") {
 		t.Fatal(out)
 	}
-	if say(e, "encerrar"); talkUntil(db, event.Conversation(e)) != 0 {
+	if say(e, "encerrar"); gate.TalkUntil(db, event.Conversation(e)) != 0 {
 		t.Fatal("not ended")
 	}
 	for text, want := range map[string]string{"liberar conversa": "talk", "liberar encerrar": "talk", "liberação status": "talk", "liberar": "talk", "liberar acesso do joão": "", "libera o deploy": ""} {
@@ -112,40 +90,6 @@ func TestTalkCommandAndButton(t *testing.T) {
 	}
 }
 
-func TestDecideTalk(t *testing.T) {
-	ctx, p := context.Background(), gateAction("python3 -c 'print(1)'")
-	for verdict, want := range map[string][2]bool{gateSafe: {true, true}, gateUnsafe: {true, true}, gateCluster: {false, true}, gateSerious: {false, false}, gateDanger: {false, false}, "": {false, false}} {
-		for i, cluster := range []bool{false, true} {
-			g, _ := gateFixture(t, verdict, map[bool]error{true: context.Canceled}[verdict == ""])
-			if got := g.decideTalk(ctx, engine.ClaudeTool, p, cluster); got != want[i] || g.passed(engine.ClaudeTool, p, cluster) != want[i] {
-				t.Error(verdict, cluster, got)
-			}
-		}
-	}
-	// The verdict belongs to the content read, not to the name of the script.
-	g, calls := gateFixture(t, gateUnsafe, nil)
-	file := filepath.Join(t.TempDir(), "a.py")
-	for i, text := range []string{"print(1)", "print(2)"} {
-		if err := os.WriteFile(file, []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if g.decideTalk(ctx, engine.ClaudeTool, gateAction("python3 "+file), false); *calls != i+1 {
-			t.Fatal("a changed script kept the old verdict")
-		}
-	}
-	g, _ = gateFixture(t, gateSerious, nil)
-	g.decideTalk(ctx, engine.ClaudeTool, p, false)
-	if held := g.held(engine.ClaudeTool, p, nil); len(held) != 1 || held[0] != heldEffect {
-		t.Fatal(held)
-	}
-	if _, err := g.db.Exec("INSERT OR REPLACE INTO config VALUES('command_gate','off')"); err != nil {
-		t.Fatal(err)
-	}
-	if g.decideTalk(ctx, engine.ClaudeTool, gateAction("pkill node"), false) || !g.decideTalk(ctx, engine.ClaudeTool, gateAction("touch a"), false) {
-		t.Fatal("without the evaluator, what only it can tell asks")
-	}
-}
-
 func TestTalkClusterCommand(t *testing.T) {
 	db, _, _ := panelFixture(t)
 	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "9.1", "thread_ts": "1"}
@@ -153,18 +97,18 @@ func TestTalkClusterCommand(t *testing.T) {
 		panelDo(t, db, func(tx *sql.Tx) (err error) { out, err = talkCommand(tx, 1, e, v); return })
 		return
 	}
-	if say("cluster"); clusterReleased(db, event.Conversation(e)) {
+	if say("cluster"); gate.ClusterReleased(db, event.Conversation(e)) {
 		t.Fatal("before the conversation")
 	}
 	say("conversa")
-	if clusterReleased(db, event.Conversation(e)) {
+	if gate.ClusterReleased(db, event.Conversation(e)) {
 		t.Fatal("not asked for")
 	}
-	if out := say("cluster"); !clusterReleased(db, event.Conversation(e)) || !strings.Contains(say("status"), "cluster") {
+	if out := say("cluster"); !gate.ClusterReleased(db, event.Conversation(e)) || !strings.Contains(say("status"), "cluster") {
 		t.Fatal(out)
 	}
 	say("encerrar")
-	if say("conversa"); clusterReleased(db, event.Conversation(e)) {
+	if say("conversa"); gate.ClusterReleased(db, event.Conversation(e)) {
 		t.Fatal("survived the end")
 	}
 }
@@ -190,5 +134,27 @@ func TestHeldButtons(t *testing.T) {
 	}
 	if !rules.OnlyCluster([]string{rules.HeldCluster}) || rules.OnlyCluster([]string{rules.HeldCluster, rules.HeldErase}) || rules.OnlyCluster(nil) {
 		t.Fatal("onlyCluster")
+	}
+}
+
+// A release belongs to one conversation, and the one for clusters is separate.
+func TestTalkScope(t *testing.T) {
+	db, root, repo := talkFixture(t)
+	ok, apply := talkBash(root, "cd "+repo+" && touch a.go"), talkBash(root, "kubectl apply -f a.yaml")
+	if gate.TalkCovers(db, root, "C1:1.1", engine.ClaudeTool, apply) {
+		t.Fatal("cluster was not released")
+	}
+	panelDo(t, db, func(tx *sql.Tx) error { return gate.ReleaseCluster(tx, "C1:1.1") })
+	if !gate.TalkCovers(db, root, "C1:1.1", engine.ClaudeTool, apply) || gate.TalkCovers(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, "kubectl -n a delete pod x")) || gate.ClusterReleased(db, "C1:2.2") {
+		t.Fatal("cluster release")
+	}
+	if gate.TalkCovers(db, root, "C1:2.2", engine.ClaudeTool, ok) || gate.TalkCovers(db, root, "", engine.ClaudeTool, ok) || !gate.TalkCovers(db, root, "C1:1.1", engine.ClaudeTool, ok) {
+		t.Fatal("scope is one conversation")
+	}
+	if _, err := db.Exec("UPDATE conversation_grants SET until=?", store.Now()-1); err != nil {
+		t.Fatal(err)
+	}
+	if gate.TalkCovers(db, root, "C1:1.1", engine.ClaudeTool, ok) {
+		t.Fatal("expired")
 	}
 }

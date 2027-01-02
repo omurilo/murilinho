@@ -10,6 +10,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
@@ -28,7 +29,7 @@ type attempt struct {
 	permission                 bool   // the owner confirmed a tool permission in the review
 	cause                      string // why it stops for review, empty when it went well
 	voice                      *narrator
-	gate                       *commandGate
+	gate                       *gate.Gate
 	works                      *works.Desk // nil when the request does not use works
 }
 
@@ -58,7 +59,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	a.works = a.desk()
 	a.voice = r.narrate(e)
 	defer a.voice.start()()
-	a.gate = newCommandGate(r.DB, r.Root, j.Motor, j.ID, a.run)
+	a.gate = gate.New(r.DB, r.Root, j.Motor, j.ID, a.run, func(label, proposal string) error { return commandAlert(r.DB, j.ID, a.run, label, proposal) })
 	history, err := a.load(ctx)
 	var out engineResult
 	if err == nil {
@@ -229,8 +230,8 @@ func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, e
 	req.Observe = func(v Event) error { a.voice.hear(v); return r.observe(j.ID, a.run, v) }
 	req.Denied = func() string {
 		switch {
-		case a.gate.danger:
-			return dangerReply
+		case a.gate.Danger:
+			return gate.DangerReply
 		case approvalLapsed(r.DB, a.run):
 			return lapsedReply
 		}
