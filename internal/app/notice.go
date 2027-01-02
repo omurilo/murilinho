@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -18,7 +19,7 @@ import (
 const runSource = "slack-run"
 
 func runApproved(db *sql.DB, run int64, method string, p Event) bool {
-	if releasedSecret(method, p) || base.Map(p["input"]).Has("dangerouslyDisableSandbox") {
+	if rules.OpensSecret(method, p) || base.Map(p["input"]).Has("dangerouslyDisableSandbox") {
 		return false
 	}
 	var ok bool
@@ -26,7 +27,7 @@ func runApproved(db *sql.DB, run int64, method string, p Event) bool {
 }
 
 func noticeLine(s string, n int) string {
-	s, _ = maskText(strings.Join(strings.Fields(mention.ReplaceAllString(s, "")), " "))
+	s, _ = rules.MaskText(strings.Join(strings.Fields(mention.ReplaceAllString(s, "")), " "))
 	r := []rune(s)
 	if len(r) > n {
 		s = string(r[:n])

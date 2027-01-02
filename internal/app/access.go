@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
 
@@ -178,7 +179,7 @@ func readerMayApprove(method string, p Event) bool {
 	default:
 		return false
 	}
-	return strings.TrimSpace(cmd) != "" && !sensitiveCommand.MatchString(cmd) && !secretPath.MatchString(cmd) && !changingShell.MatchString(cmd)
+	return strings.TrimSpace(cmd) != "" && !rules.NamesSecret(cmd) && !changingShell.MatchString(cmd)
 }
 
 // Tells the owner that a person without access asked for something to be done.

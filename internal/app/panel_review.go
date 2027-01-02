@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -168,7 +169,7 @@ func panelResolution(tx *sql.Tx, id int64, p Event) (string, error) {
 	}
 	for _, k := range []string{"change", "observed"} {
 		s := strings.TrimSpace(Event(input).Str(k))
-		if n := utf8.RuneCountInString(s); n < 12 || n > 1000 || panelUnsafe(s) {
+		if n := utf8.RuneCountInString(s); n < 12 || n > 1000 || rules.LooksSecret(s) {
 			return "", panelError("Use 12 a 1000 caracteres sem credenciais em cada campo.")
 		}
 		safe[k] = s
@@ -351,7 +352,7 @@ func reviewMutation(tx *sql.Tx, job, p, preview Event) error {
 		return panelError("Revisão alterada. Atualize o pedido.")
 	}
 	notes := p.Str("notes")
-	if utf8.RuneCountInString(notes) > 2000 || panelUnsafe(notes) {
+	if utf8.RuneCountInString(notes) > 2000 || rules.LooksSecret(notes) {
 		return panelError("Remova credenciais ou reduza a observação.")
 	}
 	permission := p["tool_permission_confirmed"] == true

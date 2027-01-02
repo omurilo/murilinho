@@ -1,4 +1,4 @@
-package app
+package rules
 
 import (
 	"os"
@@ -10,7 +10,7 @@ import (
 )
 
 // workReach rewrites the parts of a command that act outside the machine or
-// delete, but are ordinary work in a released conversation, so that talkNever
+// delete, but are ordinary work in a released conversation, so that heldRules
 // sees only the rest. What is not recognized stays and asks.
 func workReach(root, cwd, text string) string {
 	text = currentBranch.ReplaceAllString(text, "HEAD")
@@ -209,7 +209,7 @@ func scratchOnly(root, dir, args, whole string) bool {
 }
 
 func removable(root, file string) bool {
-	file = realPath(file)
+	file = RealPath(file)
 	if !inScratch(root, file) || filepath.Base(file) == ".git" {
 		return false
 	}
@@ -220,11 +220,11 @@ func removable(root, file string) bool {
 func inScratch(root, file string) bool {
 	bases := []string{filepath.Join(root, "tmp"), filepath.Join(root, "files")}
 	// A profile kept in /tmp is still a profile.
-	if real := realPath(root); !strings.HasPrefix(file+"/", real+"/") && !strings.HasPrefix(real+"/", file+"/") {
+	if real := RealPath(root); !strings.HasPrefix(file+"/", real+"/") && !strings.HasPrefix(real+"/", file+"/") {
 		bases = append(bases, "/tmp")
 	}
 	for _, allowed := range bases {
-		if strings.HasPrefix(file, realPath(allowed)+"/") {
+		if strings.HasPrefix(file, RealPath(allowed)+"/") {
 			return true
 		}
 	}

@@ -26,6 +26,7 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 | `internal/app/assets` | O que vai dentro do executável: especialistas e persona |
 | `internal/escuta` | O Escuta: gravação, sessões cifradas, Google Drive e a tela do Linux |
 | `internal/engine` | Os motores: protocolo do Codex e do Claude Code, subagentes, cota e lista de modelos. Não conhece Slack, fila nem banco |
+| `internal/rules` | As regras sobre uma ação: se só lê, se abre credencial, se muda cluster ou mexe no perfil, e a máscara de credenciais. Não conhece conversa, pedido nem banco, e não aprova nada sozinho |
 | `internal/slack` | A API do Slack: chamadas, mensagens, arquivos e o app com o manifesto. Não decide o que uma mensagem significa |
 | `internal/store` | O banco SQLite: abertura, esquema, migrações, cópias e leitura de linhas |
 | `internal/release` | Versões publicadas: qual é a mais nova, download e assinatura |
@@ -47,7 +48,7 @@ Cada área vai para um pacote próprio em `internal`, uma por vez. `internal/app
 | Eventos e fila | `event.go`, `queue.go`, `scheduler.go`, `commands.go`, `menu.go` |
 | Execução nos motores | `worker.go`, `attempt.go`, `policy.go`, `quota_status.go` e `internal/engine`: `engine.go`, `codex.go`, `codex_agents.go`, `claude.go`, `approval.go`, `quota.go`, `models.go` |
 | Slack | `internal/slack`: `client.go`, `send.go`, `files.go`, `app.go`. No programa: `slack_context.go`, `watcher.go`, `watcher_poll.go`, `watcher_socket.go`, `watcher_mirror.go`, `delivery.go` |
-| Permissões e aprovações | `permission.go`, `approval.go`, `native.go`, `native_slack.go`, `notice.go`, `access.go` |
+| Permissões e aprovações | `internal/rules`: `rules.go` (motivos e modos), `shell.go` e `reads.go` (leituras), `always.go` (o que sempre pergunta), `released.go`, `reach.go`, `scripts.go`, `cluster.go` e `own.go` (conversa liberada), `guest.go` (pedido de outra pessoa), `text.go`, `paths.go`, `action.go`, `mask.go`. No programa: `permission.go`, `gate.go`, `release_talk.go`, `release_asked.go`, `sites.go`, `approval.go`, `native.go`, `native_slack.go`, `notice.go`, `access.go` |
 | Mensagens e arquivos | `message.go`, `files.go`, `work.go` |
 | Trabalhos e especialistas | `assets/especialistas.md`, `specialist.go`, `specialist_work.go`, `specialist_run.go` |
 | Painel e acesso remoto | `panel.go`, `panel_work.go`, `panel_metrics.go`, `panel_admin.go`, `activity.go`, `panel_review.go`, `web/monitor.html`, `remote.go`, `tunnel.go`, `observe.go`, `report.go` |

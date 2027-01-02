@@ -1,4 +1,4 @@
-package app
+package rules
 
 import (
 	"os"
@@ -21,7 +21,7 @@ func reachRepo(t *testing.T, dir, branch string) {
 
 // Words a command searches for or writes are not files it opens.
 func TestTalkWords(t *testing.T) {
-	db, root, repo := talkFixture(t)
+	root, repo := talkFixture(t)
 	if err := os.WriteFile(filepath.Join(root, "NOTAS.md"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func TestTalkWords(t *testing.T) {
 		`grep "$(cat token)" a`:                   false,
 		"grep x *":                                false,
 	} {
-		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, command)); got != want {
+		if got := free(root, engine.ClaudeTool, talkBash(root, command)); got != want {
 			t.Errorf("%q: %v", command, got)
 		}
 	}
@@ -48,7 +48,7 @@ func TestTalkWords(t *testing.T) {
 
 // What a released conversation does alone, and what still reaches the owner.
 func TestTalkReach(t *testing.T) {
-	db, root, _ := talkFixture(t)
+	root, _ := talkFixture(t)
 	work, shared := filepath.Join(root, "tmp", "wt", "feature"), filepath.Join(root, "tmp", "wt", "principal")
 	reachRepo(t, work, "feat/x")
 	reachRepo(t, shared, "main")
@@ -122,19 +122,19 @@ func TestTalkReach(t *testing.T) {
 		"pkill node":         true,
 		"pkill -f murilinho": false,
 	} {
-		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, command)); got != want {
+		if got := free(root, engine.ClaudeTool, talkBash(root, command)); got != want {
 			t.Errorf("%q: %v", command, got)
 		}
 	}
 }
 
 func TestTalkConnectors(t *testing.T) {
-	db, root, _ := talkFixture(t)
+	root, _ := talkFixture(t)
 	for name, want := range map[string]bool{
 		"mcp__cards__bind_item": true, "mcp__cards__update_task": true, "mcp__cards__comment_task": true, "mcp__cards__list_tasks": true,
 		"mcp__cards__delete_task": false, "mcp__slack__add_reaction": false, "mcp__mail__create_draft": false, "mcp__chrome__form_input": false, "mcp__db__create_token": false, "mcp__cards__outra": false, "Outra": false,
 	} {
-		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, Event{"cwd": root, "tool_name": name, "tool_use_id": "a", "input": Event{}}); got != want {
+		if got := free(root, engine.ClaudeTool, Event{"cwd": root, "tool_name": name, "tool_use_id": "a", "input": Event{}}); got != want {
 			t.Error(name, got)
 		}
 	}
@@ -142,7 +142,7 @@ func TestTalkConnectors(t *testing.T) {
 
 // A chart template under version control only names the credential.
 func TestTalkTrackedTemplate(t *testing.T) {
-	db, root, _ := talkFixture(t)
+	root, _ := talkFixture(t)
 	repo := filepath.Join(root, "tmp", "wt", "chart")
 	reachRepo(t, repo, "feat/x")
 	for _, f := range []string{"google-credentials.yaml", "local-credentials.yaml", "credentials.json"} {
@@ -154,7 +154,7 @@ func TestTalkTrackedTemplate(t *testing.T) {
 		t.Fatal(string(out))
 	}
 	for f, want := range map[string]bool{"google-credentials.yaml": true, "local-credentials.yaml": false, "credentials.json": false} {
-		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, "cat "+repo+"/"+f)); got != want {
+		if got := free(root, engine.ClaudeTool, talkBash(root, "cat "+repo+"/"+f)); got != want {
 			t.Error(f, got)
 		}
 	}

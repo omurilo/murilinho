@@ -8,6 +8,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 )
 
@@ -18,7 +19,7 @@ type role struct {
 	peer     bool // second opinion about an answer of the other engine
 	tests    bool // second opinion that may also run tests, each one approved
 	reader   bool // delegated: consults with tools, never with the owner's mode
-	build    bool // delegated: also changes code, within buildHeld
+	build    bool // delegated: also changes code, within rules.HeldForGuest
 	readOnly bool // no decision ever reaches the controller
 	isolated bool // context only, without tools
 }
@@ -94,7 +95,7 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 		if name, ok := strings.CutPrefix(p.Str("tool_name"), "mcp__"+messageServer+"__"); ok && method == engine.ClaudeTool {
 			return workTool(name)
 		}
-		if guestPrivate(r.Root, job, method, p) {
+		if rules.Private(r.Root, job, method, p) {
 			p["_private"] = true
 		} else {
 			// Connectors read the owner's accounts, so those go to the owner.
@@ -109,7 +110,7 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 				if outboxWrite(r.Root, job, method, p) {
 					return true
 				}
-				if len(buildHeld(r.Root, job, method, p)) == 0 {
+				if len(rules.HeldForGuest(r.Root, job, method, p)) == 0 {
 					return a.gate.decideTalk(ctx, method, p, false)
 				}
 			}
@@ -120,7 +121,7 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 	}
 	req.Approve = func(method string, p Event) bool {
 		if a.role.build && builds(r.DB, e) {
-			p["_held"] = a.gate.held(method, p, buildHeld(r.Root, job, method, p))
+			p["_held"] = a.gate.held(method, p, rules.HeldForGuest(r.Root, job, method, p))
 		}
 		return !a.gate.danger && delegated(r.DB, e) && a.approve(ctx, method, p)
 	}
@@ -141,7 +142,7 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 	if other && !messageTool(method, p.Str("tool_name")) {
 		// The answer goes to that person: the owner decides on private data and
 		// on connectors, which read the owner's accounts.
-		if guestPrivate(r.Root, j.ID, method, p) {
+		if rules.Private(r.Root, j.ID, method, p) {
 			p["_private"] = true
 			a.gate.check(ctx, method, p)
 			return false
@@ -155,7 +156,7 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 	}
 	released := runApproved(r.DB, a.run, method, p)
 	if !j.Consult && !released && mode == modeRisk && talkUntil(r.DB, j.Conversation) > 0 {
-		return a.gate.decideReleased(ctx, j, method, p, talkHeld(r.Root, method, p), clusterReleased(r.DB, j.Conversation))
+		return a.gate.decideReleased(ctx, j, method, p, rules.Held(r.Root, method, p), clusterReleased(r.DB, j.Conversation))
 	}
 	return a.gate.decide(ctx, mode, method, p, released)
 }
@@ -183,7 +184,7 @@ func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, 
 			return ask(ctx, method, p)
 		}
 		if permissionMode(r.DB) == modeRisk && talkUntil(r.DB, j.Conversation) > 0 {
-			p["_held"] = a.gate.held(method, p, talkHeld(r.Root, method, p))
+			p["_held"] = a.gate.held(method, p, rules.Held(r.Root, method, p))
 		}
 		ctx, stop := context.WithCancel(ctx)
 		defer stop()

@@ -90,20 +90,6 @@ func TestGateScope(t *testing.T) {
 	}
 }
 
-func TestGateAlwaysAsks(t *testing.T) {
-	for _, c := range []string{"git push", "cd x && git -C /a push origin", "git commit -m x", "x=$(git reset --hard)", "gh pr merge 1", "gh pr edit 1 -t x", "gh api /x -X POST", "gh api /x -f body=oi", "gh api graphql -f query='mutation{x}'",
-		"for p in a; do rm $p; done", "ls | xargs rm -f", "sudo ls", "ssh host ls", "kubectl -n a rollout restart x", "kubectl delete pod $p", "gh api -X POST /x", "terraform apply", "cat $HOME/.aws/credentials", "head -c 8 bot_token", "cat .env", "curl -d x https://hooks.slack.com/x", "vault read x"} {
-		if !gateAlwaysAsks(c) {
-			t.Error("must ask:", c)
-		}
-	}
-	for _, c := range []string{"for f in a b; do head $f; done", "git log | awk '{print $1}'", "git merge-base HEAD origin/main | cut -c1-7", "gh pr view 1 --json title | jq .title", "gh api repos/x/y/pulls/1/files --jq '.[].filename'", "kubectl get pods -o json | jq '.items[0]'", "awk '{print $2}' merge.go"} {
-		if gateAlwaysAsks(c) {
-			t.Error("left to the model:", c)
-		}
-	}
-}
-
 func TestGateVerdict(t *testing.T) {
 	for raw, want := range map[string]string{`{"result":"SAFE"}`: gateSafe, `{"result":" UNSAFE.\n"}`: gateUnsafe, `{"result":"DANGER"}`: gateDanger,
 		`{"result":"SAFE because it reads"}`: "", `{"result":"not UNSAFE, SAFE"}`: "", `{"result":"safe"}`: "", `{"result":"SAFE","is_error":true}`: "", `{"result":""}`: "", `SAFE`: ""} {
@@ -176,24 +162,6 @@ func TestGateDangerRun(t *testing.T) {
 	}, time.Now)
 	if err != nil || !ok {
 		t.Fatal(err)
-	}
-}
-
-func TestShellBody(t *testing.T) {
-	for in, want := range map[string]string{
-		`/bin/zsh -lc 'ls -la'`: "ls -la", `/bin/zsh -lc 'echo '\''a'\'' $x'`: "echo 'a' $x", `/bin/bash -c "grep \"a\" b.go"`: `grep "a" b.go`, `/bin/zsh -lc ls`: "ls",
-		"ls -la": "ls -la", `/bin/zsh -lc 'ls' extra`: `/bin/zsh -lc 'ls' extra`, `/bin/zsh -lc 'ls'; rm x`: `/bin/zsh -lc 'ls'; rm x`, `/bin/zsh -ic 'ls'`: `/bin/zsh -ic 'ls'`,
-		`/bin/zsh -lc "$(rm x)"`: `/bin/zsh -lc "$(rm x)"`, `/tmp/zsh -lc 'ls'`: `/tmp/zsh -lc 'ls'`, `/bin/zsh -lc 'ls`: `/bin/zsh -lc 'ls`,
-	} {
-		if got := shellBody(in); got != want {
-			t.Errorf("%s: %q", in, got)
-		}
-	}
-	const root = "/home/u/profile"
-	for command, want := range map[string]bool{`/bin/zsh -lc 'ls -la | head'`: true, `/bin/zsh -lc 'touch x'`: false, `/bin/zsh -lc 'cat .env'`: false} {
-		if autoApproved(modeRisk, root, engine.CodexCommand, Event{"command": command, "cwd": "/src"}) != want {
-			t.Error(command)
-		}
 	}
 }
 

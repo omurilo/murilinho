@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -99,7 +100,7 @@ func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
 	switch {
 	case !known:
 		note = orphanNote
-	case opensSecret(item):
+	case rules.RecordsSecret(item):
 		note = secretNote
 	}
 	if note != "" {

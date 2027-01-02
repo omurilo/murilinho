@@ -13,6 +13,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
 
@@ -75,25 +76,9 @@ func canPropose(s string) bool {
 func validReview(s string) bool { return base.In(s, "needs_review", "failed", "uncertain") }
 
 var approvalText = regexp.MustCompile("(?i)^\\s*(autorizar|negar|revogar) #([1-9][0-9]*) #([1-9][0-9]*)\\s*$")
-var panelSensitive = regexp.MustCompile(`(?i)(xox[baprs]-|xapp-|sk-[a-z0-9_-]{12,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[\w-]+\.[\w-]+|(?:bearer|basic)\s+\S|(?:authorization|cookie|x-[a-z0-9-]+-auth|token|secret|credential[s]?|password|passwd|pwd|senha|api[_-]?key|private[_-]?key)["']?\s*[:=]|--[\w-]*(?:auth|token|pass|secret|key)\s|-----BEGIN .*PRIVATE KEY|https?://[^\s"'<>]*[?@#]|\.(?:fill|setValue|paste|typeText|typeCharacters|pressSequentially)\s*\(|\[DADO SENSÍVEL OCULTO\])`)
-var panelOpaque = regexp.MustCompile("[a-zA-Z0-9_+/=-]{20,}")
-var panelDigit = regexp.MustCompile("[0-9]")
-var panelAlpha = regexp.MustCompile("[a-zA-Z]")
-var sensitiveCommand = regexp.MustCompile(`(?i)(\.env\b|\.npmrc|\.netrc|auth\.json|\.ssh/|\.aws/credentials|\b(token|app_token|bot_token|credentials|printenv)\b|vault\s+(read|kv|token)|security\s+find-.*password|aws\s+configure\s+get|os\.environ|process\.env|cua\.|getAXState|domSnapshot|\.screenshot\(|getScreenshot|emitImage|emitAudio)`)
 
-func panelUnsafe(s string) bool {
-	if panelSensitive.MatchString(s) {
-		return true
-	}
-	for _, x := range panelOpaque.FindAllString(s, -1) {
-		if len(x) >= 48 || panelDigit.MatchString(x) && panelAlpha.MatchString(x) {
-			return true
-		}
-	}
-	return false
-}
 func panelClean(s string, n int) string {
-	if panelUnsafe(s) {
+	if rules.LooksSecret(s) {
 		return "[Detalhe omitido por possível credencial.]"
 	}
 	v := []rune(s)
@@ -126,7 +111,7 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 	}
 	text = strings.TrimSpace(text)
 	n := utf8.RuneCountInString(text)
-	if n < 10 || run == 0 && (n > 1000 || panelUnsafe(text)) || n > nativeLimit {
+	if n < 10 || run == 0 && (n > 1000 || rules.LooksSecret(text)) || n > rules.TextLimit {
 		return 0, panelError("Use uma proposta de 10 a 1000 caracteres sem credenciais.")
 	}
 	// Panel proposals keep the fixed choices. Tool approvals use the owner's setting.
@@ -359,7 +344,7 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	held, asked := params["_held"].([]string)
 	if asked && panelOwner(origin) {
 		view["info"] = heldNote(held)
-		notice["approval_held"] = map[bool]string{true: "cluster", false: "fixed"}[onlyCluster(held)]
+		notice["approval_held"] = map[bool]string{true: "cluster", false: "fixed"}[rules.OnlyCluster(held)]
 	}
 	if method == messageMethod {
 		notice["approval_target"] = messageMention(params)
