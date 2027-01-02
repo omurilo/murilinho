@@ -64,7 +64,7 @@ func (r Runtime) offer(ctx context.Context, call func(context.Context, string, m
 	}
 	e := base.Parse(raw)
 	next := "asking"
-	if status != "pending" || busy == 0 || e.Str("channel") == "" || !panelOwner(e) {
+	if status != "pending" || busy == 0 || e.Str("channel") == "" || !event.FromOwner(e) {
 		next = "closed"
 	}
 	if _, err = r.DB.Exec("UPDATE parallel_jobs SET state=?,updated=? WHERE job_id=? AND state='ask'", next, store.Now(), id); err != nil || next == "closed" {
@@ -126,7 +126,7 @@ func parallelClick(ctx context.Context, db *sql.DB, p Event) (bool, string) {
 		return false, ""
 	}
 	e := base.Parse(raw)
-	if !panelOwner(e) || e.Str("channel") != channel.Str("id") {
+	if !event.FromOwner(e) || e.Str("channel") != channel.Str("id") {
 		return false, ""
 	}
 	next := "wait"

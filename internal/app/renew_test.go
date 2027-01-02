@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -250,7 +251,7 @@ func TestMessageApprovalLapse(t *testing.T) {
 		m.stop = func() { stopped = true }
 		m.approve = func(Event) bool {
 			if lapsed {
-				if _, err := m.db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'expired',1,2,'x','provider',5)", nativeScope); err != nil {
+				if _, err := m.db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'expired',1,2,'x','provider',5)", approval.ToolScope); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -261,7 +262,7 @@ func TestMessageApprovalLapse(t *testing.T) {
 			t.Fatal(lapsed, stopped, err)
 		}
 	}
-	if messageWait <= approvalMax*time.Minute {
+	if messageWait <= approval.MaxMinutes*time.Minute {
 		t.Fatal("the tool gives up before the approval")
 	}
 }

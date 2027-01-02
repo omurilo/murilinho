@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/slack"
@@ -63,7 +64,7 @@ func deliverOne(ctx context.Context, db *sql.DB, send slack.Sender, clock func()
 	if configNotice {
 		aid := store.Int(entry["config_authorization"])
 		var pending bool
-		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM task_authorizations WHERE id=? AND scope=? AND status='pending' AND expires_at>?)", aid, appScope, clock().Unix()).Scan(&pending); err != nil {
+		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM task_authorizations WHERE id=? AND scope=? AND status='pending' AND expires_at>?)", aid, approval.ConfigScope, clock().Unix()).Scan(&pending); err != nil {
 			return false, err
 		}
 		if !pending || entry.Str("kind") != "system_notice" || entry.Str("channel") != event.BotDM || key != fmt.Sprintf("notice:config:%d", aid) {
@@ -92,9 +93,9 @@ func deliverOne(ctx context.Context, db *sql.DB, send slack.Sender, clock func()
 		}
 	}
 	if aid := store.Int(entry["approval_id"]); aid > 0 && key == fmt.Sprintf("notice:approval:%d", aid) && entry.Str("kind") == "system_notice" && (event.OwnerHome(channel) || entry.Has("approver")) {
-		post.Blocks = approvalBlocks(body, entry.Str("approval_target"), aid, !entry.Has("approver"), !entry.Has("approval_guest"))
+		post.Blocks = approval.Buttons(body, entry.Str("approval_target"), aid, !entry.Has("approver"), !entry.Has("approval_guest"))
 		if held := entry.Str("approval_held"); held != "" {
-			heldButtons(post.Blocks, held)
+			approval.HeldButtons(post.Blocks, held)
 		}
 		if view := base.Map(entry["approval_view"]); view.Str("title") != "" {
 			post.Plain = post.Blocks
@@ -103,11 +104,11 @@ func deliverOne(ctx context.Context, db *sql.DB, send slack.Sender, clock func()
 				// The view already names the person, so only the buttons follow.
 				rest = rest[len(rest)-1:]
 			}
-			post.Blocks = append([]Event{viewBlock(view)}, rest...)
+			post.Blocks = append([]Event{approval.Block(view)}, rest...)
 		}
 	}
 	if view := base.Map(entry["alert_view"]); view.Str("title") != "" && entry.Str("kind") == "system_notice" {
-		post.Blocks = []Event{viewBlock(view)}
+		post.Blocks = []Event{approval.Block(view)}
 		post.Plain = []Event{{"type": "section", "text": Event{"type": "plain_text", "text": body}}}
 	}
 	menuPost := false

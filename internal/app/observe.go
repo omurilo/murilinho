@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"murilinho/internal/activity"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
 	"murilinho/internal/remote"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -67,9 +69,9 @@ func observeItem(tx *sql.Tx, job, run int64, item Event, complete bool) error {
 
 func notifyReview(tx *sql.Tx, j Job, cause string) error {
 	// The approval message itself turns into the alert, if it reached Slack.
-	if cause == causeLapsed && len(j.Events) > 0 && panelOwner(j.Events[0]) {
+	if cause == causeLapsed && len(j.Events) > 0 && event.FromOwner(j.Events[0]) {
 		var shown bool
-		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM jobs WHERE event_key=(SELECT 'notice:approval:'||max(id) FROM task_authorizations WHERE job_id=? AND scope=?) AND status IN ('ready','sending','done'))", j.ID, nativeScope).Scan(&shown); err != nil || shown {
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM jobs WHERE event_key=(SELECT 'notice:approval:'||max(id) FROM task_authorizations WHERE job_id=? AND scope=?) AND status IN ('ready','sending','done'))", j.ID, approval.ToolScope).Scan(&shown); err != nil || shown {
 			return err
 		}
 	}
@@ -151,13 +153,13 @@ func (r Runtime) notify(ctx context.Context, s slack.Client) error {
 	if remote, err := remote.Ask(r.Root, Event{"action": "status"}); err == nil && remote.Has("ready") && strings.HasPrefix(remote.Str("url"), "https://") {
 		page = strings.TrimSuffix(remote.Str("url"), "/")
 	}
-	subject := strings.NewReplacer("<", "", " >", "", ">", "", "@", "", "\n", " ").Replace(panelClean(e.Str("text"), 100))
+	subject := strings.NewReplacer("<", "", " >", "", ">", "", "@", "", "\n", " ").Replace(rules.Clean(e.Str("text"), 100))
 	body := fmt.Sprintf("⚠️ Pedido #%d em revisão · %s\n%s. %s\n<%s/#job-%d|Abrir detalhes>", id, subject, reason, msg, page, id)
 	blocks := []Event{{"type": "markdown", "text": body}}
 	if reason == causeTime {
 		body = fmt.Sprintf("⏱️ Pedido #%d parou pelo tempo · %s\n%s\n<%s/#job-%d|Abrir detalhes>", id, subject, msg, page, id)
 		blocks = []Event{{"type": "markdown", "text": body}}
-		if event.OwnerHome(ch) && panelOwner(e) {
+		if event.OwnerHome(ch) && event.FromOwner(e) {
 			blocks = continueBlocks(body, id)
 		}
 	}

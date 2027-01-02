@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"murilinho/internal/activity"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/escuta"
 	"murilinho/internal/event"
@@ -144,7 +145,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 		return nil, err
 	}
 	if len(job) == 0 {
-		return nil, panelError("Pedido não encontrado.")
+		return nil, approval.Refused("Pedido não encontrado.")
 	}
 	e := base.Parse(job.Str("event"))
 	rev, err := store.One(tx, "SELECT * FROM job_reviews WHERE job_id=?", id)
@@ -166,8 +167,8 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	if answer == "" {
 		answer = job.Str("response")
 	}
-	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": activity.Text(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": activity.Text(diag, 1500), "version": store.Int(rev["version"]), "notes": activity.Text(rev.Str("notes"), 2000), "review_result": activity.Text(answer, 4000), "user_dm_access": panelOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != event.BotDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": store.Flag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.Str("status")) && panelOwner(e)}
-	if e.Str("kind") == "request" && e["user"] == nil && canPropose(job.Str("status")) {
+	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": activity.Text(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": activity.Text(diag, 1500), "version": store.Int(rev["version"]), "notes": activity.Text(rev.Str("notes"), 2000), "review_result": activity.Text(answer, 4000), "user_dm_access": event.FromOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != event.BotDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": store.Flag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": approval.CanPropose(job.Str("status")) && event.FromOwner(e)}
+	if e.Str("kind") == "request" && e["user"] == nil && approval.CanPropose(job.Str("status")) {
 		out["authorization_can_propose"] = true
 	}
 	queries := map[string]string{
@@ -273,7 +274,7 @@ func panelEvidence(db *sql.DB, id int64) (Event, error) {
 func panelWorkers(db *sql.DB, p Event) (Event, error) {
 	n := store.Int(p["workers"])
 	if n < 1 || n > maxWorkers {
-		return nil, panelError("Escolha um número inteiro positivo de workers.")
+		return nil, approval.Refused("Escolha um número inteiro positivo de workers.")
 	}
 	tx, err := db.Begin()
 	if err != nil {
@@ -285,7 +286,7 @@ func panelWorkers(db *sql.DB, p Event) (Event, error) {
 		return nil, err
 	}
 	if !panelVersion(p, "expected_workers", prev) {
-		return nil, panelError("O limite mudou. Atualize o painel.")
+		return nil, approval.Refused("O limite mudou. Atualize o painel.")
 	}
 	if n != prev {
 		if err = store.Exec(tx, "INSERT OR REPLACE INTO config VALUES('workers',?)", n); err != nil {
@@ -340,7 +341,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 				_, _ = io.WriteString(w, strings.ReplaceAll(monitorHTML, "Murilinho · Central de operações", html.EscapeString(event.BotName)+" · Central de operações"))
 				return
 			case panelRead.MatchString(path) && r.URL.Path == "/api/activity":
-				result, err = activity.Page(db, r.URL.Query(), messageNotice)
+				result, err = activity.Page(db, r.URL.Query(), approval.MessageNotice)
 			case panelRead.MatchString(path) && path == "/api/works":
 				result, err = panelWorks(r.Context(), reads, root)
 			case panelRead.MatchString(path) && strings.HasPrefix(path, "/api/works/"):
@@ -411,8 +412,8 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 			return
 		}
 		if err != nil {
-			var e panelError
-			if errors.Is(err, sql.ErrNoRows) || err == panelError("Pedido não encontrado.") {
+			var e approval.Refused
+			if errors.Is(err, sql.ErrNoRows) || err == approval.Refused("Pedido não encontrado.") {
 				reject(404, "Pedido não encontrado.")
 			} else if errors.As(err, &e) {
 				reject(409, e.Error())

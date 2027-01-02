@@ -13,6 +13,7 @@ import (
 
 	"murilinho/internal/access"
 	"murilinho/internal/activity"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/reminder"
@@ -33,11 +34,11 @@ func panelPassword(root string, p Event) error {
 	pass := p.Str("approval_password")
 	delete(p, "approval_password")
 	if pass == "" || utf8.RuneCountInString(pass) > 200 {
-		return panelError("Confirme a senha do painel.")
+		return approval.Refused("Confirme a senha do painel.")
 	}
 	result, err := panelVerify(root, Event{"action": "verify", "candidate": pass})
 	if err != nil || result["verified"] != true {
-		return panelError("Senha não confirmada. Verifique o acesso remoto ou use a DM do bot.")
+		return approval.Refused("Senha não confirmada. Verifique o acesso remoto ou use a DM do bot.")
 	}
 	return nil
 }
@@ -94,7 +95,7 @@ func (p *directory) search(ctx context.Context, root, text string) ([]Event, err
 		for range 20 {
 			r, err := panelSlack(root)(ctx, "bot_token", "users.list", params)
 			if err != nil {
-				return nil, panelError("Não consegui consultar as pessoas no Slack agora.")
+				return nil, approval.Refused("Não consegui consultar as pessoas no Slack agora.")
 			}
 			for _, u := range base.Items(r["members"]) {
 				if u.Has("deleted") || u.Has("is_bot") || u.Str("id") == event.Owner || u.Str("id") == event.BotUser || !event.SlackID.MatchString(u.Str("id")) {
@@ -218,7 +219,7 @@ func panelPost(ctx context.Context, root, text string) (string, error) {
 	if ts := r.Str("ts"); err == nil && messageTS.MatchString(ts) {
 		return ts, nil
 	}
-	return "", panelError("Não consegui abrir a conversa no Slack. Nada foi criado.")
+	return "", approval.Refused("Não consegui abrir a conversa no Slack. Nada foi criado.")
 }
 
 func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, error) {
@@ -230,7 +231,7 @@ func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, 
 	case "access revoke":
 		user, capability := strings.ToUpper(p.Str("user")), p.Str("capability")
 		if _, ok := access.Capabilities[capability]; !ok || !event.SlackID.MatchString(user) {
-			return nil, panelError("Acesso inválido.")
+			return nil, approval.Refused("Acesso inválido.")
 		}
 		err = store.Tx(db, func(tx *sql.Tx) error {
 			_, err := access.Command(tx, []string{"", "tirar", strings.ToLower(user), capability, "", ""}, "panel")
@@ -248,13 +249,13 @@ func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, 
 	case "watch renew", "watch stop":
 		message, err = changeWatch(db, p)
 	default:
-		return nil, panelError("Ação inválida.")
+		return nil, approval.Refused("Ação inválida.")
 	}
 	if err != nil {
-		var known panelError
+		var known approval.Refused
 		if !errors.As(err, &known) && strings.HasSuffix(err.Error(), ".") {
 			// The rules shared with the chat explain themselves in full sentences.
-			err = panelError(err.Error())
+			err = approval.Refused(err.Error())
 		}
 		return nil, err
 	}
@@ -268,16 +269,16 @@ func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, 
 func grantAccess(db *sql.DB, root string, p Event) (string, error) {
 	user, capability, term := strings.ToUpper(p.Str("user")), p.Str("capability"), p.Str("term")
 	if !event.SlackID.MatchString(user) || !strings.ContainsAny(user[:1], "UW") || user == event.Owner || user == event.BotUser {
-		return "", panelError("Escolha uma pessoa da lista.")
+		return "", approval.Refused("Escolha uma pessoa da lista.")
 	}
 	if _, ok := access.Capabilities[capability]; !ok {
-		return "", panelError("Escolha um acesso da lista.")
+		return "", approval.Refused("Escolha um acesso da lista.")
 	}
 	m := []string{"", "dar", strings.ToLower(user), capability, "", ""}
 	if term != "" {
 		got := access.Cmd.FindStringSubmatch("acesso dar <@" + strings.ToLower(user) + "> " + capability + " " + term)
 		if got == nil {
-			return "", panelError("Use um prazo como 2h ou 7d.")
+			return "", approval.Refused("Use um prazo como 2h ou 7d.")
 		}
 		m = got
 	}
@@ -287,7 +288,7 @@ func grantAccess(db *sql.DB, root string, p Event) (string, error) {
 	return "Acesso concedido.", store.Tx(db, func(tx *sql.Tx) error {
 		reply, err := access.Command(tx, m, "panel")
 		if err == nil && !strings.Contains(reply, "agora tem") {
-			return panelError(reply)
+			return approval.Refused(reply)
 		}
 		return err
 	})
@@ -296,7 +297,7 @@ func grantAccess(db *sql.DB, root string, p Event) (string, error) {
 func panelWhen(p Event) (time.Time, error) {
 	at, err := reminder.Time(strings.Replace(p.Str("when"), "T", " ", 1), time.Now())
 	if err != nil {
-		return at, panelError(err.Error())
+		return at, approval.Refused(err.Error())
 	}
 	return at, nil
 }
@@ -305,11 +306,11 @@ func reminderWords(text string, limit int) (string, error) {
 	text = strings.TrimSpace(text)
 	switch {
 	case text == "":
-		return "", panelError("Escreva o que fazer na hora.")
+		return "", approval.Refused("Escreva o que fazer na hora.")
 	case utf8.RuneCountInString(text) > limit:
-		return "", panelError(fmt.Sprintf("O texto passa de %d caracteres. Resuma.", limit))
+		return "", approval.Refused(fmt.Sprintf("O texto passa de %d caracteres. Resuma.", limit))
 	case base.Sensitive.MatchString(text) || rules.CredentialShape.MatchString(text):
-		return "", panelError("O texto parece conter uma credencial. Nada foi gravado.")
+		return "", approval.Refused("O texto parece conter uma credencial. Nada foi gravado.")
 	}
 	return text, nil
 }
@@ -332,7 +333,7 @@ func createReminder(ctx context.Context, db *sql.DB, root string, p Event) (stri
 		return "", err
 	}
 	if waiting >= reminder.Pending {
-		return "", panelError("Já há muitos lembretes na fila. Cancele algum antes.")
+		return "", approval.Refused("Já há muitos lembretes na fila. Cancele algum antes.")
 	}
 	ts, err := panelPost(ctx, root, "⏰ Lembrete criado no painel para "+at.Format("02/01 15:04")+"\n> "+strings.ReplaceAll(text, "\n", "\n> "))
 	if err != nil {
@@ -354,7 +355,7 @@ func updateReminder(db *sql.DB, root string, p Event) (string, error) {
 	}
 	var note string
 	if err = db.QueryRow("SELECT note FROM reminders WHERE id=? AND status='pending'", id).Scan(&note); err != nil {
-		return "", panelError("Este lembrete já disparou ou foi cancelado.")
+		return "", approval.Refused("Este lembrete já disparou ou foi cancelado.")
 	}
 	if p.Has("note") && strings.TrimSpace(p.Str("note")) != strings.TrimSpace(note) {
 		if note, err = reminderWords(p.Str("note"), reminder.NoteLimit); err != nil {
@@ -371,7 +372,7 @@ func updateReminder(db *sql.DB, root string, p Event) (string, error) {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n != 1 {
-			return panelError("Este lembrete já disparou ou foi cancelado.")
+			return approval.Refused("Este lembrete já disparou ou foi cancelado.")
 		}
 		return nil
 	})
@@ -384,7 +385,7 @@ func createWatch(ctx context.Context, db *sql.DB, root string, p Event) (string,
 	if m == nil {
 		ch, thread = watchTarget(Event{}, map[bool]string{true: "dm", false: "thread"}[p["whole_dm"] == true], link)
 		if ch == "" {
-			return "", panelError("Cole o link de uma PR do GitHub ou de uma mensagem do Slack.")
+			return "", approval.Refused("Cole o link de uma PR do GitHub ou de uma mensagem do Slack.")
 		}
 	}
 	ts, err := panelPost(ctx, root, "👀 Acompanhamento criado no painel, por 24 h\n"+link)
@@ -409,7 +410,7 @@ func createWatch(ctx context.Context, db *sql.DB, root string, p Event) (string,
 		}
 		reply, err := registerConversation(tx, id, e, ch, thread)
 		if err == nil && !strings.HasPrefix(reply, "Acompanhamento #") {
-			return panelError("Essa conversa já tem um acompanhamento ativo.")
+			return approval.Refused("Essa conversa já tem um acompanhamento ativo.")
 		}
 		return err
 	})
@@ -432,7 +433,7 @@ func changeWatch(db *sql.DB, p Event) (string, error) {
 			changed += n
 		}
 		if changed != 1 {
-			return panelError("Acompanhamento não encontrado.")
+			return approval.Refused("Acompanhamento não encontrado.")
 		}
 		return nil
 	})

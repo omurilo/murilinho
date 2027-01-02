@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"murilinho/internal/access"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -60,7 +61,7 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	a.works = a.desk()
 	a.voice = r.narrate(e)
 	defer a.voice.start()()
-	a.gate = gate.New(r.DB, r.Root, j.Motor, j.ID, a.run, func(label, proposal string) error { return commandAlert(r.DB, j.ID, a.run, label, proposal) })
+	a.gate = gate.New(r.DB, r.Root, j.Motor, j.ID, a.run, func(label, proposal string) error { return approval.Alert(r.DB, j.ID, a.run, label, proposal) })
 	history, err := a.load(ctx)
 	var out engineResult
 	if err == nil {
@@ -172,7 +173,7 @@ func (a *attempt) prepare(tx *sql.Tx) error {
 		return nil
 	}
 	var err error
-	a.grant, err = consumeGrant(tx, j.ID, a.run)
+	a.grant, err = approval.Consume(tx, j.ID, a.run)
 	return err
 }
 
@@ -227,7 +228,7 @@ func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, e
 		req.Refuse = a.refuse
 	}
 	req.ReadAgents = []string{works.Reviewer, works.Planner}
-	req.Shown = func(method string, p Event) bool { label, _ := nativeDetails(method, p); return label != "" }
+	req.Shown = func(method string, p Event) bool { label, _ := approval.Details(method, p); return label != "" }
 	req.Observe = func(v Event) error { a.voice.hear(v); return r.observe(j.ID, a.run, v) }
 	req.Denied = func() string {
 		switch {

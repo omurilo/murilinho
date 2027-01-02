@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
@@ -107,7 +108,7 @@ func (r Runtime) intake() error {
 			if _, err = tx.Exec("UPDATE task_authorizations SET status='expired' WHERE id=?", a["id"]); err != nil {
 				return err
 			}
-			if err = authAudit(tx, store.Int(a["job_id"]), store.Int(a["id"]), "expire", "controller"); err != nil {
+			if err = approval.Audit(tx, store.Int(a["job_id"]), store.Int(a["id"]), "expire", "controller"); err != nil {
 				return err
 			}
 		}

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"murilinho/internal/access"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/store"
@@ -36,7 +37,7 @@ func ownerAsk(tx *sql.Tx, j Job, e Event) error {
 	place, thread := event.ApprovalPlace(Event{})
 	now := store.Now()
 	body := fmt.Sprintf("<@%s> me pediu algo que só você pode liberar · Pedido #%d", e.Str("user"), j.ID)
-	if v := noticeLine(e.Str("text"), 300); v != "" {
+	if v := approval.Line(e.Str("text"), 300); v != "" {
 		body += "\nPedido: " + v
 	}
 	if link := e.Str("permalink"); strings.HasPrefix(link, "https://") && !strings.ContainsAny(link, " <>|") {

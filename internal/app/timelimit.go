@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/store"
@@ -37,7 +38,7 @@ func continueBlocks(text string, job int64) []Event {
 // continueClick puts the request back in the queue. It grants nothing: what
 // asked for approval before asks again.
 func continueClick(ctx context.Context, db *sql.DB, p Event) Event {
-	a, user := slackButton(p)
+	a, user := approval.Click(p)
 	channel, ts := base.Map(p["channel"]).Str("id"), base.Map(p["container"]).Str("message_ts")
 	if a == nil || db == nil || user != event.Owner || !event.OwnerHome(channel) || a.Str("action_id") != "run_continue" {
 		return nil
@@ -57,7 +58,7 @@ func continueClick(ctx context.Context, db *sql.DB, p Event) Event {
 		return nil
 	}
 	job, err := store.One(tx, "SELECT * FROM jobs WHERE id=?", id)
-	if err != nil || job == nil || !panelOwner(base.Parse(job.Str("event"))) {
+	if err != nil || job == nil || !event.FromOwner(base.Parse(job.Str("event"))) {
 		return nil
 	}
 	reply := func(text string) Event {

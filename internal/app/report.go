@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
 
@@ -39,7 +40,7 @@ func operatorReport(ctx context.Context, root string, live bool) error {
 		}
 		fmt.Fprintf(&out, "# Murilinho · status operacional\n\n%s · controlador Go %s\n\n%s\n\n", time.Now().Format("02/01/2006 15:04:05"), health, summaryText(s))
 		for _, r := range rows {
-			fmt.Fprintf(&out, "- #%d · %s · %s\n", store.Int(r["id"]), panelClean(r.Str("motor"), 24), panelClean(r.Str("status"), 40))
+			fmt.Fprintf(&out, "- #%d · %s · %s\n", store.Int(r["id"]), rules.Clean(r.Str("motor"), 24), rules.Clean(r.Str("status"), 40))
 		}
 		if !live {
 			return base.Save(filepath.Join(root, "STATUS.md"), out.String())

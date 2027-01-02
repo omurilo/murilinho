@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/slack"
@@ -28,26 +29,26 @@ const (
 // approvalLapsed reports whether the last tool approval of a run ran out of time.
 func approvalLapsed(db *sql.DB, run int64) bool {
 	var ok bool
-	return db.QueryRow("SELECT status='expired' AND expires_at<=? FROM task_authorizations WHERE provider_run_id=? AND scope=? ORDER BY id DESC LIMIT 1", store.Now(), run, nativeScope).Scan(&ok) == nil && ok
+	return db.QueryRow("SELECT status='expired' AND expires_at<=? FROM task_authorizations WHERE provider_run_id=? AND scope=? ORDER BY id DESC LIMIT 1", store.Now(), run, approval.ToolScope).Scan(&ok) == nil && ok
 }
 
 // lapsedBefore is the same question for the previous executions of a request.
 func lapsedBefore(db *sql.DB, job int64) bool {
 	var ok bool
-	return db.QueryRow("SELECT status='expired' AND expires_at<=? FROM task_authorizations WHERE job_id=? AND scope=? ORDER BY id DESC LIMIT 1", store.Now(), job, nativeScope).Scan(&ok) == nil && ok
+	return db.QueryRow("SELECT status='expired' AND expires_at<=? FROM task_authorizations WHERE job_id=? AND scope=? ORDER BY id DESC LIMIT 1", store.Now(), job, approval.ToolScope).Scan(&ok) == nil && ok
 }
 
 // renewCheck explains why an expired approval cannot restart its request, or
 // returns an empty string. Everything the panel requires still applies.
 func renewCheck(tx *sql.Tx, job Event, aid int64) (string, error) {
 	const moved = "O pedido já andou ou foi encerrado."
-	if !panelOwner(base.Parse(job.Str("event"))) {
+	if !event.FromOwner(base.Parse(job.Str("event"))) {
 		return "Peça de novo na conversa.", nil
 	}
 	if job.Str("status") != "needs_review" || job.Str("error") != causeLapsed {
 		return moved, nil
 	}
-	last, err := store.One(tx, "SELECT id,status,provider_run_id FROM task_authorizations WHERE job_id=? AND scope=? ORDER BY id DESC LIMIT 1", job["id"], nativeScope)
+	last, err := store.One(tx, "SELECT id,status,provider_run_id FROM task_authorizations WHERE job_id=? AND scope=? ORDER BY id DESC LIMIT 1", job["id"], approval.ToolScope)
 	if err != nil {
 		return "", err
 	}
@@ -69,7 +70,7 @@ func renewBlocks(text string, aid int64) []Event {
 	plain := func(s string) Event { return Event{"type": "plain_text", "text": s, "emoji": false} }
 	value := strconv.FormatInt(aid, 10)
 	return []Event{
-		{"type": "rich_text", "elements": []Event{{"type": "rich_text_section", "elements": people(text, "")}}},
+		{"type": "rich_text", "elements": []Event{{"type": "rich_text_section", "elements": approval.People(text, "")}}},
 		{"type": "actions", "block_id": "approval_" + value, "elements": []Event{{"type": "button", "action_id": "approval_renew", "text": plain("Renovar pedido"), "value": value, "style": "primary"}}},
 	}
 }
@@ -100,7 +101,7 @@ func (r Runtime) lapse(ctx context.Context, api slack.Request) error {
  JOIN job_runs x ON x.id=a.provider_run_id AND x.finished IS NOT NULL
  WHERE a.scope=? AND a.status='expired' AND a.expires_at>? AND json_extract(n.event,'$.delivery_ts') IS NOT NULL
  AND json_extract(n.event,'$._lapsed') IS NULL AND coalesce(json_extract(n.event,'$._lapse_after'),0)<=?
- ORDER BY a.id LIMIT 1`, nativeScope, store.Now()-86400, store.Now()).Scan(&notice, &raw, &body, &aid, &job)
+ ORDER BY a.id LIMIT 1`, approval.ToolScope, store.Now()-86400, store.Now()).Scan(&notice, &raw, &body, &aid, &job)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -167,7 +168,7 @@ func (r Runtime) lapse(ctx context.Context, api slack.Request) error {
 // renewClick puts the request back in the queue. It grants nothing: the
 // pending action asks for approval again.
 func renewClick(ctx context.Context, db *sql.DB, p Event) Event {
-	a, user := slackButton(p)
+	a, user := approval.Click(p)
 	channel, ts := base.Map(p["channel"]).Str("id"), base.Map(p["container"]).Str("message_ts")
 	if a == nil || db == nil || user != event.Owner || !event.OwnerHome(channel) || a.Str("action_id") != "approval_renew" {
 		return nil
@@ -187,7 +188,7 @@ func renewClick(ctx context.Context, db *sql.DB, p Event) Event {
  ON n.event_key='notice:approval:'||a.id AND n.kind='system_notice' AND n.status='done'
  WHERE a.id=? AND a.scope=? AND a.status='expired'
  AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.approval_job')=a.job_id
- AND json_extract(n.event,'$.channel')=?`, aid, nativeScope, ts, channel).Scan(&id, &run) != nil {
+ AND json_extract(n.event,'$.channel')=?`, aid, approval.ToolScope, ts, channel).Scan(&id, &run) != nil {
 		return nil
 	}
 	job, err := store.One(tx, "SELECT * FROM jobs WHERE id=?", id)
@@ -210,7 +211,7 @@ func renewClick(ctx context.Context, db *sql.DB, p Event) Event {
 		store.Exec(tx, "UPDATE execution_steps SET verified_at=?,verified_note=? WHERE job_id=? AND run_id=? AND may_mutate=1 AND status='completed' AND verified_at IS NULL", now, note, id, run) != nil ||
 		enqueueReview(tx, job, 0, "resume") != nil ||
 		store.Exec(tx, "INSERT INTO review_audit(job_id,at,action,notes) VALUES(?,?,'renew',?)", id, now, note) != nil ||
-		authAudit(tx, id, aid, "renew", "slack") != nil || tx.Commit() != nil {
+		approval.Audit(tx, id, aid, "renew", "slack") != nil || tx.Commit() != nil {
 		return nil
 	}
 	return reply("🔄 Pedido renovado. Se a ação ainda for necessária, a aprovação chega em uma nova mensagem")

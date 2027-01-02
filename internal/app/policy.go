@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"murilinho/internal/access"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -64,7 +65,7 @@ func (a *attempt) permit(ctx context.Context, stopTurn context.CancelFunc, req *
 
 // approve asks a person and waits for the answer.
 func (a *attempt) approve(ctx context.Context, method string, p Event) bool {
-	return a.r.waiting(ctx, a.e, a.j.ID, a.voice, func() bool { return nativeApproval(ctx, a.r.DB, a.j.ID, a.run, method, p) })
+	return a.r.waiting(ctx, a.e, a.j.ID, a.voice, func() bool { return approval.Ask(ctx, a.r.DB, a.j.ID, a.run, method, p) })
 }
 
 func (a *attempt) permitTests(ctx context.Context, req *engine.Request) {
@@ -107,7 +108,7 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 				return true
 			}
 			// The owner released this whole request by button.
-			if runApproved(r.DB, a.run, method, p) {
+			if approval.RunCovers(r.DB, a.run, method, p) {
 				return a.gate.Decide(ctx, engine.ModeRisk, method, p, true)
 			}
 			if a.role.build && access.Builds(r.DB, e) && gate.Mode(r.DB) != engine.ModeAsk {
@@ -158,7 +159,7 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 	if messageTool(method, p.Str("tool_name")) || gate.KnownRead(r.DB, r.Root, mode, method, p) || mode == engine.ModeRisk && outboxWrite(r.Root, j.ID, method, p) {
 		return true
 	}
-	released := runApproved(r.DB, a.run, method, p)
+	released := approval.RunCovers(r.DB, a.run, method, p)
 	if !j.Consult && !released && mode == engine.ModeRisk && gate.TalkUntil(r.DB, j.Conversation) > 0 {
 		return a.gate.DecideReleased(ctx, j.Events, j.Conversation, method, p, rules.Held(r.Root, method, p), gate.ClusterReleased(r.DB, j.Conversation))
 	}
@@ -203,7 +204,7 @@ func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, 
 	req.Held = pause.sum
 	m := messenger{stop: stopTurn, consult: j.Consult || event.OwnerPresent(a.e)}
 	return a.serveTools(ctx, req, m, func(ctx context.Context, p Event) bool {
-		return pause.while(func() bool { return ask(ctx, messageMethod, p) })
+		return pause.while(func() bool { return ask(ctx, approval.MessageMethod, p) })
 	})
 }
 

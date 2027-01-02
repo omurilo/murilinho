@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 )
 
@@ -59,7 +60,7 @@ func (w *slackWatcher) recordClick(ctx context.Context, p Event) error {
 			return nil // not a valid decision, or already taken
 		}
 	}
-	a, _ := slackButton(p)
+	a, _ := approval.Click(p)
 	if a == nil {
 		return nil
 	}

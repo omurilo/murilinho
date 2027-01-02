@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"murilinho/internal/access"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -112,7 +113,7 @@ func TestBuildRequest(t *testing.T) {
 				t.Error("reader policy")
 			}
 			// The owner's button frees the rest of this request, not private files.
-			if _, err := db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id,provider_method) VALUES(1,'x',?,'consumed',1,2,?,?,?,?)", nativeScope, event.Owner, runSource, run, engine.ClaudeTool); err != nil {
+			if _, err := db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id,provider_method) VALUES(1,'x',?,'consumed',1,2,?,?,?,?)", approval.ToolScope, event.Owner, approval.RunSource, run, engine.ClaudeTool); err != nil {
 				t.Fatal(err)
 			}
 			if !q.Auto(engine.ClaudeTool, edit) || q.Auto(engine.ClaudeTool, bash(root, "cat events.log")) {

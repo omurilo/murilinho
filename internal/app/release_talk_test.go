@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -45,10 +46,10 @@ func talkBash(root, command string) Event {
 
 func TestReleasedRequestMentionsToken(t *testing.T) {
 	db, root, repo := talkFixture(t)
-	if _, err := db.Exec("INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(5,1,0,1,1,'x'); INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", nativeScope, runSource); err != nil {
+	if _, err := db.Exec("INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(5,1,0,1,1,'x'); INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", approval.ToolScope, approval.RunSource); err != nil {
 		t.Fatal(err)
 	}
-	if !runApproved(db, 5, engine.ClaudeTool, talkBash(root, "cd "+repo+" && python3 - <<'EOF'\nx='with a token from it'\nEOF")) || runApproved(db, 5, engine.ClaudeTool, talkBash(root, "cat token")) {
+	if !approval.RunCovers(db, 5, engine.ClaudeTool, talkBash(root, "cd "+repo+" && python3 - <<'EOF'\nx='with a token from it'\nEOF")) || approval.RunCovers(db, 5, engine.ClaudeTool, talkBash(root, "cat token")) {
 		t.Fatal("a released request asks for credentials, not for the word")
 	}
 }
@@ -80,10 +81,10 @@ func TestTalkCommandAndButton(t *testing.T) {
 			t.Error(text, key)
 		}
 	}
-	if n := len(base.Items(approvalBlocks("x", "", 1, true, true)[1]["elements"])); n != 4 {
+	if n := len(base.Items(approval.Buttons("x", "", 1, true, true)[1]["elements"])); n != 4 {
 		t.Fatal(n)
 	}
-	for _, b := range base.Items(approvalBlocks("x", "", 1, false, true)[1]["elements"]) {
+	for _, b := range base.Items(approval.Buttons("x", "", 1, false, true)[1]["elements"]) {
 		if base.In(b.Str("action_id"), "approval_run", "approval_talk") {
 			t.Fatal("a reader never releases more than one action")
 		}
@@ -116,8 +117,8 @@ func TestTalkClusterCommand(t *testing.T) {
 // The approval says why it asks and never offers a button that changes nothing.
 func TestHeldButtons(t *testing.T) {
 	ids := func(held string) (out []string) {
-		blocks := approvalBlocks("x", "", 1, true, true)
-		heldButtons(blocks, held)
+		blocks := approval.Buttons("x", "", 1, true, true)
+		approval.HeldButtons(blocks, held)
 		for _, b := range base.Items(blocks[len(blocks)-1]["elements"]) {
 			out = append(out, b.Str("action_id"))
 			if n := len([]rune(base.Map(base.Map(b["confirm"])["text"]).Str("text"))); n > 300 {
