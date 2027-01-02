@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/panel"
 	"murilinho/internal/remote"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -64,7 +65,7 @@ func remoteAccess(root string) remote.Access {
 }
 
 func remoteRoute(method, path string) bool {
-	return base.In(path, "/", "/api/state", "/api/settings/parallelism", "/api/settings/updates") || method == "POST" && path == "/api/admin" || panelPath.MatchString(path) || method == "GET" && panelRead.MatchString(path)
+	return base.In(path, "/", "/api/state", "/api/settings/parallelism", "/api/settings/updates") || method == "POST" && path == "/api/admin" || panel.Jobs.MatchString(path) || method == "GET" && panel.Reads.MatchString(path)
 }
 
 func controlTunnel(ctx context.Context, root, op string) string {

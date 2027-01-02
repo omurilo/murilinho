@@ -18,9 +18,6 @@ import (
 	"murilinho/internal/store"
 )
 
-//go:embed web/monitor.html
-var monitorHTML string
-
 //go:embed assets/persona.md
 var defaultPersona string
 

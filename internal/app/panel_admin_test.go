@@ -17,6 +17,7 @@ import (
 	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/panel"
 	"murilinho/internal/reminder"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -36,13 +37,13 @@ func adminFixture(t *testing.T) *adminCase {
 	t.Helper()
 	db, root, _ := panelFixture(t)
 	c := &adminCase{T: t, db: db}
-	prevSlack, prevVerify, prevPeople := panelSlack, panelVerify, slackPeople
-	t.Cleanup(func() { panelSlack, panelVerify, slackPeople = prevSlack, prevVerify, prevPeople })
-	slackPeople = &directory{names: map[string]string{}, at: map[string]time.Time{}}
-	panelVerify = func(_ string, e Event) (Event, error) {
+	prevSlack, prevVerify, prevPeople := panel.Slack, panel.Verify, panel.People
+	t.Cleanup(func() { panel.Slack, panel.Verify, panel.People = prevSlack, prevVerify, prevPeople })
+	panel.People = panel.NewDirectory()
+	panel.Verify = func(_ string, e Event) (Event, error) {
 		return Event{"verified": e.Str("candidate") == "certa", "approval_verification": true}, nil
 	}
-	panelSlack = func(string) slack.Request {
+	panel.Slack = func(string) slack.Request {
 		return func(_ context.Context, who, method string, p map[string]any) (Event, error) {
 			if c.fail {
 				return nil, errors.New("fora do ar")
@@ -65,7 +66,7 @@ func adminFixture(t *testing.T) *adminCase {
 	c.srv = httptest.NewUnstartedServer(nil)
 	var port int
 	_, _ = fmt.Sscanf(c.srv.Listener.Addr().String(), "127.0.0.1:%d", &port)
-	c.srv.Config.Handler = panelHandler(root, db, port)
+	c.srv.Config.Handler = panel.Handler(panelProgram(root), root, db, port)
 	c.srv.Start()
 	t.Cleanup(c.srv.Close)
 	r, err := http.Get(c.srv.URL + "/")
@@ -267,16 +268,16 @@ func TestPanelWorks(t *testing.T) {
 		return base.Items(out["works"])[0].Str("group")
 	}
 	// The fixture's request stopped for review, and that is the owner's turn.
-	if group() != groupOwner {
+	if group() != panel.GroupOwner {
 		t.Fatal(group())
 	}
-	for status, want := range map[string]string{"running": groupGoing, "done": groupIdle} {
+	for status, want := range map[string]string{"running": panel.GroupGoing, "done": panel.GroupIdle} {
 		if _, err := c.db.Exec("UPDATE jobs SET status=?", status); err != nil || group() != want {
 			t.Fatal(status, group(), err)
 		}
 	}
 	d.does(works.ToolPhase, step("esperar_outro", "", "janela às 20h"))
-	if _, err := c.db.Exec("UPDATE jobs SET status='done'"); err != nil || group() != groupOther {
+	if _, err := c.db.Exec("UPDATE jobs SET status='done'"); err != nil || group() != panel.GroupOther {
 		t.Fatal(group())
 	}
 	d.does(works.ToolPlan, planOf(nil))
@@ -285,7 +286,7 @@ func TestPanelWorks(t *testing.T) {
 		t.Fatal(out)
 	}
 	d.does(works.ToolPhase, step("encerrar", "", "desistiu"))
-	if group() != groupEnded {
+	if group() != panel.GroupEnded {
 		t.Fatal(group())
 	}
 }
@@ -300,7 +301,7 @@ func TestPanelMetrics(t *testing.T) {
  INSERT INTO gate_decisions(job_id,run_id,at,verdict) VALUES(1,1,?1,'safe')`, at, approval.ToolScope); err != nil {
 		t.Fatal(err)
 	}
-	m, err := panelMetrics(context.Background(), c.db, 7, now)
+	m, err := panel.Metrics(context.Background(), c.db, 7, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +316,7 @@ func TestPanelMetrics(t *testing.T) {
 // The tunnel lets through only the routes it knows.
 func TestRemotePanelRoutes(t *testing.T) {
 	for path, want := range map[string]bool{"/api/works": true, "/api/works/12": true, "/api/admin": true, "/api/people?q=ana%20s": true, "/api/metrics?days=7": true, "/api/metrics?days=1": false, "/api/works/0": false, "/api/admin/x": false, "/api/people": false} {
-		if panelRead.MatchString(path) != want {
+		if panel.Reads.MatchString(path) != want {
 			t.Fatal(path)
 		}
 	}

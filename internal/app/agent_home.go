@@ -11,6 +11,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/review"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -278,7 +279,7 @@ func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
 		if err != nil || !approval.Active(tx, job, run) {
 			return err
 		}
-		_, err = decideGrantAs(tx, event.Owner, job, id, action, "slack", "home:"+a.Str("action_ts"))
+		_, err = review.Decide(tx, event.Owner, job, id, action, "slack", "home:"+a.Str("action_ts"))
 		return err
 	})
 	if w.api != nil {

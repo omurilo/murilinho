@@ -12,16 +12,7 @@ import (
 )
 
 func decideGrant(tx *sql.Tx, id, aid int64, action, source, key string) (string, error) {
-	return decideGrantAs(tx, event.Owner, id, aid, action, source, key)
-}
-
-func decideGrantAs(tx *sql.Tx, actor string, id, aid int64, action, source, key string) (string, error) {
-	d, err := approval.Decide(tx, actor, id, aid, action, source, key)
-	if err != nil || !d.Config {
-		return d.Text, err
-	}
-	note, err := review.Auto(tx, d.Job, aid)
-	return d.Text + " " + note, err
+	return review.Decide(tx, event.Owner, id, aid, action, source, key)
 }
 
 func slackDecision(tx *sql.Tx, e Event, eventKey string) (string, error) {

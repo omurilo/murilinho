@@ -14,6 +14,7 @@ import (
 	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/panel"
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -39,7 +40,7 @@ func TestDemoPanel(t *testing.T) {
 	release.Version = "v1.3.0"
 	defer func() { release.Version = prev }()
 	names := map[string]string{"UANA0001": "Ana Prado", "UCAIO001": "Caio Nunes", "ULIA0001": "Lia Torres"}
-	panelSlack = func(string) slack.Request {
+	panel.Slack = func(string) slack.Request {
 		return func(_ context.Context, _, method string, p map[string]any) (Event, error) {
 			if name := names[fmt.Sprint(p["user"])]; method == "users.info" && name != "" {
 				return Event{"user": Event{"real_name": name}}, nil
@@ -47,14 +48,14 @@ func TestDemoPanel(t *testing.T) {
 			return nil, errors.New("demonstração")
 		}
 	}
-	panelVerify = func(string, Event) (Event, error) { return Event{"approval_verification": true}, nil }
+	panel.Verify = func(string, Event) (Event, error) { return Event{"approval_verification": true}, nil }
 	go func() {
 		for {
 			_, _ = db.Exec("INSERT OR REPLACE INTO config VALUES('heartbeat',?)", store.Now())
 			time.Sleep(2 * time.Second)
 		}
 	}()
-	t.Log(http.ListenAndServe("127.0.0.1:"+address, panelHandler(root, db, port)))
+	t.Log(http.ListenAndServe("127.0.0.1:"+address, panel.Handler(panelProgram(root), root, db, port)))
 }
 
 func demoProfile(t *testing.T, db *sql.DB, root string) {

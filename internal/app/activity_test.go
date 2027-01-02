@@ -8,6 +8,7 @@ import (
 
 	"murilinho/internal/activity"
 	"murilinho/internal/base"
+	"murilinho/internal/panel"
 	"murilinho/internal/store"
 )
 
@@ -41,7 +42,7 @@ func TestActivityPage(t *testing.T) {
 	use("d", "mcp__claude-in-chrome__computer", Event{"action": "type", "text": "plainvalue"})
 	result("z", "plainvalue", false)
 
-	h := panelHandler(root, db, 8765)
+	h := panel.Handler(panelProgram(root), root, db, 8765)
 	get := func(path string, want int) Event {
 		t.Helper()
 		w := httptest.NewRecorder()

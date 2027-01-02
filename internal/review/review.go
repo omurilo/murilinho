@@ -390,3 +390,14 @@ const repeatReason = "A mesma causa voltou. Registre a mudança concreta e o est
 
 // Open reports a request that waits for review.
 func Open(s string) bool { return base.In(s, "needs_review", "failed", "uncertain") }
+
+// Decide records an answer of the owner and, when it grants a change of
+// settings, puts the request back in the queue if nothing else is missing.
+func Decide(tx *sql.Tx, actor string, id, aid int64, action, source, key string) (string, error) {
+	d, err := approval.Decide(tx, actor, id, aid, action, source, key)
+	if err != nil || !d.Config {
+		return d.Text, err
+	}
+	note, err := Auto(tx, d.Job, aid)
+	return d.Text + " " + note, err
+}

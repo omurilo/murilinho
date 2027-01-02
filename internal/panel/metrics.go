@@ -1,4 +1,4 @@
-package app
+package panel
 
 import (
 	"context"
@@ -38,14 +38,15 @@ func (c *metricsCache) get(ctx context.Context, db *sql.DB, days int, now time.T
 	if m := c.kept[days]; m != nil && float64(now.Unix())-m["now"].(float64) < 60 {
 		return m, nil
 	}
-	m, err := panelMetrics(ctx, db, days, now)
+	m, err := Metrics(ctx, db, days, now)
 	if err == nil {
 		c.kept[days] = m
 	}
 	return m, err
 }
 
-func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Event, error) {
+// Metrics counts what happened in the last days.
+func Metrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Event, error) {
 	if !base.In(fmt.Sprint(days), "7", "14", "30", "90") {
 		return nil, approval.Refused("Período inválido.")
 	}

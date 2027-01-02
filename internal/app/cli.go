@@ -20,6 +20,7 @@ import (
 	"murilinho/internal/escuta"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/panel"
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -454,7 +455,7 @@ func cli(args []string) error {
 			}
 			if action == "parallel" {
 				v, err := strconv.Atoi(arg)
-				if err != nil || v < 1 || v > maxWorkers {
+				if err != nil || v < 1 || v > panel.MaxWorkers {
 					return errors.New("use um número inteiro positivo de workers")
 				}
 			}
