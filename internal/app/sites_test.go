@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 )
 
@@ -25,7 +26,7 @@ func TestSites(t *testing.T) {
 		return out
 	}
 	say := func(text string) Event {
-		return Event{"kind": "request", "user": owner, "channel": botDM, "text": text}
+		return Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": text}
 	}
 	fetch := func(mode, link string) bool {
 		return r.knownRead(mode, engine.ClaudeTool, Event{"tool_name": "WebFetch", "input": Event{"url": link}})

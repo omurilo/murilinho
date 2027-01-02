@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 )
 
 func TestSlackPersonalDM(t *testing.T) {
@@ -28,32 +29,32 @@ func TestSlackPersonalDM(t *testing.T) {
 			if method != "conversations.members" {
 				t.Fatal(method)
 			}
-			return Event{"members": []any{"UOTHER", owner}}, nil
+			return Event{"members": []any{"UOTHER", event.Owner}}, nil
 		case 4:
 			if who != "token" || p["limit"] != 1 {
 				t.Fatal(method)
 			}
-			return Event{"messages": []Event{{"user": owner, "ts": "10.1", "attachments": []any{Event{"title": "suporte"}}}}}, nil
+			return Event{"messages": []Event{{"user": event.Owner, "ts": "10.1", "attachments": []any{Event{"title": "suporte"}}}}}, nil
 		case 5:
 			if who != "token" || p["limit"] != 6 || p["latest"] != "10.1" || p["inclusive"] != false {
 				t.Fatal(p)
 			}
-			return Event{"messages": []Event{{"user": "UOTHER", "ts": "9.0", "text": "recente"}, {"user": botUser, "ts": "8.5"}, {"user": "UOTHER", "ts": "8.0", "text": "antes"}, {"ts": "11.0", "text": "posterior"}}, "response_metadata": Event{"next_cursor": "proxima"}}, nil
+			return Event{"messages": []Event{{"user": "UOTHER", "ts": "9.0", "text": "recente"}, {"user": event.BotUser, "ts": "8.5"}, {"user": "UOTHER", "ts": "8.0", "text": "antes"}, {"ts": "11.0", "text": "posterior"}}, "response_metadata": Event{"next_cursor": "proxima"}}, nil
 		default:
 			t.Fatal("paginação automática")
 		}
 		return nil, nil
 	}
-	e := Event{"kind": "request", "user": owner, "channel": "DPERSONAL", "ts": "10.1"}
+	e := Event{"kind": "request", "user": event.Owner, "channel": "DPERSONAL", "ts": "10.1"}
 	rows, err := slackHistory(context.Background(), api, e, "")
 	if err != nil || len(rows) != 2 || rows[0].Str("text") != "antes" || e.Str("_context_access") != "user" || e.Str("_context_last_ts") != "10.1" || !e.Has("attachments") || base.Map(e["_dm_context_next"]).Str("cursor") != "proxima" {
 		t.Fatal(rows, e, err)
 	}
 }
 func TestSlackGroupDMThread(t *testing.T) {
-	msg := Event{"user": owner, "text": "<@" + botUser + "> contexto", "ts": "31.1", "thread_ts": "2.0"}
+	msg := Event{"user": event.Owner, "text": "<@" + event.BotUser + "> contexto", "ts": "31.1", "thread_ts": "2.0"}
 	e := watchMention(msg, "GGROUP", true)
-	if !slackPersonal(e) {
+	if !event.Personal(e) {
 		t.Fatal(e)
 	}
 	calls := 0
@@ -68,7 +69,7 @@ func TestSlackGroupDMThread(t *testing.T) {
 		case 2:
 			return Event{"channel": Event{"id": "GGROUP", "is_mpim": true}}, nil
 		case 3:
-			return Event{"members": []any{owner}}, nil
+			return Event{"members": []any{event.Owner}}, nil
 		case 4:
 			if who != "token" || p["limit"] != 2 {
 				t.Fatal(who, p)
@@ -93,7 +94,7 @@ func TestSlackUnverifiedDM(t *testing.T) {
 	for _, tc := range []struct {
 		kind, user string
 		expected   int
-	}{{"request", owner, 3}, {"bot_dm", "UOTHER", 1}, {"request", "UOTHER", 1}} {
+	}{{"request", event.Owner, 3}, {"bot_dm", "UOTHER", 1}, {"request", "UOTHER", 1}} {
 		calls := 0
 		api := func(ctx context.Context, who, method string, p map[string]any) (Event, error) {
 			calls++
@@ -128,9 +129,9 @@ func TestSlackBoundedThread(t *testing.T) {
 		if p["cursor"] != "more" {
 			t.Fatal(p)
 		}
-		return Event{"messages": []Event{{"user": owner, "ts": "4", "files": []any{Event{"title": "documento"}}}}}, nil
+		return Event{"messages": []Event{{"user": event.Owner, "ts": "4", "files": []any{Event{"title": "documento"}}}}}, nil
 	}
-	e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "4", "thread_ts": "1"}
+	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "4", "thread_ts": "1"}
 	rows, err := slackHistory(context.Background(), api, e, "2")
 	if err != nil || called != 2 || len(rows) != 1 || len([]rune(rows[0].Str("text"))) != 4000 || !e.Has("files") {
 		t.Fatal(err, called, len(rows))
@@ -139,7 +140,7 @@ func TestSlackBoundedThread(t *testing.T) {
 
 // The person answers in the main box, and Slack opens a thread with only that.
 func TestSlackGuestDMContext(t *testing.T) {
-	sent := Event{"user": botUser, "bot_id": "B1", "ts": "1000000.0", "text": "O serviço precisa subir a versão"}
+	sent := Event{"user": event.BotUser, "bot_id": "B1", "ts": "1000000.0", "text": "O serviço precisa subir a versão"}
 	fail := false
 	api := func(ctx context.Context, who, method string, p map[string]any) (Event, error) {
 		if who != "bot_token" || p["channel"] != "DOTHER" || p["latest"] != "1000300.0" {
@@ -152,7 +153,7 @@ func TestSlackGuestDMContext(t *testing.T) {
 			return Event{"messages": []Event{{"user": "UOTHER", "ts": "1000299.0", "text": "Fala"}, {"user": "UOTHER", "ts": "1000100.0", "text": "outra", "latest_reply": "1000200.0"}, sent}}, nil
 		}
 		if p["ts"] == "1000100.0" {
-			return Event{"messages": []Event{{"user": "UOTHER", "ts": "1000100.0", "text": "outra"}, {"user": botUser, "ts": "1000200.0", "text": "resposta"}}}, nil
+			return Event{"messages": []Event{{"user": "UOTHER", "ts": "1000100.0", "text": "outra"}, {"user": event.BotUser, "ts": "1000200.0", "text": "resposta"}}}, nil
 		}
 		return Event{"messages": []Event{{"user": "UOTHER", "ts": "1000299.0", "text": "Fala"}, {"user": "UOTHER", "ts": "1000300.0", "text": "Safe, valeu"}}}, nil
 	}
@@ -181,7 +182,7 @@ func TestSlackGuestMentionStaysInThread(t *testing.T) {
 		if method != "conversations.replies" {
 			t.Fatal(method)
 		}
-		return Event{"messages": []Event{{"user": botUser, "ts": "1.0", "text": "aviso"}, {"user": "UOTHER", "ts": "2.0"}}}, nil
+		return Event{"messages": []Event{{"user": event.BotUser, "ts": "1.0", "text": "aviso"}, {"user": "UOTHER", "ts": "2.0"}}}, nil
 	}
 	rows, err := slackHistory(context.Background(), api, Event{"kind": "bot_mention", "user": "UOTHER", "channel": "C1", "ts": "2.0", "thread_ts": "1.0"}, "")
 	if err != nil || len(rows) != 1 || rows[0].Str("author") != "você" {

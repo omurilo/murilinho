@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 
 	"github.com/gorilla/websocket"
@@ -17,7 +18,7 @@ import (
 const socketRetry = time.Second
 
 func (w *slackWatcher) sockets(ctx context.Context, failures chan<- error) {
-	if slackTeam == "" || botAppID == "" {
+	if event.Team == "" || event.AppID == "" {
 		return
 	}
 	started := time.Now().Add(-30 * time.Second)
@@ -73,7 +74,7 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 		if envelope.Str("type") == "hello" {
 			// Bound to this authenticated connection only. Reconnects must get a fresh hello.
 			socketApp = base.Map(envelope["connection_info"]).Str("app_id")
-			if socketApp != "" && socketApp != botAppID {
+			if socketApp != "" && socketApp != event.AppID {
 				return nil
 			}
 			continue

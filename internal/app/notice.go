@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/activity"
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -28,7 +29,7 @@ func runApproved(db *sql.DB, run int64, method string, p Event) bool {
 }
 
 func noticeLine(s string, n int) string {
-	s, _ = rules.MaskText(strings.Join(strings.Fields(mention.ReplaceAllString(s, "")), " "))
+	s, _ = rules.MaskText(strings.Join(strings.Fields(event.Mention.ReplaceAllString(s, "")), " "))
 	r := []rune(s)
 	if len(r) > n {
 		s = string(r[:n])
@@ -220,13 +221,13 @@ func viewBlock(v Event) Event {
 // waiting tells the original thread that a decision is pending.
 func (r Runtime) waiting(ctx context.Context, e Event, job int64, n *narrator, ask func() bool) bool {
 	where := "na DM"
-	place, _ := approvalPlace(e)
+	place, _ := event.ApprovalPlace(e)
 	if place == e.Str("channel") {
 		where = "aqui"
-	} else if place != botDM {
+	} else if place != event.BotDM {
 		where = "no canal de trabalho"
 	}
-	if slackOwnerRequest(e) {
+	if event.FromOwner(e) {
 		n.wait("aguardando tua aprovação " + where + "…")
 	} else {
 		n.wait("aguardando aprovação…")
@@ -234,7 +235,7 @@ func (r Runtime) waiting(ctx context.Context, e Event, job int64, n *narrator, a
 	defer n.wait("")
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	if where != "aqui" && slackOwnerRequest(e) {
+	if where != "aqui" && event.FromOwner(e) {
 		go r.point(ctx, (slack.Client{Root: r.Root}).Do, e, job, store.Now())
 	}
 	return ask()
@@ -276,7 +277,7 @@ func (r Runtime) point(ctx context.Context, api slack.Request, e Event, job int6
  WHERE event_key LIKE 'notice:approval:%' AND json_extract(event,'$.approval_job')=? AND status='done' AND created>=? AND json_extract(event,'$.approver') IS NULL AND json_extract(event,'$.delivery_ts') IS NOT NULL ORDER BY id DESC LIMIT 1`, job, since).Scan(&ch, &ts) == nil {
 			link, err := api(ctx, "bot_token", "chat.getPermalink", Event{"channel": ch, "message_ts": ts})
 			if err == nil && link.Str("permalink") != "" {
-				_, _ = api(ctx, "bot_token", "chat.postEphemeral", Event{"channel": e.Str("channel"), "thread_ts": eventThread(e), "user": owner, "text": "Preciso da tua aprovação para continuar: <" + link.Str("permalink") + "|abrir o pedido>"})
+				_, _ = api(ctx, "bot_token", "chat.postEphemeral", Event{"channel": e.Str("channel"), "thread_ts": event.Thread(e), "user": event.Owner, "text": "Preciso da tua aprovação para continuar: <" + link.Str("permalink") + "|abrir o pedido>"})
 			}
 			return
 		}

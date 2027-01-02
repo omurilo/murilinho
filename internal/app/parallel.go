@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -22,7 +23,7 @@ import (
 const parallelPrompt = "\nPEDIDO PARALELO. O proprietário mandou este pedido enquanto outro da mesma thread ainda roda em outra sessão, e escolheu não esperar. Você tem o histórico da thread e o contexto compartilhado, mas não vê o que o outro pedido está fazendo agora. Não repita o trabalho dele nem presuma que ele terminou. Se este pedido depender do resultado do outro, confira o estado atual antes de agir e, se não der para confirmar, diga isso e use outcome blocked."
 
 func offerParallel(tx *sql.Tx, id int64, e Event, now float64) error {
-	if !slackOwnerRequest(e) || e.Has("_review_resume") || e.Has("_menu_click") || e.Has("_auto_resume_authorization_id") {
+	if !event.FromOwner(e) || e.Has("_review_resume") || e.Has("_menu_click") || e.Has("_auto_resume_authorization_id") {
 		return nil
 	}
 	_, err := tx.Exec(`INSERT OR IGNORE INTO parallel_jobs(job_id,state,created,updated) SELECT j.id,'ask',?1,?1 FROM jobs j
@@ -82,7 +83,7 @@ func (r Runtime) offer(ctx context.Context, call func(context.Context, string, m
 	blocks := parallelBlocks(id, busy, subject)
 	post, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	reply, err := call(post, "chat.postEphemeral", Event{"channel": e.Str("channel"), "thread_ts": eventThread(e), "user": owner, "text": base.Map(blocks[0]["text"]).Str("text"), "blocks": blocks})
+	reply, err := call(post, "chat.postEphemeral", Event{"channel": e.Str("channel"), "thread_ts": event.Thread(e), "user": event.Owner, "text": base.Map(blocks[0]["text"]).Str("text"), "blocks": blocks})
 	next = "asked"
 	if err != nil || reply["ok"] != true {
 		next = "closed"
@@ -98,8 +99,8 @@ func (r Runtime) offer(ctx context.Context, call func(context.Context, string, m
 func parallelClick(ctx context.Context, db *sql.DB, p Event) (bool, string) {
 	user, team, channel, box := base.Map(p["user"]), base.Map(p["team"]), base.Map(p["channel"]), base.Map(p["container"])
 	actions := base.Items(p["actions"])
-	if db == nil || owner == "" || botAppID == "" || slackTeam == "" || p.Str("type") != "block_actions" || p.Str("api_app_id") != botAppID ||
-		team.Str("id") != slackTeam || user.Str("id") != owner || channel.Str("id") == "" || box.Str("channel_id") != channel.Str("id") ||
+	if db == nil || event.Owner == "" || event.AppID == "" || event.Team == "" || p.Str("type") != "block_actions" || p.Str("api_app_id") != event.AppID ||
+		team.Str("id") != event.Team || user.Str("id") != event.Owner || channel.Str("id") == "" || box.Str("channel_id") != channel.Str("id") ||
 		box.Str("type") != "message" || len(actions) != 1 || actions[0].Str("type") != "button" {
 		return false, ""
 	}

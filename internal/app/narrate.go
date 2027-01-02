@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
@@ -33,8 +34,8 @@ const narratePrompt = "\nNARRACAO. Antes de cada etapa, escreva uma frase curta 
 func (r Runtime) narrate(e Event) *narrator {
 	// Read the event here: the status goroutine runs while the history reader
 	// writes to the same map, and Go kills the whole process on that race.
-	channel, thread, conversation := e.Str("channel"), eventThread(e), eventConversation(e)
-	return &narrator{open: slackOwnerRequest(e) && ownerHome(channel), every: 2 * time.Second, tail: func() string { return r.behind(conversation) }, set: func(status string) {
+	channel, thread, conversation := e.Str("channel"), event.Thread(e), event.Conversation(e)
+	return &narrator{open: event.FromOwner(e) && event.OwnerHome(channel), every: 2 * time.Second, tail: func() string { return r.behind(conversation) }, set: func(status string) {
 		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stop()
 		_, _ = (slack.Client{Root: r.Root}).Call(ctx, "assistant.threads.setStatus", Event{"channel_id": channel, "thread_ts": thread, "status": status})

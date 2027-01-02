@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -25,15 +26,15 @@ func parallelState(t *testing.T, db *sql.DB, id int64) string {
 // An ephemeral click carries no message object.
 func parallelPress(id int64, action string) Event {
 	v := fmt.Sprint(id)
-	return Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM},
-		"container": Event{"type": "message", "channel_id": botDM, "message_ts": "9.1", "is_ephemeral": true}, "response_url": "https://hooks.slack.com/actions/T/1/x",
+	return Event{"type": "block_actions", "team": Event{"id": event.Team}, "api_app_id": event.AppID, "user": Event{"id": event.Owner}, "channel": Event{"id": event.BotDM},
+		"container": Event{"type": "message", "channel_id": event.BotDM, "message_ts": "9.1", "is_ephemeral": true}, "response_url": "https://hooks.slack.com/actions/T/1/x",
 		"actions": []Event{{"type": "button", "action_id": action, "block_id": "parallel_" + v, "value": v, "action_ts": fmt.Sprint(store.Now())}}}
 }
 
 func TestParallelChoice(t *testing.T) {
-	prevTeam, prevApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
+	prevTeam, prevApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	defer func() { event.Team, event.AppID = prevTeam, prevApp }()
 	ctx := context.Background()
 	db := fixture(t)
 	writeLog(t, db, first+"\n", true)
@@ -66,7 +67,7 @@ func TestParallelChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	blocks, _ := sent["blocks"].([]Event)
-	if sent.Str("channel") != botDM || sent.Str("thread_ts") != "1" || sent.Str("user") != owner || len(blocks) != 2 || blocks[1].Str("block_id") != "parallel_2" ||
+	if sent.Str("channel") != event.BotDM || sent.Str("thread_ts") != "1" || sent.Str("user") != event.Owner || len(blocks) != 2 || blocks[1].Str("block_id") != "parallel_2" ||
 		!strings.Contains(sent.Str("text"), "#1") || !strings.Contains(sent.Str("text"), "complemento") || parallelState(t, db, 2) != "asked" {
 		t.Fatalf("pergunta incorreta %v", sent)
 	}
@@ -125,9 +126,9 @@ func TestParallelChoice(t *testing.T) {
 }
 
 func TestParallelQuestionClosed(t *testing.T) {
-	prevTeam, prevApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
+	prevTeam, prevApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	defer func() { event.Team, event.AppID = prevTeam, prevApp }()
 	ctx := context.Background()
 	db := fixture(t)
 	writeLog(t, db, first+"\n", true)

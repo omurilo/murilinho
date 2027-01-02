@@ -7,13 +7,14 @@ import (
 
 	"murilinho/internal/activity"
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
 )
 
 func recordProject(tx *sql.Tx, e Event, id int64, h Event) error {
 	ref := obj(e["_reference"])
-	if !slackOwnerRequest(e) || e.Str("channel") != botDM || ref.Str("kind") != "memória" || h.Str("outcome") != "completed" {
+	if !event.FromOwner(e) || e.Str("channel") != event.BotDM || ref.Str("kind") != "memória" || h.Str("outcome") != "completed" {
 		return nil
 	}
 	facts := base.Pick(h, "summary", "decisions", "references", "pending", "completed")

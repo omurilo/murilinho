@@ -8,6 +8,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 )
 
 // The matrix freezes who may do what. Each line is one kind of request in one
@@ -66,7 +67,7 @@ type policyCase struct {
 }
 
 func policyCases() []policyCase {
-	own := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9", "thread_ts": "8.1", "text": "ajusta os campos"}
+	own := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "9", "thread_ts": "8.1", "text": "ajusta os campos"}
 	guest := Event{"kind": "bot_mention", "user": reader, "channel": "C0OUTRO0001", "thread_ts": "8.1", "ts": "9", "text": "<@UBOT> alinha os campos"}
 	with := func(e Event, k string, v any) Event {
 		out := Event{k: v}
@@ -75,9 +76,9 @@ func policyCases() []policyCase {
 		}
 		return out
 	}
-	grant := "INSERT INTO conversation_grants VALUES('" + eventConversation(own) + "',1,99999999999)"
+	grant := "INSERT INTO conversation_grants VALUES('" + event.Conversation(own) + "',1,99999999999)"
 	reviewed := []string{
-		`INSERT INTO jobs(id,event_key,event,status,response,motor,created,updated,conversation,kind) VALUES(7,'k7','{"user":"` + owner + `","_duo":1,"_test_review":1,"delivery_ts":"9"}','done','feito','codex',1,1,'` + eventConversation(own) + `','request')`,
+		`INSERT INTO jobs(id,event_key,event,status,response,motor,created,updated,conversation,kind) VALUES(7,'k7','{"user":"` + event.Owner + `","_duo":1,"_test_review":1,"delivery_ts":"9"}','done','feito','codex',1,1,'` + event.Conversation(own) + `','request')`,
 		"INSERT INTO review_outcomes VALUES(7,'completed')",
 	}
 	return []policyCase{
@@ -108,7 +109,7 @@ func policyLine(t *testing.T, c policyCase, mode string) string {
 		}
 	}
 	e := c.event
-	if _, err := db.Exec("UPDATE jobs SET status='running',motor='claude',kind=?,event=?,input_events=?,conversation=? WHERE id=1", e.Str("kind"), base.JSON(e), base.JSON([]Event{e}), eventConversation(e)); err != nil {
+	if _, err := db.Exec("UPDATE jobs SET status='running',motor='claude',kind=?,event=?,input_events=?,conversation=? WHERE id=1", e.Str("kind"), base.JSON(e), base.JSON([]Event{e}), event.Conversation(e)); err != nil {
 		t.Fatal(err)
 	}
 	line := ""
@@ -149,7 +150,7 @@ func policyLine(t *testing.T, c policyCase, mode string) string {
 		return "s", "feito", nil, nil
 	}
 	j := c.job
-	j.ID, j.Motor, j.Session, j.Conversation, j.Events = 1, "claude", "sessao", eventConversation(e), []Event{e}
+	j.ID, j.Motor, j.Session, j.Conversation, j.Events = 1, "claude", "sessao", event.Conversation(e), []Event{e}
 	if _, err := r.perform(context.Background(), j); err != nil || line == "" {
 		t.Fatal(c.name, err)
 	}

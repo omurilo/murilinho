@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/store"
 )
 
@@ -186,7 +187,7 @@ func modelStatus(q store.Query, conversation, motor string) string {
 
 // chooseModel records a choice. An empty id goes back to the default.
 func chooseModel(tx *sql.Tx, job int64, e Event, motor, id string, always bool) (string, error) {
-	key := eventConversation(e)
+	key := event.Conversation(e)
 	if always {
 		var err error
 		if id == "" {
@@ -257,7 +258,7 @@ func modelRequest(tx *sql.Tx, id int64, e Event, key string, m []string) (string
 	motor, m := modelTarget(key, store.Conf(tx, "motor", "codex"), m)
 	switch m[2] {
 	case "status":
-		return modelStatus(tx, eventConversation(e), motor), nil
+		return modelStatus(tx, event.Conversation(e), motor), nil
 	case "padrão", "padrao":
 		return chooseModel(tx, id, e, motor, "", modelScope(e, m[3]))
 	}
@@ -306,7 +307,7 @@ func (r Runtime) completeModels(ctx context.Context, read modelLister) error {
 	if err != nil {
 		return err
 	}
-	e, ok := parseEvent([]byte(raw))
+	e, ok := event.Parse([]byte(raw))
 	list, readErr := read(ctx, motor)
 	if ctx.Err() != nil {
 		return nil
@@ -336,7 +337,7 @@ func (r Runtime) completeModels(ctx context.Context, read modelLister) error {
 }
 
 func commandText(e Event) string {
-	return strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(mention.ReplaceAllString(e.Str("text"), "")), "")))
+	return strings.ToLower(strings.TrimSpace(event.LeadingMention.ReplaceAllString(strings.TrimSpace(event.Mention.ReplaceAllString(e.Str("text"), "")), "")))
 }
 
 func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engine.Model) (string, []Event, error) {
@@ -349,14 +350,14 @@ func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engine.Mode
 		return "Não consegui consultar os modelos do motor " + motor + ". Confira se ele está instalado e conectado e tente de novo.", nil, nil
 	}
 	always := modelScope(e, m[3])
-	if !slackOwnerRequest(e) {
+	if !event.FromOwner(e) {
 		// A delegated person changes only their own conversation.
 		if key != "model" || !holds(tx, e.Str("user"), "modelo") {
 			return "Só o proprietário escolhe o modelo.", nil, nil
 		}
 		always = false
 	}
-	current := topicModel(tx, eventConversation(e), slot)
+	current := topicModel(tx, event.Conversation(e), slot)
 	if always {
 		current = store.Conf(tx, "model_"+slot, "")
 	}

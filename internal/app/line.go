@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 )
 
 // queueWait says why a request has not started. The reasons follow claim, in
@@ -143,14 +144,14 @@ func (r Runtime) showWaits(ctx context.Context, call func(context.Context, strin
 	}
 	shown := 0
 	for _, w := range waits {
-		if w.Busy != 0 || w.Reason == "começando" || now-w.Since < 10 || !slackOwnerRequest(w.Event) || !ownerHome(w.Event.Str("channel")) {
+		if w.Busy != 0 || w.Reason == "começando" || now-w.Since < 10 || !event.FromOwner(w.Event) || !event.OwnerHome(w.Event.Str("channel")) {
 			continue
 		}
 		if shown++; shown > lineShown {
 			break
 		}
 		post, cancel := context.WithTimeout(ctx, 5*time.Second)
-		_, _ = call(post, "assistant.threads.setStatus", Event{"channel_id": w.Event.Str("channel"), "thread_ts": eventThread(w.Event), "status": "está na fila: " + w.Reason})
+		_, _ = call(post, "assistant.threads.setStatus", Event{"channel_id": w.Event.Str("channel"), "thread_ts": event.Thread(w.Event), "status": "está na fila: " + w.Reason})
 		cancel()
 	}
 	return nil

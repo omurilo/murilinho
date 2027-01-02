@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -23,7 +24,7 @@ func legacyOwner(db *sql.DB, job, run string) (string, string, error) {
  AND json_extract(j.event,'$.user')=a.actor AND a.scope='murilinho_config'
  AND a.status='consumed' AND a.expires_at>? AND a.decided_at IS NOT NULL
  AND EXISTS(SELECT 1 FROM authorization_audit WHERE job_id=j.id AND authorization_id=a.id AND action='grant')`, job, run, store.Now()).Scan(&uid, &dm, &proposal)
-	if err != nil || !strings.HasPrefix(proposal, "Migrar controlador para Go v1-rc1. ") || !strings.HasPrefix(dm, "D") || !slackID.MatchString(uid) {
+	if err != nil || !strings.HasPrefix(proposal, "Migrar controlador para Go v1-rc1. ") || !strings.HasPrefix(dm, "D") || !event.SlackID.MatchString(uid) {
 		return "", "", errors.New("migração sem autorização vinculada à execução ativa")
 	}
 	return uid, dm, nil

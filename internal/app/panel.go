@@ -20,6 +20,7 @@ import (
 	"murilinho/internal/activity"
 	"murilinho/internal/base"
 	"murilinho/internal/escuta"
+	"murilinho/internal/event"
 	"murilinho/internal/remote"
 	"murilinho/internal/store"
 	"murilinho/internal/upgrade"
@@ -164,7 +165,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	if answer == "" {
 		answer = job.Str("response")
 	}
-	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": activity.Text(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": activity.Text(diag, 1500), "version": store.Int(rev["version"]), "notes": activity.Text(rev.Str("notes"), 2000), "review_result": activity.Text(answer, 4000), "user_dm_access": panelOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != botDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": store.Flag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.Str("status")) && panelOwner(e)}
+	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": activity.Text(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": activity.Text(diag, 1500), "version": store.Int(rev["version"]), "notes": activity.Text(rev.Str("notes"), 2000), "review_result": activity.Text(answer, 4000), "user_dm_access": panelOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != event.BotDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": store.Flag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.Str("status")) && panelOwner(e)}
 	if e.Str("kind") == "request" && e["user"] == nil && canPropose(job.Str("status")) {
 		out["authorization_can_propose"] = true
 	}
@@ -335,7 +336,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 			case path == "/":
 				http.SetCookie(w, &http.Cookie{Name: "murilinho_review", Value: nonce, HttpOnly: true, SameSite: http.SameSiteStrictMode, Path: "/"})
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				_, _ = io.WriteString(w, strings.ReplaceAll(monitorHTML, "Murilinho · Central de operações", html.EscapeString(agentName)+" · Central de operações"))
+				_, _ = io.WriteString(w, strings.ReplaceAll(monitorHTML, "Murilinho · Central de operações", html.EscapeString(event.BotName)+" · Central de operações"))
 				return
 			case panelRead.MatchString(path) && r.URL.Path == "/api/activity":
 				result, err = activity.Page(db, r.URL.Query(), messageNotice)

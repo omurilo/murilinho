@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -73,7 +74,7 @@ func reminderAt(due float64) string { return time.Unix(int64(due), 0).Format("02
 
 // remind schedules the return of the request that is running.
 func (m messenger) remind(in Event, now time.Time) (string, error) {
-	if !slackOwnerRequest(m.origin) || m.consult {
+	if !event.FromOwner(m.origin) || m.consult {
 		return "", errors.New("Só um pedido do proprietário agenda lembrete. Nada foi agendado.")
 	}
 	at, err := reminderTime(in.Str("quando"), now)
@@ -135,7 +136,7 @@ func reminderEvent(raw string) (Event, error) {
 	var said []string
 	var e Event
 	for _, one := range events {
-		if !slackOwnerRequest(one) || one.Has("_peer") {
+		if !event.FromOwner(one) || one.Has("_peer") {
 			return nil, errors.New("Este pedido não aceita lembrete.")
 		}
 		if s := strings.TrimSpace(one.Str("text")); s != "" {
@@ -146,7 +147,7 @@ func reminderEvent(raw string) (Event, error) {
 	if e == nil || len(said) == 0 {
 		return nil, errors.New("Este pedido não tem texto para repetir na hora. Peça uma mensagem escrita.")
 	}
-	out := Event{"kind": "request", "user": e.Str("user"), "channel": e.Str("channel"), "ts": e.Str("ts"), "thread_ts": eventThread(events[0]), "text": strings.Join(said, "\n")}
+	out := Event{"kind": "request", "user": e.Str("user"), "channel": e.Str("channel"), "ts": e.Str("ts"), "thread_ts": event.Thread(events[0]), "text": strings.Join(said, "\n")}
 	if e["_personal_dm"] == true {
 		out["_personal_dm"] = true
 	}
@@ -225,7 +226,7 @@ func (r Runtime) fireReminders(ctx context.Context, now time.Time) error {
 		e := base.Parse(raw)
 		state := "fired"
 		// The owner of the profile may have changed since.
-		if !slackOwnerRequest(e) || !e.Has("_reminder") {
+		if !event.FromOwner(e) || !e.Has("_reminder") {
 			state = "invalid"
 		}
 		if _, err = tx.Exec("UPDATE reminders SET status=? WHERE id=?", state, id); err != nil || state != "fired" {
@@ -236,7 +237,7 @@ func (r Runtime) fireReminders(ctx context.Context, now time.Time) error {
 		e["_reminder"] = mark
 		stamp := float64(now.UnixNano()) / 1e9
 		_, err = tx.Exec("INSERT INTO jobs(event_key,event,motor,model,created,updated,kind,conversation,status) VALUES(?,?,?,?,?,?,'request',?,'pending')",
-			fmt.Sprintf("reminder:%d", id), base.JSON(e), motor, topicModel(tx, eventConversation(e), motor), stamp, stamp, eventConversation(e))
+			fmt.Sprintf("reminder:%d", id), base.JSON(e), motor, topicModel(tx, event.Conversation(e), motor), stamp, stamp, event.Conversation(e))
 		return err
 	})
 }

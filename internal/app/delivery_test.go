@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
@@ -42,7 +43,7 @@ func TestSlackDelivery(t *testing.T) {
 		if err := db.QueryRow("SELECT status FROM jobs WHERE id=1").Scan(&state); err != nil || state != "sending" {
 			t.Fatal(state, err)
 		}
-		if p.Channel != botDM || p.Thread != "" {
+		if p.Channel != event.BotDM || p.Thread != "" {
 			t.Fatal("resposta destinada à DM errada")
 		}
 		if len(posts) == 1 {
@@ -66,7 +67,7 @@ func TestSlackDelivery(t *testing.T) {
 	}
 }
 func TestLostSlackReceipt(t *testing.T) {
-	db := deliveryDB(t, botDM)
+	db := deliveryDB(t, event.BotDM)
 	calls := 0
 	send := func(ctx context.Context, p slack.Post) (slack.Receipt, error) {
 		calls++

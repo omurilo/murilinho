@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
@@ -34,12 +35,12 @@ type querier interface {
 
 func holds(q querier, user, capability string) bool {
 	var ok bool
-	return user != "" && user != owner && q.QueryRow("SELECT EXISTS(SELECT 1 FROM access_grants WHERE user=? AND capability=? AND (expires_at=0 OR expires_at>?))", user, capability, store.Now()).Scan(&ok) == nil && ok
+	return user != "" && user != event.Owner && q.QueryRow("SELECT EXISTS(SELECT 1 FROM access_grants WHERE user=? AND capability=? AND (expires_at=0 OR expires_at>?))", user, capability, store.Now()).Scan(&ok) == nil && ok
 }
 
 // A third party reaches the bot only by its DM or by an explicit mention.
 func guestEvent(e Event) bool {
-	return base.In(e.Str("kind"), "bot_dm", "bot_mention") && slackID.MatchString(e.Str("user")) && e.Str("user") != owner && e.Str("user") != botUser && !e.Has("bot_id") && !e.Has("bot")
+	return base.In(e.Str("kind"), "bot_dm", "bot_mention") && event.SlackID.MatchString(e.Str("user")) && e.Str("user") != event.Owner && e.Str("user") != event.BotUser && !e.Has("bot_id") && !e.Has("bot")
 }
 func delegated(q querier, e Event) bool {
 	return guestEvent(e) && (holds(q, e.Str("user"), capRead) || holds(q, e.Str("user"), capBuild))
@@ -58,7 +59,7 @@ func accessCommand(tx *sql.Tx, m []string, source string) (string, error) {
 		return accessStatus(tx)
 	}
 	user, capability := strings.ToUpper(m[2]), m[3]
-	if !slackID.MatchString(user) || user == owner || user == botUser {
+	if !event.SlackID.MatchString(user) || user == event.Owner || user == event.BotUser {
 		return "Escolha outra pessoa. Você já tem todos os acessos.", nil
 	}
 	if m[1] == "tirar" {
@@ -142,16 +143,16 @@ func delegatedCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 	if !guestEvent(e) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") {
 		return "", nil
 	}
-	text := strings.ToLower(strings.TrimSpace(mention.ReplaceAllString(e.Str("text"), "")))
+	text := strings.ToLower(strings.TrimSpace(event.Mention.ReplaceAllString(e.Str("text"), "")))
 	key, _ := matchCommand(text)
 	for capability, cmd := range capabilities {
 		if cmd == "" || cmd != key || !holds(tx, e.Str("user"), capability) {
 			continue
 		}
-		if err := accessAudit(tx, "use", e.Str("user"), capability, 0, eventKey(e)); err != nil {
+		if err := accessAudit(tx, "use", e.Str("user"), capability, 0, event.Key(e)); err != nil {
 			return "", err
 		}
-		as := Event{"kind": "request", "user": owner, "channel": e.Str("channel"), "thread_ts": eventThread(e), "ts": e.Str("ts"), "text": text}
+		as := Event{"kind": "request", "user": event.Owner, "channel": e.Str("channel"), "thread_ts": event.Thread(e), "ts": e.Str("ts"), "text": text}
 		return command(tx, id, as)
 	}
 	return "", nil
@@ -185,7 +186,7 @@ func readerMayApprove(method string, p Event) bool {
 
 // Tells the owner that a person without access asked for something to be done.
 func ownerAsk(tx *sql.Tx, j Job, e Event) error {
-	place, thread := approvalPlace(Event{})
+	place, thread := event.ApprovalPlace(Event{})
 	now := store.Now()
 	body := fmt.Sprintf("<@%s> me pediu algo que só você pode liberar · Pedido #%d", e.Str("user"), j.ID)
 	if v := noticeLine(e.Str("text"), 300); v != "" {

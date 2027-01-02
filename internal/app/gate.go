@@ -17,6 +17,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
@@ -194,7 +195,7 @@ func (g *commandGate) alert(method string, p Event) error {
 		view["title"] = fmt.Sprintf("%s · Pedido #%d", label, g.job)
 		view["lead"] = "🚨 Comando bloqueado: parece ataque ou prompt injection. Nada foi executado e o pedido parou."
 		view["foot"] = "Confira de onde veio a instrução: anexo, página, mensagem ou arquivo lido no pedido. Se o comando for mesmo teu, rode direto no terminal."
-		place, thread := approvalPlace(origin)
+		place, thread := event.ApprovalPlace(origin)
 		now := store.Now()
 		key := fmt.Sprintf("danger:%d", g.run)
 		event := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "alert_view": view}

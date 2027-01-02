@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
@@ -13,32 +14,32 @@ const workTest = "C0TRABALHO1"
 
 func useWork(t *testing.T, id string) {
 	t.Helper()
-	old := workChannel()
-	workActive.Store(id)
-	t.Cleanup(func() { workActive.Store(old) })
+	old := event.WorkChannel()
+	event.SetWorkChannel(id)
+	t.Cleanup(func() { event.SetWorkChannel(old) })
 }
 
 func TestWorkChannelDecisions(t *testing.T) {
-	event := func(ch, user, text string) Event {
+	said := func(ch, user, text string) Event {
 		return Event{"kind": "request", "user": user, "channel": ch, "ts": "2", "text": text}
 	}
 	useWork(t, "")
-	if a, _ := eventDecision(event(workTest, owner, "tá vivo?")); a != "ignore" {
+	if a, _ := eventDecision(said(workTest, event.Owner, "tá vivo?")); a != "ignore" {
 		t.Fatal("listening before the owner's choice")
 	}
 	useWork(t, workTest)
-	if a, _ := eventDecision(event(workTest, owner, "tá vivo?")); a != "ai" {
+	if a, _ := eventDecision(said(workTest, event.Owner, "tá vivo?")); a != "ai" {
 		t.Fatal("ignored owner in the work channel")
 	}
-	for _, e := range []Event{event(workTest, "UOUTRO", "permissão admin"), event("C0OUTRO0001", owner, "tá vivo?"), event("", owner, "x")} {
+	for _, e := range []Event{said(workTest, "UOUTRO", "permissão admin"), said("C0OUTRO0001", event.Owner, "tá vivo?"), said("", event.Owner, "x")} {
 		if a, _ := eventDecision(e); a != "ignore" {
 			t.Fatal("accepted", e)
 		}
 	}
-	m := Event{"type": "message", "channel_type": "group", "channel": workTest, "user": owner, "ts": "3.1", "text": "oi"}
-	oldTeam, oldApp := slackTeam, botAppID
-	defer func() { slackTeam, botAppID = oldTeam, oldApp }()
-	slackTeam, botAppID = "T1", "A1"
+	m := Event{"type": "message", "channel_type": "group", "channel": workTest, "user": event.Owner, "ts": "3.1", "text": "oi"}
+	oldTeam, oldApp := event.Team, event.AppID
+	defer func() { event.Team, event.AppID = oldTeam, oldApp }()
+	event.Team, event.AppID = "T1", "A1"
 	payload := Event{"team_id": "T1", "api_app_id": "A1", "event": m}
 	if e := watchSocketEvent(payload); e.Str("kind") != "request" {
 		t.Fatal(e)
@@ -47,7 +48,7 @@ func TestWorkChannelDecisions(t *testing.T) {
 	if watchSocketEvent(payload) != nil {
 		t.Fatal("another member became the owner")
 	}
-	m["user"], m["channel"] = owner, "C0OUTRO0001"
+	m["user"], m["channel"] = event.Owner, "C0OUTRO0001"
 	if watchSocketEvent(payload) != nil {
 		t.Fatal("wrong channel")
 	}
@@ -63,35 +64,35 @@ func TestWorkCommand(t *testing.T) {
 		}
 		defer tx.Rollback()
 		out, err := command(tx, 1, e)
-		if err != nil || tx.Commit() != nil || refreshWork(db) != nil {
+		if err != nil || tx.Commit() != nil || event.RefreshWork(db) != nil {
 			t.Fatal(err)
 		}
 		return out
 	}
-	event := func(ch, text string) Event {
-		return Event{"kind": "request", "user": owner, "channel": ch, "ts": "2", "text": text}
+	said := func(ch, text string) Event {
+		return Event{"kind": "request", "user": event.Owner, "channel": ch, "ts": "2", "text": text}
 	}
-	if send(event(botDM, "canal aqui")); workChannel() != "" {
+	if send(said(event.BotDM, "canal aqui")); event.WorkChannel() != "" {
 		t.Fatal("DM accepted as channel")
 	}
-	other := event(workTest, "<@"+botUser+"> canal aqui")
+	other := said(workTest, "<@"+event.BotUser+"> canal aqui")
 	other["user"], other["kind"] = "UOUTRO", "bot_mention"
-	if send(other); workChannel() != "" {
+	if send(other); event.WorkChannel() != "" {
 		t.Fatal("changed by another user")
 	}
-	if out := send(event(workTest, "<@"+botUser+"> canal aqui")); workChannel() != workTest || !strings.Contains(out, "quem estiver no canal") {
+	if out := send(said(workTest, "<@"+event.BotUser+"> canal aqui")); event.WorkChannel() != workTest || !strings.Contains(out, "quem estiver no canal") {
 		t.Fatal(out)
 	}
-	if out := send(event(workTest, "permissão perguntar")); permissionMode(db) != modeAsk {
+	if out := send(said(workTest, "permissão perguntar")); permissionMode(db) != modeAsk {
 		t.Fatal(out)
 	}
-	if out := send(event(workTest, "canal desligar")); workChannel() != "" {
+	if out := send(said(workTest, "canal desligar")); event.WorkChannel() != "" {
 		t.Fatal(out)
 	}
-	if send(event(workTest, "permissão admin")); permissionMode(db) != modeAsk {
+	if send(said(workTest, "permissão admin")); permissionMode(db) != modeAsk {
 		t.Fatal("privileged command after leaving")
 	}
-	if send(event(botDM, "canal <#C0TRABALHO1|trabalho>")); workChannel() != workTest {
+	if send(said(event.BotDM, "canal <#C0TRABALHO1|trabalho>")); event.WorkChannel() != workTest {
 		t.Fatal("channel reference")
 	}
 }
@@ -107,9 +108,9 @@ func TestWorkPolling(t *testing.T) {
 			t.Fatal(who, p)
 		}
 		if method == "conversations.replies" {
-			return Event{"messages": []Event{{"ts": reply, "thread_ts": old, "user": owner, "text": "na thread"}, {"ts": reply + "1", "user": "UOUTRO", "text": "intruso"}}}, nil
+			return Event{"messages": []Event{{"ts": reply, "thread_ts": old, "user": event.Owner, "text": "na thread"}, {"ts": reply + "1", "user": "UOUTRO", "text": "intruso"}}}, nil
 		}
-		return Event{"messages": []Event{{"ts": old, "user": owner, "text": "antes da escolha", "latest_reply": reply}, {"ts": msg, "user": owner, "text": "agora"}, {"ts": msg + "1", "user": "UOUTRO", "text": "intruso"}}}, nil
+		return Event{"messages": []Event{{"ts": old, "user": event.Owner, "text": "antes da escolha", "latest_reply": reply}, {"ts": msg, "user": event.Owner, "text": "agora"}, {"ts": msg + "1", "user": "UOUTRO", "text": "intruso"}}}, nil
 	}
 	w, err := newSlackWatcher(root, api, time.Now())
 	if err != nil {
@@ -139,24 +140,24 @@ func TestWorkPolling(t *testing.T) {
 func TestWorkApprovalPlace(t *testing.T) {
 	useWork(t, workTest)
 	for _, c := range []struct{ from, thread, ch, want string }{
-		{workTest, "9.1", workTest, "9.1"}, {"C0OUTRO0001", "9.1", workTest, ""}, {botDM, "9.1", botDM, "9.1"},
+		{workTest, "9.1", workTest, "9.1"}, {"C0OUTRO0001", "9.1", workTest, ""}, {event.BotDM, "9.1", event.BotDM, "9.1"},
 	} {
-		if ch, th := approvalPlace(Event{"channel": c.from, "thread_ts": c.thread, "ts": "9.2"}); ch != c.ch || th != c.want {
+		if ch, th := event.ApprovalPlace(Event{"channel": c.from, "thread_ts": c.thread, "ts": "9.2"}); ch != c.ch || th != c.want {
 			t.Error(c, ch, th)
 		}
 	}
 	notice := Event{"kind": "system_notice", "channel": workTest, "thread_ts": "9.1"}
-	if ch, th := eventDestination(notice); ch != workTest || th != "9.1" {
+	if ch, th := event.Destination(notice); ch != workTest || th != "9.1" {
 		t.Fatal(ch, th)
 	}
-	if ch, th := eventDestination((Event{"kind": "system_notice", "channel": botDM, "thread_ts": "9.1"})); ch != botDM || th != "9.1" {
+	if ch, th := event.Destination((Event{"kind": "system_notice", "channel": event.BotDM, "thread_ts": "9.1"})); ch != event.BotDM || th != "9.1" {
 		t.Fatal("an approval in the DM stays in its thread", ch, th)
 	}
 	useWork(t, "")
-	if ch, th := eventDestination(notice); ch != botDM || th != "" {
+	if ch, th := event.Destination(notice); ch != event.BotDM || th != "" {
 		t.Fatal("notice reached a channel no longer chosen")
 	}
-	if ch, _ := approvalPlace(Event{"channel": workTest, "ts": "1"}); ch != botDM {
+	if ch, _ := event.ApprovalPlace(Event{"channel": workTest, "ts": "1"}); ch != event.BotDM {
 		t.Fatal(ch)
 	}
 }

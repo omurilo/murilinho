@@ -7,6 +7,7 @@ import (
 
 	"murilinho/internal/activity"
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
 )
@@ -68,7 +69,7 @@ func workView(tx *sql.Tx, w *works.Work) (Event, error) {
 	if title == "" {
 		title = "Trabalho sem título"
 	}
-	out := Event{"id": w.ID, "title": activity.Text(title, 200), "specialist": w.Name, "group": group, "status": w.Status, "note": activity.Text(note, 600), "parent": w.Parent, "job": job, "requester": w.Requester, "mine": w.Requester == owner, "phases": phases, "done": done, "plan_state": w.PlanState, "created": w.Created, "updated": w.Updated}
+	out := Event{"id": w.ID, "title": activity.Text(title, 200), "specialist": w.Name, "group": group, "status": w.Status, "note": activity.Text(note, 600), "parent": w.Parent, "job": job, "requester": w.Requester, "mine": w.Requester == event.Owner, "phases": phases, "done": done, "plan_state": w.PlanState, "created": w.Created, "updated": w.Updated}
 	if p := w.Active(); p != nil && group != groupEnded {
 		out["phase"] = p.Title
 	}
@@ -167,7 +168,7 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 	}
 	out["jobs"] = jobs
 	tx.Rollback()
-	if w.Requester != owner {
+	if w.Requester != event.Owner {
 		out["requester"] = slackPeople.name(ctx, root, w.Requester)
 	}
 	return out, nil

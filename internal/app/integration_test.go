@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -34,11 +35,11 @@ func (f fixtureAccount) UserRead(context.Context, string, map[string]any) (Event
 func (f fixtureAccount) DiscoverSelf(context.Context, string) (string, error) { return "", nil }
 
 func TestIndependentProfileLifecycle(t *testing.T) {
-	old := identity{owner, botUser, botDM, selfDM, slackTeam, botAppID, agentName}
-	pattern := mention
+	old := event.Identity{Owner: event.Owner, Bot: event.BotUser, DM: event.BotDM, Self: event.SelfDM, Team: event.Team, App: event.AppID, Name: event.BotName}
+	pattern := event.Mention
 	t.Cleanup(func() {
-		owner, botUser, botDM, selfDM, slackTeam, botAppID, agentName = old.Owner, old.Bot, old.DM, old.Self, old.Team, old.App, old.Name
-		mention = pattern
+		event.Owner, event.BotUser, event.BotDM, event.SelfDM, event.Team, event.AppID, event.BotName = old.Owner, old.Bot, old.DM, old.Self, old.Team, old.App, old.Name
+		event.Mention = pattern
 	})
 	root := t.TempDir()
 	ctx := context.Background()
@@ -114,7 +115,7 @@ func TestIndependentProfileLifecycle(t *testing.T) {
 	must(err)
 	for range 2 {
 		ok, err := deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
-			if p.Channel != botDM || p.Thread != "1" {
+			if p.Channel != event.BotDM || p.Thread != "1" {
 				t.Fatal("destination")
 			}
 			return slack.Receipt{OK: true, TS: "4"}, nil

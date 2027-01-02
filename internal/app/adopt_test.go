@@ -1,6 +1,10 @@
 package app
 
-import "testing"
+import (
+	"testing"
+
+	"murilinho/internal/event"
+)
 
 func TestAdoptionScope(t *testing.T) {
 	db, _, _ := panelFixture(t)
@@ -17,7 +21,7 @@ func TestAdoptionScope(t *testing.T) {
 	check := func(run string, ok bool) {
 		t.Helper()
 		u, d, err := legacyOwner(db, "1", run)
-		if (err == nil) != ok || ok && (u != owner || d != botDM) {
+		if (err == nil) != ok || ok && (u != event.Owner || d != event.BotDM) {
 			t.Fatal("invalid authorization result")
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -39,22 +40,22 @@ func TestMissedReplyInOldThread(t *testing.T) {
 	api := func(ctx context.Context, who, method string, p map[string]any) (Event, error) {
 		switch method {
 		case "search.messages":
-			if who != "token" || p["query"] != "from:<@"+owner+">" {
+			if who != "token" || p["query"] != "from:<@"+event.Owner+">" {
 				t.Fatal(who, p)
 			}
 			return Event{"messages": Event{"matches": []Event{
-				match("COTHER", "500140.000000", old, owner), // not a place for orders
-				match(botDM, "500130.000000", "", owner),     // main box, has its own cursor
-				match(botDM, "500120.000000", old, owner),
-				match(botDM, "500110.000000", old, owner), // already queued
-				match(botDM, "400000.000000", "900.000000", owner),
+				match("COTHER", "500140.000000", old, event.Owner),   // not a place for orders
+				match(event.BotDM, "500130.000000", "", event.Owner), // main box, has its own cursor
+				match(event.BotDM, "500120.000000", old, event.Owner),
+				match(event.BotDM, "500110.000000", old, event.Owner), // already queued
+				match(event.BotDM, "400000.000000", "900.000000", event.Owner),
 			}}}, nil
 		case "conversations.replies":
 			reads++
-			if who != "bot_token" || p["channel"] != botDM || p["ts"] != old {
+			if who != "bot_token" || p["channel"] != event.BotDM || p["ts"] != old {
 				t.Fatal(who, p)
 			}
-			return Event{"messages": []Event{{"ts": old, "user": botUser}, reply("500110.000000", owner, "conhecida"), reply("500120.000000", owner, "pode remover"), reply("500121.000000", "UOTHER", "não vale")}}, nil
+			return Event{"messages": []Event{{"ts": old, "user": event.BotUser}, reply("500110.000000", event.Owner, "conhecida"), reply("500120.000000", event.Owner, "pode remover"), reply("500121.000000", "UOTHER", "não vale")}}, nil
 		}
 		t.Fatal(method)
 		return nil, nil
@@ -64,7 +65,7 @@ func TestMissedReplyInOldThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.db = db
-	if _, err = db.Exec("INSERT INTO jobs(event_key,event,created,updated) VALUES(?,'{}',1,1)", "request:"+botDM+":500110.000000"); err != nil {
+	if _, err = db.Exec("INSERT INTO jobs(event_key,event,created,updated) VALUES(?,'{}',1,1)", "request:"+event.BotDM+":500110.000000"); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
@@ -77,8 +78,8 @@ func TestMissedReplyInOldThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	e, ok := parseEvent([]byte(lines[0]))
-	if len(lines) != 1 || !ok || e.Str("text") != "pode remover" || eventThread(e) != old || e.Str("kind") != "request" {
+	e, ok := event.Parse([]byte(lines[0]))
+	if len(lines) != 1 || !ok || e.Str("text") != "pode remover" || event.Thread(e) != old || e.Str("kind") != "request" {
 		t.Fatal(lines)
 	}
 	if reads == 0 || w.state.Str("own") != "500140.000000" {
@@ -98,7 +99,7 @@ func TestMissedKeepsCursorOnFailure(t *testing.T) {
 	}
 	api := func(ctx context.Context, who, method string, p map[string]any) (Event, error) {
 		if method == "search.messages" {
-			return Event{"messages": Event{"matches": []Event{{"channel": Event{"id": botDM}, "ts": "500120.000000", "user": owner, "permalink": "https://x.slack.com/p1?thread_ts=1000.000000"}}}}, nil
+			return Event{"messages": Event{"matches": []Event{{"channel": Event{"id": event.BotDM}, "ts": "500120.000000", "user": event.Owner, "permalink": "https://x.slack.com/p1?thread_ts=1000.000000"}}}}, nil
 		}
 		return nil, &slack.Problem{Code: "internal_error"}
 	}

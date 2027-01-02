@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
@@ -38,7 +39,7 @@ type engineResult struct {
 
 func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	e := j.Events[len(j.Events)-1]
-	e["thread_ts"] = eventThread(j.Events[0])
+	e["thread_ts"] = event.Thread(j.Events[0])
 	if j.Reason == "review_resume" {
 		e["_review_resume"] = true
 	}
@@ -150,7 +151,7 @@ func (a *attempt) prepare(tx *sql.Tx) error {
 	}
 	if a.role.peer {
 		var response string
-		if err := tx.QueryRow("SELECT response FROM jobs WHERE id=? AND conversation=? AND kind='request' AND status='done' AND json_extract(event,'$.user')=?", e.Str("_peer"), eventConversation(e), owner).Scan(&response); err != nil {
+		if err := tx.QueryRow("SELECT response FROM jobs WHERE id=? AND conversation=? AND kind='request' AND status='done' AND json_extract(event,'$.user')=?", e.Str("_peer"), event.Conversation(e), event.Owner).Scan(&response); err != nil {
 			return err
 		}
 		a.shared = base.JSON(Event{"resposta_para_revisao": base.SafeText(response, 12000)})
@@ -161,7 +162,7 @@ func (a *attempt) prepare(tx *sql.Tx) error {
 		}
 	}
 	if a.role.build {
-		if err := accessAudit(tx, "use", e.Str("user"), capBuild, 0, eventKey(e)); err != nil {
+		if err := accessAudit(tx, "use", e.Str("user"), capBuild, 0, event.Key(e)); err != nil {
 			return err
 		}
 	}
@@ -210,7 +211,7 @@ func (a *attempt) instructions(ctx context.Context, history []Event) string {
 
 // credentials goes only to a request of the owner that uses tools.
 func (a *attempt) credentials() string {
-	if who := a.role; who.guest || who.reader || who.readOnly || who.isolated || who.peer || a.j.Background || !slackOwnerRequest(a.e) {
+	if who := a.role; who.guest || who.reader || who.readOnly || who.isolated || who.peer || a.j.Background || !event.FromOwner(a.e) {
 		return ""
 	}
 	return credentialsPrompt(a.r.Root)

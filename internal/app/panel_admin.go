@@ -13,6 +13,7 @@ import (
 
 	"murilinho/internal/activity"
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/remote"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
@@ -94,7 +95,7 @@ func (p *directory) search(ctx context.Context, root, text string) ([]Event, err
 				return nil, panelError("Não consegui consultar as pessoas no Slack agora.")
 			}
 			for _, u := range base.Items(r["members"]) {
-				if u.Has("deleted") || u.Has("is_bot") || u.Str("id") == owner || u.Str("id") == botUser || !slackID.MatchString(u.Str("id")) {
+				if u.Has("deleted") || u.Has("is_bot") || u.Str("id") == event.Owner || u.Str("id") == event.BotUser || !event.SlackID.MatchString(u.Str("id")) {
 					continue
 				}
 				list = append(list, Event{"id": u.Str("id"), "name": personName(u), "title": base.Map(u["profile"]).Str("title"), "find": plainText(strings.ToLower(u.Str("name") + " " + personName(u) + " " + base.Map(u["profile"]).Str("display_name")))})
@@ -147,7 +148,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 	for _, r := range reminders {
 		e := base.Parse(r.Str("event"))
 		delete(r, "event")
-		r["text"], r["note"], r["permalink"] = activity.Text(e.Str("text"), 500), activity.Text(r.Str("note"), reminderNote), slackLink(e.Str("channel"), eventThread(e))
+		r["text"], r["note"], r["permalink"] = activity.Text(e.Str("text"), 500), activity.Text(r.Str("note"), reminderNote), slackLink(e.Str("channel"), event.Thread(e))
 	}
 	watches, err := store.Rows(tx, `SELECT job id,'pr' kind,url target,state,expires,next>0 AND expires>?1 active,thread FROM agent_watches WHERE expires>?2
  UNION ALL SELECT job,CASE WHEN root='' THEN 'dm' ELSE 'thread' END,channel||':'||root,'',expires,due>0 AND expires>?1,destination FROM agent_thread_watch WHERE expires>?2 ORDER BY 6 DESC,1 DESC LIMIT 60`, now, now-7*86400)
@@ -159,7 +160,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 			ch, root, _ := strings.Cut(w.Str("target"), ":")
 			w["target"] = slackLink(ch, root)
 		}
-		w["permalink"] = slackLink(botDM, w.Str("thread"))
+		w["permalink"] = slackLink(event.BotDM, w.Str("thread"))
 		delete(w, "thread")
 		w["active"] = store.Float(w["active"]) != 0
 	}
@@ -197,7 +198,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 }
 
 func slackLink(channel, ts string) string {
-	if !slackID.MatchString(channel) {
+	if !event.SlackID.MatchString(channel) {
 		return ""
 	}
 	out := "https://slack.com/archives/" + channel
@@ -211,7 +212,7 @@ func slackLink(channel, ts string) string {
 func panelPost(ctx context.Context, root, text string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	r, err := panelSlack(root)(ctx, "bot_token", "chat.postMessage", Event{"channel": botDM, "text": text, "unfurl_links": false})
+	r, err := panelSlack(root)(ctx, "bot_token", "chat.postMessage", Event{"channel": event.BotDM, "text": text, "unfurl_links": false})
 	if ts := r.Str("ts"); err == nil && messageTS.MatchString(ts) {
 		return ts, nil
 	}
@@ -226,7 +227,7 @@ func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, 
 		message, err = grantAccess(db, root, p)
 	case "access revoke":
 		user, capability := strings.ToUpper(p.Str("user")), p.Str("capability")
-		if _, ok := capabilities[capability]; !ok || !slackID.MatchString(user) {
+		if _, ok := capabilities[capability]; !ok || !event.SlackID.MatchString(user) {
 			return nil, panelError("Acesso inválido.")
 		}
 		err = store.Tx(db, func(tx *sql.Tx) error {
@@ -264,7 +265,7 @@ func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, 
 
 func grantAccess(db *sql.DB, root string, p Event) (string, error) {
 	user, capability, term := strings.ToUpper(p.Str("user")), p.Str("capability"), p.Str("term")
-	if !slackID.MatchString(user) || !strings.ContainsAny(user[:1], "UW") || user == owner || user == botUser {
+	if !event.SlackID.MatchString(user) || !strings.ContainsAny(user[:1], "UW") || user == event.Owner || user == event.BotUser {
 		return "", panelError("Escolha uma pessoa da lista.")
 	}
 	if _, ok := capabilities[capability]; !ok {
@@ -335,7 +336,7 @@ func createReminder(ctx context.Context, db *sql.DB, root string, p Event) (stri
 	if err != nil {
 		return "", err
 	}
-	e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": ts, "thread_ts": ts, "text": text}
+	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": ts, "thread_ts": ts, "text": text}
 	e["_reminder"] = Event{"source": 0, "note": "Criado pelo proprietário no painel.", "chain": 0}
 	return "Lembrete criado para " + at.Format("02/01 15:04") + ".", store.Tx(db, func(tx *sql.Tx) error {
 		_, err := tx.Exec("INSERT INTO reminders(job_id,event,motor,note,due,status,created) VALUES(0,?,?,?,?,'pending',?)", base.JSON(e), store.Conf(tx, "motor", "codex"), "Criado pelo proprietário no painel.", at.Unix(), store.Now())
@@ -391,7 +392,7 @@ func createWatch(ctx context.Context, db *sql.DB, root string, p Event) (string,
 	out := "Acompanhamento criado por 24 h. Os avisos chegam na DM."
 	return out, store.Tx(db, func(tx *sql.Tx) error {
 		now := store.Now()
-		e := Event{"channel": botDM, "kind": "system_notice", "ts": ts, "thread_ts": ts}
+		e := Event{"channel": event.BotDM, "kind": "system_notice", "ts": ts, "thread_ts": ts}
 		res, err := tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'done','Acompanhamento criado no painel',?,?,?,'system_notice')", "notice:panel-watch:"+ts, base.JSON(e), now, now, "system:panel-watch:"+ts)
 		if err != nil {
 			return err

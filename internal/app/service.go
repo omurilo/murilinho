@@ -20,6 +20,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 	"murilinho/internal/upgrade"
@@ -82,7 +83,7 @@ func (r Runtime) intake() error {
 	}
 	defer f.Close()
 	return store.Tx(r.DB, func(tx *sql.Tx) error {
-		if err := refreshWork(tx); err != nil {
+		if err := event.RefreshWork(tx); err != nil {
 			return err
 		}
 		if err := ingest(tx, f, time.Now()); err != nil {
@@ -316,7 +317,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 	}
 }
 func validateIdentity(ctx context.Context, root string, db *sql.DB) error {
-	if err := loadIdentity(root); err != nil {
+	if err := event.Load(root); err != nil {
 		return err
 	}
 	s := slack.Client{Root: root}
@@ -326,7 +327,7 @@ func validateIdentity(ctx context.Context, root string, db *sql.DB) error {
 	}
 	u, err := s.UserRead(ctx, "auth.test", nil)
 	var key string
-	if err != nil || u.Has("bot_id") || !bot.Has("bot_id") || slackTeam != u.Str("team_id") || u.Str("user_id") != owner || bot.Str("user_id") != botUser || bot.Str("team_id") != u.Str("team_id") || db.QueryRow("SELECT value FROM config WHERE key='go_identity'").Scan(&key) != nil || key != slackTeam+":"+owner+":"+botUser+":"+botDM {
+	if err != nil || u.Has("bot_id") || !bot.Has("bot_id") || event.Team != u.Str("team_id") || u.Str("user_id") != event.Owner || bot.Str("user_id") != event.BotUser || bot.Str("team_id") != u.Str("team_id") || db.QueryRow("SELECT value FROM config WHERE key='go_identity'").Scan(&key) != nil || key != event.Team+":"+event.Owner+":"+event.BotUser+":"+event.BotDM {
 		return errors.New("identidade incompatível com a base local")
 	}
 	return nil
@@ -340,7 +341,7 @@ func dmContext(ctx context.Context, db *sql.DB, s slack.Client, args []string) e
 		return err
 	}
 	var e, page Event
-	if json.Unmarshal([]byte(raw), &e) != nil || json.Unmarshal([]byte(args[1]), &page) != nil || !slackPersonal(e) {
+	if json.Unmarshal([]byte(raw), &e) != nil || json.Unmarshal([]byte(args[1]), &page) != nil || !event.Personal(e) {
 		return errors.New("pedido de DM inválido")
 	}
 	result, err := dmPage(ctx, s, e, page.Str("cursor"), page.Str("boundary"))

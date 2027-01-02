@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"murilinho/internal/event"
 )
 
 // Only the trusted dispatcher can classify a read-only request as independent.
@@ -19,7 +21,7 @@ func delegateRead(tx *sql.Tx, id int64, now float64) error {
 	if err := tx.QueryRow("SELECT event FROM jobs WHERE id=? AND kind='request' AND status='pending' AND parent_id IS NULL AND error IS NULL AND input_events IS NULL", id).Scan(&raw); err != nil {
 		return err
 	}
-	e, ok := parseEvent(raw)
+	e, ok := event.Parse(raw)
 	action, _ := eventDecision(e)
 	if !ok || action != "ai" || !isIndependent(e) {
 		return fmt.Errorf("pedido não elegível")
@@ -45,8 +47,8 @@ func claimRead(tx *sql.Tx, now float64) (*Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	e, ok := parseEvent(raw)
-	if !ok || !isIndependent(e) || eventConversation(e) != j.Conversation {
+	e, ok := event.Parse(raw)
+	if !ok || !isIndependent(e) || event.Conversation(e) != j.Conversation {
 		return nil, quarantine(tx, j.ID, causeEvent)
 	}
 	j.Events = []Event{e}
@@ -133,7 +135,7 @@ func (d Dispatcher) work(ctx context.Context, j Job) (err error) {
 	fn := d.Foreground
 	if j.Background {
 		fn = d.readQueue
-		if !independentRead.MatchString(strings.TrimSpace(strings.ToLower(mention.ReplaceAllString(j.Events[0].Str("text"), "")))) {
+		if !independentRead.MatchString(strings.TrimSpace(strings.ToLower(event.Mention.ReplaceAllString(j.Events[0].Str("text"), "")))) {
 			fn = d.Investigation
 		}
 	}

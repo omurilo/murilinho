@@ -82,7 +82,7 @@ sequenceDiagram
   participant M as Motor
   S->>W: mensagem
   W->>Q: evento em events.log, depois intake
-  Note over Q: decision() define ignorar, responder local ou usar IA
+  Note over Q: eventDecision() define ignorar, responder local ou usar IA
   D->>Q: claim (reserva)
   D->>M: prompt com persona, histórico e contexto
   M-->>D: pedido de ferramenta
@@ -99,7 +99,7 @@ Um `Event` é um mapa JSON com `channel`, `ts` e um `kind` entre `request`, `bot
 - **Chave de deduplicação:** `kind:channel:ts`, única na tabela `jobs`.
 - **Chave de conversa:** `channel:thread`. Define a ordem e a sessão do motor.
 
-`decision()` (`event.go`) classifica cada evento:
+`eventDecision()` (`intake.go`) classifica cada evento:
 
 | Resultado | Quando |
 | --- | --- |
@@ -133,7 +133,7 @@ Uma mensagem que chega com a thread ocupada entra em `parallel_jobs`. Antes de p
 | Estado | Significado |
 | --- | --- |
 | `pending` | Aguardando a vez |
-| `ignored` | Descartado por `decision()` |
+| `ignored` | Descartado por `eventDecision()` |
 | `running` | Em execução no motor |
 | `batched` | Agrupado em outro pedido; copia o estado final dele |
 | `steering_wait` | Complemento entregue ao turno ativo |

@@ -13,6 +13,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -72,18 +73,18 @@ func TestAgentStopScope(t *testing.T) {
 	now := time.Now()
 	ts := slack.Stamp(now.Add(-10 * time.Second))
 	e["ts"] = ts
-	if _, err := db.Exec("UPDATE jobs SET status='running',conversation=?,event=? WHERE id=1", eventConversation(e), base.JSON(e)); err != nil {
+	if _, err := db.Exec("UPDATE jobs SET status='running',conversation=?,event=? WHERE id=1", event.Conversation(e), base.JSON(e)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO job_runs(job_id,worker,started,heartbeat,stage) VALUES(1,1,?,?, 'work')", now.Unix()-3, now.Unix()); err != nil {
 		t.Fatal(err)
 	}
 	w := slackWatcher{db: db}
-	prevTeam, prevApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
-	m := Event{"type": "agent_session_stopped", "channel": botDM, "thread_ts": ts, "event_ts": slack.Stamp(now), "user": "UOTHER"}
-	p := Event{"event": m, "team_id": slackTeam, "api_app_id": botAppID}
+	prevTeam, prevApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	defer func() { event.Team, event.AppID = prevTeam, prevApp }()
+	m := Event{"type": "agent_session_stopped", "channel": event.BotDM, "thread_ts": ts, "event_ts": slack.Stamp(now), "user": "UOTHER"}
+	p := Event{"event": m, "team_id": event.Team, "api_app_id": event.AppID}
 	check := func(want int) {
 		t.Helper()
 		w.agentEvent(context.Background(), p)
@@ -93,7 +94,7 @@ func TestAgentStopScope(t *testing.T) {
 		}
 	}
 	check(0)
-	m["user"] = owner
+	m["user"] = event.Owner
 	m["event_ts"] = ts
 	check(0)
 	m["event_ts"] = slack.Stamp(now)
@@ -101,7 +102,7 @@ func TestAgentStopScope(t *testing.T) {
 	check(1)
 }
 func TestAgentSource(t *testing.T) {
-	e := Event{"channel": botDM, "user": owner, "kind": "request", "ts": "1700000001.000000", "text": "olha isso aqui"}
+	e := Event{"channel": event.BotDM, "user": event.Owner, "kind": "request", "ts": "1700000001.000000", "text": "olha isso aqui"}
 	e["_screen"] = screenContext(Event{"entities": []Event{{"type": "slack#/types/channel_id", "value": "C123"}, {"type": "slack#/types/thread_ts", "value": "1700000000.000000"}}})
 	calls := 0
 	api := func(ctx context.Context, identity, method string, params map[string]any) (Event, error) {
@@ -155,7 +156,7 @@ func TestAgentPeerIsolation(t *testing.T) {
 	e["_peer"] = "1"
 	e["thread_ts"] = "1"
 	e["ts"] = "2"
-	if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(2,?,?,'request',?,'pending','codex',1,1)", eventKey(e), base.JSON(e), eventConversation(e)); err != nil {
+	if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(2,?,?,'request',?,'pending','codex',1,1)", event.Key(e), base.JSON(e), event.Conversation(e)); err != nil {
 		t.Fatal(err)
 	}
 	var j *Job
@@ -215,9 +216,9 @@ func TestAgentDuoConfirmedOnly(t *testing.T) {
 
 func TestAgentActionScope(t *testing.T) {
 	db, _, e := panelFixture(t)
-	prevTeam, prevApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
+	prevTeam, prevApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	defer func() { event.Team, event.AppID = prevTeam, prevApp }()
 	ts := slack.Stamp(time.Now())
 	e["delivery_ts"] = ts
 	if _, err := db.Exec("UPDATE jobs SET event=?,status='done' WHERE id=1", base.JSON(e)); err != nil {
@@ -231,11 +232,11 @@ func TestAgentActionScope(t *testing.T) {
 	a := agentButton("up", "Sim", "1")
 	a["block_id"] = "agent:1"
 	a["action_ts"] = ts
-	p := Event{"type": "block_actions", "api_app_id": botAppID, "team": Event{"id": slackTeam}, "channel": Event{"id": botDM}, "user": Event{"id": "UOTHER"}, "container": Event{"type": "message", "message_ts": ts, "channel_id": botDM}, "message": Event{"user": botUser, "ts": ts}, "actions": []Event{a}}
+	p := Event{"type": "block_actions", "api_app_id": event.AppID, "team": Event{"id": event.Team}, "channel": Event{"id": event.BotDM}, "user": Event{"id": "UOTHER"}, "container": Event{"type": "message", "message_ts": ts, "channel_id": event.BotDM}, "message": Event{"user": event.BotUser, "ts": ts}, "actions": []Event{a}}
 	if w.agentAction(context.Background(), p) {
 		t.Fatal("guest click")
 	}
-	p["user"] = Event{"id": owner}
+	p["user"] = Event{"id": event.Owner}
 	if !w.agentAction(context.Background(), p) || !w.agentAction(context.Background(), p) {
 		t.Fatal("owner click")
 	}
@@ -252,13 +253,13 @@ func TestAgentActionScope(t *testing.T) {
 
 func TestAgentQuietGrant(t *testing.T) {
 	for _, state := range []string{"consumed", "granted"} {
-		method, p := settled(botDM, "123", state, runSource, 1, 2)
-		if method != "chat.delete" || p.Has("text") || p.Str("ts") != "123" || p.Str("channel") != botDM {
+		method, p := settled(event.BotDM, "123", state, runSource, 1, 2)
+		if method != "chat.delete" || p.Has("text") || p.Str("ts") != "123" || p.Str("channel") != event.BotDM {
 			t.Fatal(method, p)
 		}
 	}
 	for _, state := range []string{"denied", "granted"} {
-		if method, p := settled(botDM, "123", state, talkSource, 1, 2); method != "chat.update" || !p.Has("text") {
+		if method, p := settled(event.BotDM, "123", state, talkSource, 1, 2); method != "chat.update" || !p.Has("text") {
 			t.Fatal("missing security notice")
 		}
 	}
@@ -321,7 +322,7 @@ func TestAgentThreadSubscription(t *testing.T) {
 	}
 	var n int
 	var body, raw string
-	if err := db.QueryRow("SELECT count(*),response,event FROM jobs WHERE kind='system_notice'").Scan(&n, &body, &raw); err != nil || n != 1 || strings.Contains(body, "external content") || base.Parse(raw).Str("channel") != botDM {
+	if err := db.QueryRow("SELECT count(*),response,event FROM jobs WHERE kind='system_notice'").Scan(&n, &body, &raw); err != nil || n != 1 || strings.Contains(body, "external content") || base.Parse(raw).Str("channel") != event.BotDM {
 		t.Fatal(err, n, body, raw)
 	}
 	panelDo(t, db, func(tx *sql.Tx) error { _, err := watchCommand(tx, 2, e, "parar acompanhamento #1"); return err })
@@ -343,7 +344,7 @@ func TestAgentLivePlan(t *testing.T) {
 	}
 }
 func TestAgentDocument(t *testing.T) {
-	e := Event{"user": owner, "kind": "request", "channel": botDM, "text": "resuma a lista aberta", "_screen": Event{"document_kind": "list", "document": "FTEST"}}
+	e := Event{"user": event.Owner, "kind": "request", "channel": event.BotDM, "text": "resuma a lista aberta", "_screen": Event{"document_kind": "list", "document": "FTEST"}}
 	rows, err := selectedHistory(context.Background(), func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
 		if identity != "bot_token" || method != "slackLists.items.list" || p["list_id"] != "FTEST" {
 			t.Fatal(method, p)
@@ -360,11 +361,11 @@ func TestHomeDecisionBoundToNotice(t *testing.T) {
 	if _, err := db.Exec("UPDATE jobs SET status='running' WHERE id=1; INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(42,1,0,1,1,'test')"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,provider_run_id,scope,status,created,expires_at,actor,source,proposal) VALUES(3,1,42,?,'pending',1,?,?,'provider','{}')", nativeScope, store.Now()+300, owner); err != nil {
+	if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,provider_run_id,scope,status,created,expires_at,actor,source,proposal) VALUES(3,1,42,?,'pending',1,?,?,'provider','{}')", nativeScope, store.Now()+300, event.Owner); err != nil {
 		t.Fatal(err)
 	}
 	const ts = "1700000000.000001"
-	if _, err := db.Exec("INSERT INTO jobs(event_key,event,kind,status,created,updated,response) VALUES('notice:approval:3',?,'system_notice','done',1,1,'Revisar esta ação')", base.JSON(Event{"channel": botDM, "approval_job": 1, "delivery_ts": ts})); err != nil {
+	if _, err := db.Exec("INSERT INTO jobs(event_key,event,kind,status,created,updated,response) VALUES('notice:approval:3',?,'system_notice','done',1,1,'Revisar esta ação')", base.JSON(Event{"channel": event.BotDM, "approval_job": 1, "delivery_ts": ts})); err != nil {
 		t.Fatal(err)
 	}
 	var button Event
@@ -456,9 +457,9 @@ func TestProgressGroups(t *testing.T) {
 
 func TestSocketMessageShortcut(t *testing.T) {
 	db, root, _ := panelFixture(t)
-	prevTeam, prevApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
+	prevTeam, prevApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	defer func() { event.Team, event.AppID = prevTeam, prevApp }()
 	ctx := context.Background()
 	posted := make(chan string, 3)
 	ts := slack.Stamp(time.Now())
@@ -466,11 +467,11 @@ func TestSocketMessageShortcut(t *testing.T) {
 		posted <- identity + ":" + method + ":" + fmt.Sprint(p["channel"])
 		return Event{"ts": ts}, nil
 	}}
-	p := Event{"type": "message_action", "team": Event{"id": slackTeam}, "user": Event{"id": owner}, "channel": Event{"id": "CTEST"}, "message": Event{"ts": "1700000000.000002", "thread_ts": "1700000000.000001", "text": "never copy"}, "callback_id": "agent_draft", "trigger_id": "temporary"}
+	p := Event{"type": "message_action", "team": Event{"id": event.Team}, "user": Event{"id": event.Owner}, "channel": Event{"id": "CTEST"}, "message": Event{"ts": "1700000000.000002", "thread_ts": "1700000000.000001", "text": "never copy"}, "callback_id": "agent_draft", "trigger_id": "temporary"}
 	for _, over := range []Event{{"api_app_id": "AOTHER"}, {"team": Event{"id": "TOTHER"}}, {"user": Event{"id": "UOTHER"}}, {"trigger_id": ""}, {"action_ts": "1700000000.000001"}, {"type": "block_actions"}, {"callback_id": "unknown"}} {
 		q := maps.Clone(p)
 		maps.Copy(q, over)
-		if w.messageShortcut(ctx, q, botAppID) {
+		if w.messageShortcut(ctx, q, event.AppID) {
 			t.Fatal("invalid shortcut")
 		}
 	}
@@ -478,13 +479,13 @@ func TestSocketMessageShortcut(t *testing.T) {
 		t.Fatal("missing proof of app")
 	}
 	for range 2 {
-		if !w.messageShortcut(ctx, p, botAppID) {
+		if !w.messageShortcut(ctx, p, event.AppID) {
 			t.Fatal("shortcut rejected")
 		}
 	}
 	select {
 	case got := <-posted:
-		if got != "bot_token:chat.postMessage:"+botDM {
+		if got != "bot_token:chat.postMessage:"+event.BotDM {
 			t.Fatal(got)
 		}
 	case <-time.After(time.Second):
@@ -504,8 +505,8 @@ func TestSocketMessageShortcut(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	b, err := os.ReadFile(filepath.Join(root, "events.log"))
-	e, ok := parseEvent(b)
-	if err != nil || !ok || e.Str("ts") != ts || eventThread(e) != ts || obj(e["_selected"]).Str("message_ts") != "1700000000.000002" || strings.Contains(string(b), "temporary") || strings.Contains(string(b), "never copy") {
+	e, ok := event.Parse(b)
+	if err != nil || !ok || e.Str("ts") != ts || event.Thread(e) != ts || obj(e["_selected"]).Str("message_ts") != "1700000000.000002" || strings.Contains(string(b), "temporary") || strings.Contains(string(b), "never copy") {
 		t.Fatal("bad event")
 	}
 	var n int

@@ -19,6 +19,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/release"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
@@ -300,7 +301,7 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 		return "", fmt.Errorf("A mensagem passa de %d caracteres e não caberia inteira na aprovação. Encurte ou divida.", messageLimit)
 	case rules.CredentialShape.MatchString(text):
 		return "", errors.New("O texto parece conter uma credencial. Nada foi enviado.")
-	case !edit && as == "bot" && target == m.origin.Str("channel") && ts == eventThread(m.origin):
+	case !edit && as == "bot" && target == m.origin.Str("channel") && ts == event.Thread(m.origin):
 		return "", errors.New("Esta é a thread do pedido. Use a resposta final, que o controlador publica.")
 	}
 	identity := map[string]string{"bot": "bot_token", "dono": "token_send"}[as]

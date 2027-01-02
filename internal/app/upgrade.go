@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/upgrade"
 )
@@ -22,7 +23,7 @@ func (r Runtime) updater() upgrade.Updater {
 		Notify: func(ctx context.Context, text string) {
 			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			_, _ = (slack.Client{Root: r.Root}).Call(ctx, "chat.postMessage", Event{"channel": botDM, "text": text, "unfurl_links": false, "unfurl_media": false})
+			_, _ = (slack.Client{Root: r.Root}).Call(ctx, "chat.postMessage", Event{"channel": event.BotDM, "text": text, "unfurl_links": false, "unfurl_media": false})
 		},
 	}
 }

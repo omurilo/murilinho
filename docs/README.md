@@ -31,6 +31,7 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 | `internal/slack` | A API do Slack: chamadas, mensagens, arquivos e o app com o manifesto. Não decide o que uma mensagem significa |
 | `internal/store` | O banco SQLite: abertura, esquema, migrações, cópias e leitura de linhas |
 | `internal/works` | Trabalhos e especialistas: fases, plano, provas e as ferramentas que o motor usa. Não conhece Slack nem fila, e não dá permissão. `assets/especialistas.md` traz os que vêm prontos |
+| `internal/event` | O que toda parte pergunta sobre uma mensagem: quem escreveu, se é o dono, de qual conversa é e para onde vai a resposta. Guarda também quem é quem no perfil |
 | `internal/activity` | O registro do que o motor fez em cada pedido, já sem credenciais, e a leitura dele pelo painel |
 | `internal/remote` | O acesso ao painel de fora da máquina: túnel, senha de cada execução e a porta que só deixa passar os endereços que o programa libera |
 | `internal/upgrade` | A troca da versão instalada e a volta, se a nova não iniciar. Recebe do programa como iniciar e a quem avisar |
@@ -50,7 +51,7 @@ Cada área vai para um pacote próprio em `internal`, uma por vez. `internal/app
 | Entrada e terminal | `main.go`, `cli.go` |
 | Perfil, banco e identidade | `runtime.go`, `consumer.go`, `adopt.go` e `internal/store` |
 | Serviço e rotinas | `service.go`, `automation.go` |
-| Eventos e fila | `event.go`, `queue.go`, `scheduler.go`, `commands.go`, `menu.go` |
+| Eventos e fila | `internal/event`: `event.go` (autor, conversa e destino), `identity.go`, `work.go` (canal de trabalho). No programa: `intake.go` (o que fazer com a mensagem), `queue.go`, `scheduler.go`, `commands.go`, `menu.go` |
 | Execução nos motores | `worker.go`, `attempt.go`, `policy.go`, `quota_status.go` e `internal/engine`: `engine.go`, `codex.go`, `codex_agents.go`, `claude.go`, `approval.go`, `quota.go`, `models.go` |
 | Slack | `internal/slack`: `client.go`, `send.go`, `files.go`, `app.go`. No programa: `slack_context.go`, `watcher.go`, `watcher_poll.go`, `watcher_socket.go`, `watcher_mirror.go`, `delivery.go` |
 | Permissões e aprovações | `internal/rules`: `rules.go` (motivos e modos), `shell.go` e `reads.go` (leituras), `always.go` (o que sempre pergunta), `released.go`, `reach.go`, `scripts.go`, `cluster.go` e `own.go` (conversa liberada), `guest.go` (pedido de outra pessoa), `text.go`, `paths.go`, `action.go`, `mask.go`. No programa: `permission.go`, `gate.go`, `release_talk.go`, `release_asked.go`, `sites.go`, `approval.go`, `native.go`, `native_slack.go`, `notice.go`, `access.go` |

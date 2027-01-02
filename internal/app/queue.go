@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"murilinho/internal/event"
 )
 
 // ingest persists the cursor and new jobs together. Only a complete line advances the cursor.
@@ -45,7 +47,7 @@ func ingest(tx *sql.Tx, f *os.File, now time.Time) error {
 			return err
 		}
 		offset += int64(len(line))
-		e, valid := parseEvent(line)
+		e, valid := event.Parse(line)
 		if !valid {
 			continue
 		}
@@ -64,7 +66,7 @@ func ingest(tx *sql.Tx, f *os.File, now time.Time) error {
 			}
 			reply = fmt.Sprintf("Motor ativo: *%s*. Vale para os próximos pedidos até você trocar.", selected)
 		}
-		result, err := tx.Exec(`INSERT INTO jobs(event_key,event,motor,created,updated,kind,conversation,status,response) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING`, eventKey(e), string(line), motor, stamp, stamp, e.Str("kind"), eventConversation(e), state, reply)
+		result, err := tx.Exec(`INSERT INTO jobs(event_key,event,motor,created,updated,kind,conversation,status,response) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING`, event.Key(e), string(line), motor, stamp, stamp, e.Str("kind"), event.Conversation(e), state, reply)
 		if err != nil {
 			return err
 		}
@@ -152,7 +154,7 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 		}
 	}
 	if len(j.Events) == 0 {
-		evt, ok := parseEvent([]byte(raw))
+		evt, ok := event.Parse([]byte(raw))
 		if !ok {
 			return nil, quarantine(tx, j.ID, causeEvent)
 		}
@@ -172,7 +174,7 @@ func claim(tx *sql.Tx, now float64) (*Job, error) {
 			if err = rows.Scan(&id, &b, &cause); err != nil {
 				return nil, err
 			}
-			e, ok := parseEvent(b)
+			e, ok := event.Parse(b)
 			if !ok || standaloneAgentEvent(e) || e.Str("user") != j.Events[0].Str("user") || e.Str("kind") != j.Events[0].Str("kind") || cause == "review_resume" || e.Has("_auto_resume_authorization_id") {
 				break
 			}

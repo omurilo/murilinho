@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 )
 
 func TestWatchTarget(t *testing.T) {
@@ -19,7 +20,7 @@ func TestWatchTarget(t *testing.T) {
 		{"thread", "", "D123", "1700000000.000001"},
 		{"thread", "https://example.org/archives/C123/p1700000000000002", "", ""},
 		{"thread", "https://slack.com/archives/C123", "", ""},
-		{"dm", "https://slack.com/archives/" + botDM, "", ""},
+		{"dm", "https://slack.com/archives/" + event.BotDM, "", ""},
 		{"dm", "https://slack.com.invalid/archives/D123", "", ""},
 	} {
 		ch, root := watchTarget(e, c[0], c[1])
@@ -59,13 +60,13 @@ func TestWatchDMPrivateBatch(t *testing.T) {
 		case "conversations.info":
 			return Event{"channel": Event{"id": "D123", "is_im": true}}, nil
 		case "conversations.members":
-			return Event{"members": []any{owner}}, nil
+			return Event{"members": []any{event.Owner}}, nil
 		case "conversations.history":
 			count++
 			if p["cursor"] == "next" {
-				return Event{"messages": []Event{{"ts": "1700000001.000001", "user": "UOTHER", "text": "secret detail"}, {"ts": "1700000002.000001", "user": owner}}}, nil
+				return Event{"messages": []Event{{"ts": "1700000001.000001", "user": "UOTHER", "text": "secret detail"}, {"ts": "1700000002.000001", "user": event.Owner}}}, nil
 			}
-			return Event{"messages": []Event{{"ts": "1700000003.000001", "user": "UOTHER"}, {"ts": "1700000004.000001", "user": botUser}}, "response_metadata": Event{"next_cursor": "next"}}, nil
+			return Event{"messages": []Event{{"ts": "1700000003.000001", "user": "UOTHER"}, {"ts": "1700000004.000001", "user": event.BotUser}}, "response_metadata": Event{"next_cursor": "next"}}, nil
 		}
 		t.Fatal(method)
 		return nil, nil
@@ -80,7 +81,7 @@ func TestWatchDMPrivateBatch(t *testing.T) {
 	}
 	var body, raw string
 	var n int
-	if err := db.QueryRow("SELECT count(*),response,event FROM jobs WHERE kind='system_notice'").Scan(&n, &body, &raw); err != nil || n != 1 || count != 4 || !strings.Contains(body, "2 novas mensagens") || !strings.Contains(body, "D123/p1700000001000001") || strings.Contains(body+raw, "secret detail") || base.Parse(raw).Str("channel") != botDM || eventThread(base.Parse(raw)) != eventThread(e) {
+	if err := db.QueryRow("SELECT count(*),response,event FROM jobs WHERE kind='system_notice'").Scan(&n, &body, &raw); err != nil || n != 1 || count != 4 || !strings.Contains(body, "2 novas mensagens") || !strings.Contains(body, "D123/p1700000001000001") || strings.Contains(body+raw, "secret detail") || base.Parse(raw).Str("channel") != event.BotDM || event.Thread(base.Parse(raw)) != event.Thread(e) {
 		t.Fatal(err, count, n, body)
 	}
 	delete(e, "attachments")

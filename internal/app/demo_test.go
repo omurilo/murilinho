@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -72,11 +73,11 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 	// add writes one request with its execution.
 	add := func(user, thread, text, status string, created, took float64) int64 {
 		n++
-		e := Event{"kind": "request", "user": user, "channel": botDM, "text": text, "ts": fmt.Sprintf("%.6f", created), "thread_ts": thread}
-		if user != owner {
+		e := Event{"kind": "request", "user": user, "channel": event.BotDM, "text": text, "ts": fmt.Sprintf("%.6f", created), "thread_ts": thread}
+		if user != event.Owner {
 			e["kind"] = "bot_mention"
 		}
-		do("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,model,created,updated) VALUES(?,?,?,?,?,?,'claude','opus',?,?)", n, fmt.Sprint("demo", n), base.JSON(e), e.Str("kind"), eventConversation(e), status, created, created+took)
+		do("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,model,created,updated) VALUES(?,?,?,?,?,?,'claude','opus',?,?)", n, fmt.Sprint("demo", n), base.JSON(e), e.Str("kind"), event.Conversation(e), status, created, created+took)
 		var end any
 		if status != "running" && status != "pending" {
 			end = created + 3 + took
@@ -87,7 +88,7 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		return n
 	}
 	approve := func(job int64, at, wait float64, status string) {
-		do("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,decided_at) VALUES(?,'{}',?,?,?,?,?,'slack',?)", job, nativeScope, status, at, at+5400, owner, at+wait)
+		do("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,decided_at) VALUES(?,'{}',?,?,?,?,?,'slack',?)", job, nativeScope, status, at, at+5400, event.Owner, at+wait)
 	}
 
 	// A month of ordinary days, quieter on weekends and without randomness.
@@ -104,7 +105,7 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 			if at > now-7200 {
 				break
 			}
-			user := owner
+			user := event.Owner
 			if i%6 == 5 {
 				user = "UANA0001"
 			}
@@ -129,8 +130,8 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 	for i, title := range []string{"Checkout sem recarregar a página", "Alerta de estoque negativo", "Troca da biblioteca de datas"} {
 		at := now - float64(86400*(i+2))
 		thread := fmt.Sprintf("%.0f.000900", at)
-		job := add(owner, thread, title, "done", at, float64(2400-i*500))
-		do("INSERT INTO shared_handoffs VALUES(?,1,?,'claude',?,?)", botDM+":"+thread, job, at, base.JSON(Event{"title": title}))
+		job := add(event.Owner, thread, title, "done", at, float64(2400-i*500))
+		do("INSERT INTO shared_handoffs VALUES(?,1,?,'claude',?,?)", event.BotDM+":"+thread, job, at, base.JSON(Event{"title": title}))
 	}
 
 	// Works in every situation.
@@ -144,13 +145,13 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		if status == works.Running {
 			state = "running"
 		}
-		job := add(owner, thread, title, state, now-started, started/3)
+		job := add(event.Owner, thread, title, state, now-started, started/3)
 		if state == "running" {
 			do("UPDATE job_runs SET started=? WHERE id=?", now-260, job)
 		}
 		var id int64
 		panelDo(t, db, func(tx *sql.Tx) (err error) {
-			id, err = works.Create(tx, botDM+":"+thread, owner, job, int64(parent), title, s)
+			id, err = works.Create(tx, event.BotDM+":"+thread, event.Owner, job, int64(parent), title, s)
 			return err
 		})
 		slice := started / float64(at+2)
@@ -187,14 +188,14 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 	do("UPDATE work_phases SET evidence='1 de 3 ambientes' WHERE state='active' AND title='Aplicar e conferir'")
 	work("revisor", "Revisar o limite de requisições", works.WaitsOther, "Caio vai corrigir os dois achados. Volto amanhã às 10h.", 4, 0, 30000)
 	work("arquiteto", "Escolher como guardar as imagens", works.Done, "", 6, 0, 90000)
-	do("UPDATE job_runs SET stage=CASE job_id WHEN (SELECT id FROM jobs WHERE conversation=?) THEN 'Bash · Comparar as rotas antes e depois do deploy' ELSE 'Bash · Conferir a saúde depois da atualização' END WHERE finished IS NULL", botDM+":"+running)
-	do("INSERT INTO progress(job_id,at,kind,label) SELECT id,?,'message','Sobraram duas hipóteses de quatro: assinatura vencida e regra nova no gateway.' FROM jobs WHERE conversation=?", now-20, botDM+":"+running)
-	do("INSERT INTO progress(job_id,at,kind,label) SELECT id,?,'message','O ambiente de testes terminou igual ao de antes. Seguindo para homologação.' FROM jobs WHERE conversation=?", now-15, botDM+":"+moving)
+	do("UPDATE job_runs SET stage=CASE job_id WHEN (SELECT id FROM jobs WHERE conversation=?) THEN 'Bash · Comparar as rotas antes e depois do deploy' ELSE 'Bash · Conferir a saúde depois da atualização' END WHERE finished IS NULL", event.BotDM+":"+running)
+	do("INSERT INTO progress(job_id,at,kind,label) SELECT id,?,'message','Sobraram duas hipóteses de quatro: assinatura vencida e regra nova no gateway.' FROM jobs WHERE conversation=?", now-20, event.BotDM+":"+running)
+	do("INSERT INTO progress(job_id,at,kind,label) SELECT id,?,'message','O ambiente de testes terminou igual ao de antes. Seguindo para homologação.' FROM jobs WHERE conversation=?", now-15, event.BotDM+":"+moving)
 
 	// One approval waits for the owner.
-	job := add(owner, fmt.Sprintf("%.0f.000200", now-240), "Publica a versão nova da documentação", "running", now-240, 0)
+	job := add(event.Owner, fmt.Sprintf("%.0f.000200", now-240), "Publica a versão nova da documentação", "running", now-240, 0)
 	do("UPDATE job_runs SET stage='Aguardando aprovação' WHERE id=?", job)
-	auth := do("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(?,?,?,'pending',?,?,?,'provider')", job, base.JSON(Event{"tool": "Bash", "input": Event{"command": "make publicar", "description": "Publicar a documentação no endereço público"}}), nativeScope, now-60, now+5340, owner)
+	auth := do("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(?,?,?,'pending',?,?,?,'provider')", job, base.JSON(Event{"tool": "Bash", "input": Event{"command": "make publicar", "description": "Publicar a documentação no endereço público"}}), nativeScope, now-60, now+5340, event.Owner)
 	do("INSERT INTO jobs(event_key,event,kind,status,created,updated) VALUES(?,?,'system_notice','done',?,?)", fmt.Sprint("notice:approval:", auth), base.JSON(Event{"channel": "D0EXEMPLO", "delivery_ts": "1798800000.000100"}), now-60, now-60)
 
 	for _, g := range []struct {
@@ -210,7 +211,7 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		do("INSERT INTO access_audit(at,action,user,capability,source) VALUES(?,'use',?,?,'x')", now-9000, g.user, g.capability)
 	}
 	for i, text := range []string{"Conferir se a importação da madrugada terminou", "Cobrar o Caio sobre os dois achados da revisão", "Lembrar de desligar o ambiente de testes"} {
-		do("INSERT INTO reminders(job_id,event,motor,note,due,status,created) VALUES(?,?,'claude',?,?,'pending',?)", job, base.JSON(Event{"channel": botDM, "ts": "1798800000.000100", "text": text}), text, float64(today.Truncate(time.Hour).Unix())+float64(i+2)*40000, now)
+		do("INSERT INTO reminders(job_id,event,motor,note,due,status,created) VALUES(?,?,'claude',?,?,'pending',?)", job, base.JSON(Event{"channel": event.BotDM, "ts": "1798800000.000100", "text": text}), text, float64(today.Truncate(time.Hour).Unix())+float64(i+2)*40000, now)
 	}
 	do("INSERT INTO agent_watches(job,url,thread,next,expires,state) VALUES(900,'https://github.com/exemplo/loja/pull/318','1798800000.000100',?,?,'CI passou')", now, now+60000)
 }

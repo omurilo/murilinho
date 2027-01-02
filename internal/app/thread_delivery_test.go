@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
@@ -41,7 +42,7 @@ func TestIndependentReplyBeforeOriginal(t *testing.T) {
 		t.Fatal("correlação de respostas incorreta")
 	}
 	for _, p := range posts {
-		if p.Thread != "1" || p.Channel != botDM {
+		if p.Thread != "1" || p.Channel != event.BotDM {
 			t.Fatal("thread incorreta")
 		}
 	}

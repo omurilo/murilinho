@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/activity"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/remote"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -137,11 +138,11 @@ func (r Runtime) notify(ctx context.Context, s slack.Client) error {
 		return err
 	}
 	e := events[0]
-	ch, thread := eventDestination(e)
-	if slackPersonal(e) {
-		ch = botDM
+	ch, thread := event.Destination(e)
+	if event.Personal(e) {
+		ch = event.BotDM
 		thread = ""
-		_ = r.DB.QueryRow("SELECT thread_ts FROM thread_routes WHERE conversation=?", eventConversation(e)).Scan(&thread)
+		_ = r.DB.QueryRow("SELECT thread_ts FROM thread_routes WHERE conversation=?", event.Conversation(e)).Scan(&thread)
 	}
 	var port string
 	_ = r.DB.QueryRow("SELECT value FROM config WHERE key='monitor_port'").Scan(&port)
@@ -155,7 +156,7 @@ func (r Runtime) notify(ctx context.Context, s slack.Client) error {
 	if reason == causeTime {
 		body = fmt.Sprintf("⏱️ Pedido #%d parou pelo tempo · %s\n%s\n<%s/#job-%d|Abrir detalhes>", id, subject, msg, page, id)
 		blocks = []Event{{"type": "markdown", "text": body}}
-		if ownerHome(ch) && panelOwner(e) {
+		if event.OwnerHome(ch) && panelOwner(e) {
 			blocks = continueBlocks(body, id)
 		}
 	}
@@ -172,7 +173,7 @@ func (r Runtime) notify(ctx context.Context, s slack.Client) error {
 	}
 	if state == "uncertain" {
 		// A notice shown to the owner alone is not in the history to be checked.
-		if !ownerHome(ch) {
+		if !event.OwnerHome(ch) {
 			return save("unconfirmed", 0)
 		}
 		found, err := noticePosted(ctx, s.Call, ch, thread, id, created)
@@ -224,7 +225,7 @@ func noticePosted(ctx context.Context, call func(context.Context, string, map[st
 		}
 		for _, m := range base.Items(page["messages"]) {
 			text := m.Str("text")
-			if m.Str("user") == botUser && slack.Time(m["ts"]) >= since && (strings.Contains(text, fmt.Sprintf("Pedido #%d em revisão", id)) || strings.Contains(text, fmt.Sprintf("Pedido #%d parou pelo tempo", id))) {
+			if m.Str("user") == event.BotUser && slack.Time(m["ts"]) >= since && (strings.Contains(text, fmt.Sprintf("Pedido #%d em revisão", id)) || strings.Contains(text, fmt.Sprintf("Pedido #%d parou pelo tempo", id))) {
 				return m.Str("ts"), nil
 			}
 		}
@@ -241,10 +242,10 @@ func noticePosted(ctx context.Context, call func(context.Context, string, map[st
 // notice is shown to the owner alone. If Slack refuses it, usually because the
 // owner is not in that conversation, nothing was posted and it goes to the bot DM.
 func reviewNotice(ctx context.Context, call func(context.Context, string, map[string]any) (Event, error), send slack.Sender, e Event, p slack.Post) (slack.Receipt, error) {
-	if ownerHome(p.Channel) || owner == "" {
+	if event.OwnerHome(p.Channel) || event.Owner == "" {
 		return send(ctx, p)
 	}
-	params := Event{"channel": p.Channel, "user": owner, "text": p.Text}
+	params := Event{"channel": p.Channel, "user": event.Owner, "text": p.Text}
 	if p.Thread != "" {
 		params["thread_ts"] = p.Thread
 	}
@@ -260,7 +261,7 @@ func reviewNotice(ctx context.Context, call func(context.Context, string, map[st
 		p.Text += "\nOrigem: <#" + p.Channel + ">"
 		p.Blocks = []Event{{"type": "markdown", "text": p.Text}}
 	}
-	p.Channel, p.Thread = botDM, e.Str("mirror_thread_ts")
+	p.Channel, p.Thread = event.BotDM, e.Str("mirror_thread_ts")
 	return send(ctx, p)
 }
 func (r Runtime) mark(ctx context.Context, s slack.Client, e Event, warning bool) {
@@ -279,5 +280,5 @@ func (r Runtime) mark(ctx context.Context, s slack.Client, e Event, warning bool
 		}
 	}
 	_ = slackReaction(ctx, s.Do, e, name)
-	_, _ = s.Call(ctx, "assistant.threads.setStatus", Event{"channel_id": e.Str("channel"), "thread_ts": eventThread(e), "status": ""})
+	_, _ = s.Call(ctx, "assistant.threads.setStatus", Event{"channel_id": e.Str("channel"), "thread_ts": event.Thread(e), "status": ""})
 }

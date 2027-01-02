@@ -9,15 +9,16 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/store"
 )
 
 // timeFixture runs a request until it stops by time and its notice is shown.
 func timeFixture(t *testing.T) *renewCase {
 	t.Helper()
-	prevTeam, prevApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	t.Cleanup(func() { slackTeam, botAppID = prevTeam, prevApp })
+	prevTeam, prevApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	t.Cleanup(func() { event.Team, event.AppID = prevTeam, prevApp })
 	db, dir, _ := panelFixture(t)
 	c := &renewCase{db: db}
 	c.r = Runtime{Root: dir, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}

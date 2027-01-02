@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/activity"
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/store"
 )
 
@@ -96,7 +97,7 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 		if store.Float(r["reviewed"]) != 0 {
 			reviewed++
 		}
-		if r.Str("who") != owner {
+		if r.Str("who") != event.Owner {
 			others++
 		}
 		if b := store.Float(r["began"]); b >= created {

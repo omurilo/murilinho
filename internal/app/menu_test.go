@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -33,7 +34,7 @@ func TestDMHelpAndQuota(t *testing.T) {
 	runtime := Runtime{Root: root, DB: db}
 	var log strings.Builder
 	for i, text := range []string{"ajuda", "HELP", "comandos", "cota status", "fila status"} {
-		log.WriteString(base.JSON(Event{"kind": "request", "user": owner, "channel": botDM, "thread_ts": "1", "ts": string(rune('2' + i)), "text": text}) + "\n")
+		log.WriteString(base.JSON(Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "thread_ts": "1", "ts": string(rune('2' + i)), "text": text}) + "\n")
 	}
 	must(os.WriteFile(filepath.Join(root, "events.log"), []byte(log.String()), 0600))
 	must(runtime.intake())
@@ -41,7 +42,7 @@ func TestDMHelpAndQuota(t *testing.T) {
 	ctx := context.Background()
 	sent := 0
 	send := func(ctx context.Context, p slack.Post) (slack.Receipt, error) {
-		if p.Channel != botDM || p.Thread != "1" {
+		if p.Channel != event.BotDM || p.Thread != "1" {
 			t.Fatal("wrong destination")
 		}
 		if sent < 3 {
@@ -116,7 +117,7 @@ func TestQuotaFallbacks(t *testing.T) {
 func TestQuotaIsPrivate(t *testing.T) {
 	db, _, _ := panelFixture(t)
 	panelDo(t, db, func(tx *sql.Tx) error {
-		answer, err := command(tx, 1, Event{"kind": "request", "user": owner, "channel": "COTHER", "text": "<@UBOT> cota status"})
+		answer, err := command(tx, 1, Event{"kind": "request", "user": event.Owner, "channel": "COTHER", "text": "<@UBOT> cota status"})
 		if err != nil || !strings.Contains(answer, "DM") {
 			t.Fatal(answer, err)
 		}
@@ -125,9 +126,9 @@ func TestQuotaIsPrivate(t *testing.T) {
 }
 
 func TestDMMenuClick(t *testing.T) {
-	oldTeam, oldApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	defer func() { slackTeam, botAppID = oldTeam, oldApp }()
+	oldTeam, oldApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	defer func() { event.Team, event.AppID = oldTeam, oldApp }()
 	db, dir, e := panelFixture(t)
 	e["text"] = "ajuda"
 	e["thread_ts"] = "123.456"
@@ -157,8 +158,8 @@ func TestDMMenuClick(t *testing.T) {
 			}
 			b["block_id"] = row["block_id"]
 			b["action_ts"] = slack.Stamp(time.Now())
-			payload := Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM}, "message": Event{"ts": ts, "user": botUser}, "container": Event{"type": "message", "channel_id": botDM, "message_ts": ts}, "actions": []Event{b}}
-			if click := menuClick(ctx, db, payload); click.Str("text") != cmd || eventThread(click) != eventThread(e) || click.Str("channel") != botDM {
+			payload := Event{"type": "block_actions", "team": Event{"id": event.Team}, "api_app_id": event.AppID, "user": Event{"id": event.Owner}, "channel": Event{"id": event.BotDM}, "message": Event{"ts": ts, "user": event.BotUser}, "container": Event{"type": "message", "channel_id": event.BotDM, "message_ts": ts}, "actions": []Event{b}}
+			if click := menuClick(ctx, db, payload); click.Str("text") != cmd || event.Thread(click) != event.Thread(e) || click.Str("channel") != event.BotDM {
 				t.Fatal("unroutable", cmd)
 			}
 			if cmd == "fila status" {
@@ -201,7 +202,7 @@ func TestDMMenuClick(t *testing.T) {
 		t.Fatal("duplicate", count, err)
 	}
 	sent, err = deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
-		if p.Channel != botDM || p.Thread != eventThread(e) || !strings.Contains(p.Text, "fila status") || !strings.Contains(p.Text, "Em execução") {
+		if p.Channel != event.BotDM || p.Thread != event.Thread(e) || !strings.Contains(p.Text, "fila status") || !strings.Contains(p.Text, "Em execução") {
 			t.Fatal("wrong reply")
 		}
 		return slack.Receipt{OK: true, TS: "2"}, nil

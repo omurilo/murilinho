@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
@@ -156,7 +157,7 @@ func (w *slackWatcher) replies(ctx context.Context, ch string, deep bool, since 
 	return nil
 }
 func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
-	if err := watchTransient(w.replies(ctx, botDM, deep, w.baseline, base.Map(w.state["bt"]))); err != nil {
+	if err := watchTransient(w.replies(ctx, event.BotDM, deep, w.baseline, base.Map(w.state["bt"]))); err != nil {
 		return err
 	}
 	cutoff := float64(time.Now().Add(-48 * time.Hour).Unix())
@@ -187,7 +188,7 @@ func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
 		}
 		for _, m := range msgs {
 			e := watchEvent(m, ch, ts, "request")
-			if e != nil && !mention.MatchString(m.Str("text")) {
+			if e != nil && !event.Mention.MatchString(m.Str("text")) {
 				e["via"] = "bot_thread"
 				if err = w.emit(e); err != nil {
 					return err
@@ -224,7 +225,7 @@ func (w *slackWatcher) search(ctx context.Context, target string) error {
 		for _, m := range items {
 			ch := base.Map(m["channel"]).Str("id")
 			key := ch + ":" + m.Str("ts")
-			if target == botUser {
+			if target == event.BotUser {
 				key = "bot:" + key
 			}
 			if slices.Contains(seen, key) || slack.Time(m["ts"]) <= slack.Time(w.state["start"]) {
@@ -244,15 +245,15 @@ func (w *slackWatcher) search(ctx context.Context, target string) error {
 		personal := c.Has("is_im") || c.Has("is_mpim")
 		key := ch + ":" + m.Str("ts")
 		var e Event
-		if target == botUser {
+		if target == event.BotUser {
 			key = "bot:" + key
-			if m.Str("user") == owner || slack.Time(m["ts"]) > slack.Time(w.state["bm_since"]) {
+			if m.Str("user") == event.Owner || slack.Time(m["ts"]) > slack.Time(w.state["bm_since"]) {
 				e = watchMention(m, ch, personal)
 			}
-			if e != nil && e.Str("kind") == "request" && mt[eventConversation(e)] == nil {
-				mt[eventConversation(e)] = Event{"last": m.Str("ts"), "act": slack.Time(m["ts"])}
+			if e != nil && e.Str("kind") == "request" && mt[event.Conversation(e)] == nil {
+				mt[event.Conversation(e)] = Event{"last": m.Str("ts"), "act": slack.Time(m["ts"])}
 			}
-		} else if !personal && m.Str("user") != owner {
+		} else if !personal && m.Str("user") != event.Owner {
 			e = watchEvent(m, ch, "", "mention")
 		}
 		if e != nil {
@@ -279,7 +280,7 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 	last := slack.Time(w.state["own"])
 	threads := map[string]float64{}
 	for page := 1; page <= 10; page++ {
-		r, err := w.api(ctx, "token", "search.messages", Event{"query": "from:<@" + owner + ">", "sort": "timestamp", "sort_dir": "desc", "count": 100, "page": page})
+		r, err := w.api(ctx, "token", "search.messages", Event{"query": "from:<@" + event.Owner + ">", "sort": "timestamp", "sort_dir": "desc", "count": 100, "page": page})
 		if err != nil {
 			return err
 		}
@@ -293,8 +294,8 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 				break
 			}
 			last = max(last, at)
-			ch, thread := base.Map(m["channel"]).Str("id"), eventThread(m)
-			if m.Str("user") != owner || !ownerHome(ch) || thread == m.Str("ts") {
+			ch, thread := base.Map(m["channel"]).Str("id"), event.Thread(m)
+			if m.Str("user") != event.Owner || !event.OwnerHome(ch) || thread == m.Str("ts") {
 				continue
 			}
 			known, err := w.known(Event{"kind": "request", "channel": ch, "ts": m.Str("ts")})
@@ -314,7 +315,7 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 	for key, first := range threads {
 		ch, thread, _ := strings.Cut(key, ":")
 		since := floor
-		if ch == workChannel() {
+		if ch == event.WorkChannel() {
 			// Messages sent before the owner chose the channel are not requests.
 			since = max(since, slack.Time(base.Map(w.state["work"])["since"]))
 		}
@@ -348,7 +349,7 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 
 func (w *slackWatcher) known(e Event) (bool, error) {
 	var n int
-	err := w.db.QueryRow("SELECT count(*) FROM jobs WHERE event_key=?", eventKey(e)).Scan(&n)
+	err := w.db.QueryRow("SELECT count(*) FROM jobs WHERE event_key=?", event.Key(e)).Scan(&n)
 	return n > 0, err
 }
 func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
@@ -374,7 +375,7 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 	var hot, cold []string
 	cutoff := float64(time.Now().Add(-72 * time.Hour).Unix())
 	for _, cid := range w.ids {
-		if cid == botDM || cid == selfDM {
+		if cid == event.BotDM || cid == event.SelfDM {
 			continue
 		}
 		if slack.Time(base.Map(ch[cid])["act"]) > cutoff {
@@ -412,11 +413,11 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 		}
 		for _, m := range msgs {
 			var e Event
-			if m.Str("user") == owner {
+			if m.Str("user") == event.Owner {
 				e = watchMention(m, cid, true)
-			} else if mention.MatchString(m.Str("text")) {
+			} else if event.Mention.MatchString(m.Str("text")) {
 				// The owner is in this DM and sees the mention, so the bot acts on it.
-				if e = watchEvent(m, cid, eventThread(m), "bot_mention"); e != nil {
+				if e = watchEvent(m, cid, event.Thread(m), "bot_mention"); e != nil {
 					e["_owner_dm"] = true
 					e["_personal_dm"] = true
 				}
@@ -433,10 +434,10 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 	return nil
 }
 func (w *slackWatcher) poll(ctx context.Context, cycle int) error {
-	if err := w.direct(ctx, "bot_token", botDM, &w.botLast); err != nil {
+	if err := w.direct(ctx, "bot_token", event.BotDM, &w.botLast); err != nil {
 		return err
 	}
-	if err := w.direct(ctx, "token", selfDM, &w.selfLast); err != nil {
+	if err := w.direct(ctx, "token", event.SelfDM, &w.selfLast); err != nil {
 		return err
 	}
 	if err := watchTransient(w.work(ctx, cycle%6 == 0)); err != nil {
@@ -452,7 +453,7 @@ func (w *slackWatcher) poll(ctx context.Context, cycle int) error {
 		if err := w.threads(ctx, cycle%6 == 0); err != nil {
 			return err
 		}
-		for _, id := range []string{botUser, owner} {
+		for _, id := range []string{event.BotUser, event.Owner} {
 			if err := w.search(ctx, id); err != nil {
 				return err
 			}

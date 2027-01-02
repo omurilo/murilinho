@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -125,8 +126,8 @@ func exerciseWorkers(t *testing.T, root string, limit, rounds int) {
 	_, err = tx.Exec("INSERT OR REPLACE INTO config VALUES('workers',?)", limit)
 	must(err)
 	for i := 0; i < total; i++ {
-		e := Event{"channel": botDM, "user": owner, "kind": "request", "ts": fmt.Sprint(10000 + i), "thread_ts": fmt.Sprint(1000 + i%lanes), "text": "teste de fila"}
-		_, err = tx.Exec("INSERT INTO jobs(event_key,event,conversation,created,updated,motor,kind,status) VALUES(?,?,?,?,?,'codex','request','pending')", eventKey(e), base.JSON(e), eventConversation(e), 100+i*10, 100+i*10)
+		e := Event{"channel": event.BotDM, "user": event.Owner, "kind": "request", "ts": fmt.Sprint(10000 + i), "thread_ts": fmt.Sprint(1000 + i%lanes), "text": "teste de fila"}
+		_, err = tx.Exec("INSERT INTO jobs(event_key,event,conversation,created,updated,motor,kind,status) VALUES(?,?,?,?,?,'codex','request','pending')", event.Key(e), base.JSON(e), event.Conversation(e), 100+i*10, 100+i*10)
 		must(err)
 	}
 	must(tx.Commit())
@@ -283,8 +284,8 @@ func TestWorkerSettings(t *testing.T) {
 func TestReduceLiveLimit(t *testing.T) {
 	db := fixture(t)
 	for i := 0; i < 10; i++ {
-		e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": fmt.Sprint(100 + i), "text": "teste"}
-		if _, err := db.Exec("INSERT INTO jobs(event_key,event,kind,conversation,motor,created,updated) VALUES(?,?,'request',?,'codex',1,1)", eventKey(e), base.JSON(e), eventConversation(e)); err != nil {
+		e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": fmt.Sprint(100 + i), "text": "teste"}
+		if _, err := db.Exec("INSERT INTO jobs(event_key,event,kind,conversation,motor,created,updated) VALUES(?,?,'request',?,'codex',1,1)", event.Key(e), base.JSON(e), event.Conversation(e)); err != nil {
 			t.Fatal(err)
 		}
 	}

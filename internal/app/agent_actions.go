@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -49,10 +50,10 @@ func followupBlocks(id int64) []Event {
 // Socket Mode hello for our app can supply the missing app identity.
 // Never extend this fallback to buttons, approvals or other interactions.
 func (w *slackWatcher) messageShortcut(ctx context.Context, p Event, socketApp string) bool {
-	if p.Str("type") != "message_action" || botAppID == "" || (socketApp != "" && socketApp != botAppID) {
+	if p.Str("type") != "message_action" || event.AppID == "" || (socketApp != "" && socketApp != event.AppID) {
 		return false
 	}
-	if _, present := p["api_app_id"]; !present && socketApp == botAppID {
+	if _, present := p["api_app_id"]; !present && socketApp == event.AppID {
 		p = maps.Clone(p)
 		p["api_app_id"] = socketApp
 	}
@@ -60,7 +61,7 @@ func (w *slackWatcher) messageShortcut(ctx context.Context, p Event, socketApp s
 }
 
 func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
-	if w.db == nil || botDM == "" || owner == "" || botAppID == "" || slackTeam == "" || obj(p["user"]).Str("id") != owner || obj(p["team"]).Str("id") != slackTeam || p.Str("api_app_id") != botAppID {
+	if w.db == nil || event.BotDM == "" || event.Owner == "" || event.AppID == "" || event.Team == "" || obj(p["user"]).Str("id") != event.Owner || obj(p["team"]).Str("id") != event.Team || p.Str("api_app_id") != event.AppID {
 		return false
 	}
 	var ts, text, thread, peerID, actionKey string
@@ -80,10 +81,10 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 		}
 		m := obj(p["message"])
 		ch := obj(p["channel"]).Str("id")
-		if text == "" || !slackID.MatchString(ch) || !menuStamp.MatchString(m.Str("ts")) || !menuStamp.MatchString(eventThread(m)) {
+		if text == "" || !event.SlackID.MatchString(ch) || !menuStamp.MatchString(m.Str("ts")) || !menuStamp.MatchString(event.Thread(m)) {
 			return false
 		}
-		source = Event{"channel": ch, "thread_ts": eventThread(m), "message_ts": m.Str("ts")}
+		source = Event{"channel": ch, "thread_ts": event.Thread(m), "message_ts": m.Str("ts")}
 	case "block_actions":
 		actions := base.Items(p["actions"])
 		if len(actions) != 1 {
@@ -106,7 +107,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 			}
 			text = map[string]string{"agent_pending": "pendências", "agent_settings": "ajuda", "agent_recent": "histórico recente"}[key]
 		} else {
-			if ownerButton(p) == nil || obj(p["channel"]).Str("id") != botDM || a.Str("block_id") != "agent:"+a.Str("value") {
+			if ownerButton(p) == nil || obj(p["channel"]).Str("id") != event.BotDM || a.Str("block_id") != "agent:"+a.Str("value") {
 				return false
 			}
 			id, err := strconv.ParseInt(a.Str("value"), 10, 64)
@@ -118,10 +119,10 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 				return false
 			}
 			original := base.Parse(raw)
-			if !slackOwnerRequest(original) || original.Str("channel") != botDM || original.Str("delivery_ts") != obj(p["container"]).Str("message_ts") {
+			if !event.FromOwner(original) || original.Str("channel") != event.BotDM || original.Str("delivery_ts") != obj(p["container"]).Str("message_ts") {
 				return false
 			}
-			thread = eventThread(original)
+			thread = event.Thread(original)
 			if key == "agent_up" || key == "agent_down" {
 				res, err := w.db.ExecContext(ctx, "INSERT INTO agent_feedback VALUES(?,?,?) ON CONFLICT(job) DO UPDATE SET rating=excluded.rating,stamp=excluded.stamp WHERE excluded.stamp>stamp", id, key, slack.Time(ts))
 				if err == nil {
@@ -134,7 +135,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 							return nil
 						})
 						go func() {
-							_, _ = w.api(ctx, "bot_token", "chat.postEphemeral", Event{"channel": botDM, "user": owner, "thread_ts": thread, "text": hint})
+							_, _ = w.api(ctx, "bot_token", "chat.postEphemeral", Event{"channel": event.BotDM, "user": event.Owner, "thread_ts": thread, "text": hint})
 						}()
 					}
 				}
@@ -166,7 +167,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 	}
 	go func() {
 		if thread == "" {
-			msg, err := w.api(ctx, "bot_token", "chat.postMessage", Event{"channel": botDM, "text": text, "client_msg_id": slack.MessageID("agent:" + actionKey)})
+			msg, err := w.api(ctx, "bot_token", "chat.postMessage", Event{"channel": event.BotDM, "text": text, "client_msg_id": slack.MessageID("agent:" + actionKey)})
 			if err != nil || !menuStamp.MatchString(msg.Str("ts")) {
 				log.Print("Slack: não foi possível confirmar abertura da DM do agente")
 				return
@@ -176,7 +177,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 				ts = thread
 			}
 		}
-		e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": ts, "thread_ts": thread, "text": text, "_menu_click": true}
+		e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": ts, "thread_ts": thread, "text": text, "_menu_click": true}
 		if source != nil {
 			e["_selected"] = source
 		}
@@ -191,7 +192,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 }
 
 func selectedHistory(ctx context.Context, api slack.Request, e Event) ([]Event, error) {
-	if !slackOwnerRequest(e) || e.Str("channel") != botDM {
+	if !event.FromOwner(e) || e.Str("channel") != event.BotDM {
 		return nil, nil
 	}
 	ref := obj(e["_selected"])
@@ -201,7 +202,7 @@ func selectedHistory(ctx context.Context, api slack.Request, e Event) ([]Event, 
 			return nil, nil
 		}
 		ref = obj(e["_screen"])
-		if doc := ref.Str("document"); slackID.MatchString(doc) {
+		if doc := ref.Str("document"); event.SlackID.MatchString(doc) {
 			if ref.Str("document_kind") == "list" {
 				page, err := api(ctx, "bot_token", "slackLists.items.list", Event{"list_id": doc, "limit": 20, "include_list": true})
 				if err != nil {
@@ -224,15 +225,15 @@ func selectedHistory(ctx context.Context, api slack.Request, e Event) ([]Event, 
 			e["files"] = append(base.Items(e["files"]), Event{"id": doc, "file_access": "check_file_info"})
 			return []Event{{"canvas_externo": doc, "nome": base.SafeText(file.Str("title"), 120)}}, nil
 		}
-		if ref.Str("channel") == botDM {
+		if ref.Str("channel") == event.BotDM {
 			return nil, nil
 		}
 	}
 	ch := ref.Str("channel")
-	if !slackID.MatchString(ch) {
+	if !event.SlackID.MatchString(ch) {
 		return nil, nil
 	}
-	source := Event{"kind": "request", "channel": ch, "user": owner}
+	source := Event{"kind": "request", "channel": ch, "user": event.Owner}
 	r := slackReader{api: api}
 	method := "conversations.history"
 	params := Event{"channel": ch, "limit": 6, "latest": e.Str("ts"), "inclusive": true}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
@@ -15,9 +16,9 @@ func TestReviewNoticeOwnerOnly(t *testing.T) {
 		channel, refusal, sentTo string
 		ephemeral, limited       bool
 	}{
-		"bot DM stays a normal message":      {channel: botDM, sentTo: botDM},
+		"bot DM stays a normal message":      {channel: event.BotDM, sentTo: event.BotDM},
 		"shared thread is owner only":        {channel: "COTHER", ephemeral: true},
-		"refusal falls back to the bot DM":   {channel: "COTHER", refusal: "user_not_in_channel", ephemeral: true, sentTo: botDM},
+		"refusal falls back to the bot DM":   {channel: "COTHER", refusal: "user_not_in_channel", ephemeral: true, sentTo: event.BotDM},
 		"rate limit keeps the notice queued": {channel: "COTHER", refusal: "ratelimited", ephemeral: true, limited: true},
 	} {
 		var asked Event
@@ -42,7 +43,7 @@ func TestReviewNoticeOwnerOnly(t *testing.T) {
 		if err != nil || (asked != nil) != c.ephemeral || got.RateLimited != c.limited || got.OK == c.limited {
 			t.Fatal(name, got, err, asked)
 		}
-		if c.ephemeral && (asked.Str("user") != owner || asked.Str("channel") != "COTHER" || asked.Str("thread_ts") != "1.2") {
+		if c.ephemeral && (asked.Str("user") != event.Owner || asked.Str("channel") != "COTHER" || asked.Str("thread_ts") != "1.2") {
 			t.Fatal(name, asked)
 		}
 		if c.sentTo == "" {

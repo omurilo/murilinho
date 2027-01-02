@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
@@ -36,7 +37,7 @@ func (f *slackFake) serve(t *testing.T, root string) *httptest.Server {
 			if f.refuse != "" {
 				reply = Event{"ok": false, "error": f.refuse}
 			} else {
-				f.history = append(f.history, Event{"user": botUser, "ts": slack.Stamp(time.Now()), "text": q.FormValue("text")})
+				f.history = append(f.history, Event{"user": event.BotUser, "ts": slack.Stamp(time.Now()), "text": q.FormValue("text")})
 			}
 			if f.drop {
 				w.WriteHeader(http.StatusBadGateway)

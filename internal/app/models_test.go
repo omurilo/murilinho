@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -67,9 +68,9 @@ func TestRunModel(t *testing.T) {
 
 // From the list to the button to the next request, for both engines.
 func TestModelSelection(t *testing.T) {
-	prevTeam, prevApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
+	prevTeam, prevApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	defer func() { event.Team, event.AppID = prevTeam, prevApp }()
 	for motor, pick := range map[string]string{"codex": "gpt-9-luna", "claude": "claude-opus-9-6"} {
 		for _, inThread := range []bool{false, true} {
 			t.Run(fmt.Sprint(motor, inThread), func(t *testing.T) {
@@ -87,14 +88,14 @@ func TestModelSelection(t *testing.T) {
 				id := int64(10)
 				send := func(text, thread string, extra Event) (int64, string) {
 					id++
-					e := Event{"kind": "request", "user": owner, "channel": botDM, "text": text, "ts": fmt.Sprintf("17770000%02d.000001", id)}
+					e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": text, "ts": fmt.Sprintf("17770000%02d.000001", id)}
 					if thread != "" {
 						e["thread_ts"] = thread
 					}
 					for k, v := range extra {
 						e[k] = v
 					}
-					if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending',?,1,1)", id, eventKey(e), base.JSON(e), eventConversation(e), motor); err != nil {
+					if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending',?,1,1)", id, event.Key(e), base.JSON(e), event.Conversation(e), motor); err != nil {
 						t.Fatal(err)
 					}
 					panelDo(t, db, func(tx *sql.Tx) error { return classify(tx, id, e, 1) })
@@ -143,7 +144,7 @@ func TestModelSelection(t *testing.T) {
 				}
 				button["action_ts"] = fmt.Sprintf("%.6f", store.Now())
 				payload := func(b Event) Event {
-					return Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM}, "message": Event{"ts": "1777000099.000001", "user": botUser}, "container": Event{"type": "message", "channel_id": botDM, "message_ts": "1777000099.000001"}, "actions": []Event{b}}
+					return Event{"type": "block_actions", "team": Event{"id": event.Team}, "api_app_id": event.AppID, "user": Event{"id": event.Owner}, "channel": Event{"id": event.BotDM}, "message": Event{"ts": "1777000099.000001", "user": event.BotUser}, "container": Event{"type": "message", "channel_id": event.BotDM, "message_ts": "1777000099.000001"}, "actions": []Event{b}}
 				}
 				forged := base.Parse(base.JSON(button))
 				forged["value"] = "modelo outro sempre"
@@ -180,7 +181,7 @@ func TestModelSelection(t *testing.T) {
 
 func TestModelAnswers(t *testing.T) {
 	db := fixture(t)
-	e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "1.1"}
+	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "1.1"}
 	panelDo(t, db, func(tx *sql.Tx) error {
 		if err := saveModels(tx, "codex", sampleCodex); err != nil {
 			return err
@@ -225,14 +226,14 @@ func TestSubagentModel(t *testing.T) {
 	r, id := Runtime{DB: db}, int64(20)
 	send := func(text, thread string, who Event) string {
 		id++
-		e := Event{"kind": "request", "user": owner, "channel": botDM, "text": text, "ts": fmt.Sprintf("17770000%02d.000001", id)}
+		e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": text, "ts": fmt.Sprintf("17770000%02d.000001", id)}
 		if thread != "" {
 			e["thread_ts"] = thread
 		}
 		for k, v := range who {
 			e[k] = v
 		}
-		if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending','claude',1,1)", id, eventKey(e), base.JSON(e), eventConversation(e)); err != nil {
+		if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(?,?,?,'request',?,'pending','claude',1,1)", id, event.Key(e), base.JSON(e), event.Conversation(e)); err != nil {
 			t.Fatal(err)
 		}
 		panelDo(t, db, func(tx *sql.Tx) error { return classify(tx, id, e, 1) })
@@ -251,7 +252,7 @@ func TestSubagentModel(t *testing.T) {
 		return body
 	}
 	const topic = "1776000000.000001"
-	here := eventConversation(Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1", "thread_ts": topic})
+	here := event.Conversation(Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "9.1", "thread_ts": topic})
 	is := func(step, inTopic, elsewhere string) {
 		t.Helper()
 		if a, b := subagentModel(db, here, "claude"), subagentModel(db, "outra", "claude"); a != inTopic || b != elsewhere || subagentModel(db, here, "codex") != "" {

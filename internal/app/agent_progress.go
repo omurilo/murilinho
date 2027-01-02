@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
@@ -20,7 +21,7 @@ func (w *slackWatcher) stopAgent(m Event) {
 	_, _ = w.db.Exec(`INSERT OR IGNORE INTO agent_stops SELECT r.id,? FROM job_runs r JOIN jobs j ON j.id=r.job_id
  WHERE j.conversation=? AND j.kind='request' AND json_extract(j.event,'$.user')=? AND r.started<=? AND r.finished IS NULL AND j.status='running'
  AND NOT EXISTS(SELECT 1 FROM parallel_jobs WHERE job_id=j.id AND state IN ('parallel','consult'))
- AND NOT EXISTS(SELECT 1 FROM go_background WHERE job_id=j.id)`, stamp, botDM+":"+ts, owner, stamp)
+ AND NOT EXISTS(SELECT 1 FROM go_background WHERE job_id=j.id)`, stamp, event.BotDM+":"+ts, event.Owner, stamp)
 }
 
 // Job stages can include command arguments. Only display known labels.
@@ -66,10 +67,10 @@ func (r Runtime) agentCard(id, run int64, steps int, conversation, stage string)
 // One session per foreground DM thread. The durable stop request follows a
 // running worker across controller handover, even while it awaits approval.
 func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, cancel context.CancelFunc) func() {
-	if !slackOwnerRequest(e) || e.Str("channel") != botDM || j.Background || j.Parallel || !menuStamp.MatchString(eventThread(e)) || botAppID == "" {
+	if !event.FromOwner(e) || e.Str("channel") != event.BotDM || j.Background || j.Parallel || !menuStamp.MatchString(event.Thread(e)) || event.AppID == "" {
 		return func() {}
 	}
-	session := Event{"channel_id": botDM, "thread_ts": eventThread(e)}
+	session := Event{"channel_id": event.BotDM, "thread_ts": event.Thread(e)}
 	done := make(chan struct{})
 	closed := make(chan struct{})
 	go func() {
@@ -91,8 +92,8 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 	}()
 	uiDone := make(chan struct{})
 	title := base.SafeText(e.Str("text"), 65)
-	root := eventThread(e) == e.Str("ts")
-	conversation := eventConversation(e)
+	root := event.Thread(e) == e.Str("ts")
+	conversation := event.Conversation(e)
 	go func() {
 		defer close(uiDone)
 		call := func(method string, params Event) Event {
@@ -117,12 +118,12 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 						title = base.SafeText(generated, 65)
 					}
 					if title != "" {
-						call("agents.sessions.rename", Event{"channel_id": botDM, "thread_ts": session["thread_ts"], "title": title})
+						call("agents.sessions.rename", Event{"channel_id": event.BotDM, "thread_ts": session["thread_ts"], "title": title})
 					}
 				}
 				if ts != "" {
 					// The controller delivers the durable answer or review notice separately.
-					call("chat.delete", Event{"channel": botDM, "ts": ts})
+					call("chat.delete", Event{"channel": event.BotDM, "ts": ts})
 				}
 				return
 			case <-tick.C:
@@ -136,7 +137,7 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 					continue
 				}
 				last = base.JSON(plan)
-				params := Event{"channel": botDM, "text": stage, "blocks": []Event{plan}}
+				params := Event{"channel": event.BotDM, "text": stage, "blocks": []Event{plan}}
 				if ts == "" {
 					params["thread_ts"] = session["thread_ts"]
 					ts = call("chat.postMessage", params).Str("ts")

@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/store"
 )
 
@@ -107,9 +108,9 @@ func (r Runtime) completeQuota(ctx context.Context, read limitReader) error {
 		return err
 	}
 	body := "Consulte a cota na DM do bot."
-	if e, ok := parseEvent([]byte(raw)); ok && slackOwnerRequest(e) && ownerHome(e.Str("channel")) {
+	if e, ok := event.Parse([]byte(raw)); ok && event.FromOwner(e) && event.OwnerHome(e.Str("channel")) {
 		motor := ""
-		if _, m := matchCommand(strings.ToLower(strings.TrimSpace(prefix.ReplaceAllString(strings.TrimSpace(e.Str("text")), "")))); len(m) > 1 {
+		if _, m := matchCommand(strings.ToLower(strings.TrimSpace(event.LeadingMention.ReplaceAllString(strings.TrimSpace(e.Str("text")), "")))); len(m) > 1 {
 			motor = m[1]
 		}
 		body, err = quotaStatus(ctx, r.DB, r.Root, motor, read)

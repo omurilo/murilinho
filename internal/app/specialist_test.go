@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/works"
 )
 
@@ -27,7 +28,7 @@ func deskFixture(t *testing.T) *deskCase {
 }
 
 func (c *deskCase) desk() *works.Desk {
-	return &works.Desk{DB: c.db, Root: c.root, Job: c.job, Conversation: eventConversation(c.e), Requester: c.e.Str("user"), Reminder: c.e.Has("_reminder")}
+	return &works.Desk{DB: c.db, Root: c.root, Job: c.job, Conversation: event.Conversation(c.e), Requester: c.e.Str("user"), Reminder: c.e.Has("_reminder")}
 }
 
 // does expects the tool to work and returns its answer; refuses expects not.
@@ -133,7 +134,7 @@ func TestSettle(t *testing.T) {
 				}
 				return "s1", tc.second, map[string]int{"output_tokens": 3}, tc.fail
 			}
-			out, err := r.perform(context.Background(), Job{ID: 1, Motor: "claude", Conversation: eventConversation(c.e), Events: []Event{c.e}})
+			out, err := r.perform(context.Background(), Job{ID: 1, Motor: "claude", Conversation: event.Conversation(c.e), Events: []Event{c.e}})
 			if err != nil || calls != 2 || !strings.HasPrefix(out, tc.want+"\n\n_Operador · 1 de 4, planejar") {
 				t.Fatal(calls, out, err)
 			}
@@ -152,8 +153,8 @@ func TestSettle(t *testing.T) {
 func TestQuestionLeavesWorkAlone(t *testing.T) {
 	c := deskFixture(t)
 	c.does(works.ToolOpen, Event{"especialista": "operador", "titulo": "Subir"})
-	e := Event{"kind": "request", "user": owner, "channel": botDM, "text": "que horas são?", "ts": "2", "thread_ts": eventThread(c.e)}
-	if _, err := c.db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(2,'k2',?,'request',?,'running','claude',1,1)", base.JSON(e), eventConversation(e)); err != nil {
+	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": "que horas são?", "ts": "2", "thread_ts": event.Thread(c.e)}
+	if _, err := c.db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(2,'k2',?,'request',?,'running','claude',1,1)", base.JSON(e), event.Conversation(e)); err != nil {
 		t.Fatal(err)
 	}
 	calls := 0
@@ -165,7 +166,7 @@ func TestQuestionLeavesWorkAlone(t *testing.T) {
 		}
 		return "s1", "dez e meia", nil, nil
 	}
-	if out, err := r.perform(context.Background(), Job{ID: 2, Motor: "claude", Conversation: eventConversation(e), Events: []Event{e}}); err != nil || calls != 1 || out != "dez e meia" {
+	if out, err := r.perform(context.Background(), Job{ID: 2, Motor: "claude", Conversation: event.Conversation(e), Events: []Event{e}}); err != nil || calls != 1 || out != "dez e meia" {
 		t.Fatal(calls, out, err)
 	}
 }
@@ -177,7 +178,7 @@ func TestWorkCard(t *testing.T) {
 	if _, err := c.db.Exec("INSERT INTO execution_steps(job_id,run_id,provider_id,tool,operation,status,first_seen,updated) VALUES(1,1,'a','tool_use','Bash','running',1,1)"); err != nil {
 		t.Fatal(err)
 	}
-	plan, _ := (Runtime{DB: c.db, Root: c.root}).agentCard(1, 1, 1, eventConversation(c.e), "Executando IA")
+	plan, _ := (Runtime{DB: c.db, Root: c.root}).agentCard(1, 1, 1, event.Conversation(c.e), "Executando IA")
 	tasks := base.Items(plan["tasks"])
 	if !strings.HasPrefix(plan.Str("title"), "Operador · Subir a loja") || len(tasks) != 4 || tasks[0].Str("status") != "complete" || tasks[1].Str("status") != "in_progress" || tasks[2].Str("status") != "pending" {
 		t.Fatal(plan)

@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/works"
 )
 
@@ -24,17 +25,17 @@ func (a *attempt) desk() *works.Desk {
 	switch {
 	case who.build:
 		access = capBuild
-	case who.guest || ownerPresent(a.e):
+	case who.guest || event.OwnerPresent(a.e):
 		// Someone else with the owner watching gets no more than a reader.
 		access = capRead
 	}
 	return &works.Desk{
 		DB: a.r.DB, Root: a.r.Root, Job: j.ID, Access: access, ReadPull: readPull,
-		Conversation: eventConversation(a.e), Requester: a.e.Str("user"), Reminder: a.e.Has("_reminder"),
+		Conversation: event.Conversation(a.e), Requester: a.e.Str("user"), Reminder: a.e.Has("_reminder"),
 		Planner: func() bool {
 			var model string
 			_ = a.r.DB.QueryRow("SELECT coalesce(model,'') FROM jobs WHERE id=?", j.ID).Scan(&model)
-			return a.planned(model, eventConversation(a.e))
+			return a.planned(model, event.Conversation(a.e))
 		},
 	}
 }
@@ -118,7 +119,7 @@ func (a *attempt) workFooter() string {
 	if a.works == nil {
 		return ""
 	}
-	w := works.Led(a.r.DB, eventConversation(a.e), a.e.Str("user"), a.j.ID)
+	w := works.Led(a.r.DB, event.Conversation(a.e), a.e.Str("user"), a.j.ID)
 	if w == nil {
 		return ""
 	}
@@ -127,5 +128,5 @@ func (a *attempt) workFooter() string {
 
 func specialistCommand(tx *sql.Tx, root string, id int64, e Event, name string) (string, error) {
 	inThread := e.Str("thread_ts") != "" && e.Str("thread_ts") != e.Str("ts")
-	return works.Command(tx, root, eventConversation(e), e.Str("user"), id, inThread, name)
+	return works.Command(tx, root, event.Conversation(e), e.Str("user"), id, inThread, name)
 }

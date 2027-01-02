@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
@@ -37,9 +38,9 @@ func releaseTalk(tx *sql.Tx, conversation string) error {
 }
 
 func talkCommand(tx *sql.Tx, id int64, e Event, v string) (string, error) {
-	key := eventConversation(e)
+	key := event.Conversation(e)
 	if v == "conversa" || v == "cluster" || v == "encerrar" {
-		if !slackOwnerRequest(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
+		if !event.FromOwner(e) || !event.OwnerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
 		if e.Str("thread_ts") == "" {

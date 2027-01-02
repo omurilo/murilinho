@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -76,10 +77,10 @@ func TestSettleApprovals(t *testing.T) {
 	db, dir, _ := panelFixture(t)
 	r := Runtime{Root: dir, DB: db}
 	add := func(aid int64, status, source string) {
-		if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(?,1,'{}',?,?,?,?,?,?)", aid, nativeScope, status, store.Now(), store.Now()+60, owner, source); err != nil {
+		if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(?,1,'{}',?,?,?,?,?,?)", aid, nativeScope, status, store.Now(), store.Now()+60, event.Owner, source); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,created,updated,kind) VALUES('notice:approval:'||?,?,'done',1,1,'system_notice')", aid, base.JSON(Event{"channel": botDM, "thread_ts": "1.1", "delivery_ts": "9." + string(rune('0'+aid)), "approval_id": aid, "approval_job": 1, "_tidy": true})); err != nil {
+		if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,created,updated,kind) VALUES('notice:approval:'||?,?,'done',1,1,'system_notice')", aid, base.JSON(Event{"channel": event.BotDM, "thread_ts": "1.1", "delivery_ts": "9." + string(rune('0'+aid)), "approval_id": aid, "approval_job": 1, "_tidy": true})); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -152,13 +153,13 @@ func TestReleaseAnswersPendingApproval(t *testing.T) {
 func TestApprovalPointer(t *testing.T) {
 	db, dir, _ := panelFixture(t)
 	r := Runtime{Root: dir, DB: db}
-	if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,created,updated,kind) VALUES('notice:approval:5',?,'done',?,1,'system_notice')", base.JSON(Event{"channel": botDM, "delivery_ts": "9.1", "approval_job": 1}), store.Now()); err != nil {
+	if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,created,updated,kind) VALUES('notice:approval:5',?,'done',?,1,'system_notice')", base.JSON(Event{"channel": event.BotDM, "delivery_ts": "9.1", "approval_job": 1}), store.Now()); err != nil {
 		t.Fatal(err)
 	}
 	var calls []string
 	r.point(context.Background(), func(_ context.Context, _, method string, p map[string]any) (Event, error) {
 		calls = append(calls, method)
-		if method == "chat.postEphemeral" && (p["user"] != owner || p["channel"] != "C0OUTRO0001" || p["thread_ts"] != "3.1" || strings.Contains(Event(p).Str("text"), "comando")) {
+		if method == "chat.postEphemeral" && (p["user"] != event.Owner || p["channel"] != "C0OUTRO0001" || p["thread_ts"] != "3.1" || strings.Contains(Event(p).Str("text"), "comando")) {
 			t.Error(p)
 		}
 		return Event{"ok": true, "permalink": "https://x.slack.com/a"}, nil
@@ -172,7 +173,7 @@ func TestWaitGuidance(t *testing.T) {
 	r := Runtime{Root: t.TempDir()}
 	for _, motor := range []string{"claude", "codex"} {
 		for _, mode := range []string{"normal", "background", "readonly", "resume"} {
-			j := Job{Motor: motor, Events: []Event{{"kind": "request", "user": owner}}, Background: mode == "background"}
+			j := Job{Motor: motor, Events: []Event{{"kind": "request", "user": event.Owner}}, Background: mode == "background"}
 			if mode == "resume" {
 				j.Reason = "resume"
 			}

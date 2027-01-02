@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 )
 
 type commandSpec struct {
@@ -174,7 +175,7 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 	}
 	original := base.Parse(raw)
 	ts := base.Map(p["container"]).Str("message_ts")
-	if !slackOwnerRequest(original) || original.Str("channel") != base.Map(p["channel"]).Str("id") || original.Str("delivery_ts") != ts || eventThread(original) == "" {
+	if !event.FromOwner(original) || original.Str("channel") != base.Map(p["channel"]).Str("id") || original.Str("delivery_ts") != ts || event.Thread(original) == "" {
 		return nil
 	}
 	if parts[0] == "models" {
@@ -182,7 +183,7 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 			return nil
 		}
 	}
-	out := Event{"kind": "request", "channel": original.Str("channel"), "user": owner, "thread_ts": eventThread(original), "ts": a.Str("action_ts"), "text": cmd, "_menu_click": id}
+	out := Event{"kind": "request", "channel": original.Str("channel"), "user": event.Owner, "thread_ts": event.Thread(original), "ts": a.Str("action_ts"), "text": cmd, "_menu_click": id}
 	if original.Str("thread_ts") == "" || original.Str("thread_ts") == original.Str("ts") {
 		out["_menu_root"] = true
 	}

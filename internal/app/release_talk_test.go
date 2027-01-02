@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
@@ -76,24 +77,24 @@ func TestReleasedRequestMentionsToken(t *testing.T) {
 
 func TestTalkCommandAndButton(t *testing.T) {
 	db, _, _ := panelFixture(t)
-	e := Event{"kind": "request", "user": owner, "channel": botDM, "text": "liberar conversa", "ts": "9.1", "thread_ts": "1"}
+	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": "liberar conversa", "ts": "9.1", "thread_ts": "1"}
 	say := func(e Event, v string) (out string) {
 		panelDo(t, db, func(tx *sql.Tx) (err error) { out, err = talkCommand(tx, 1, e, v); return })
 		return
 	}
-	if out := say(Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1"}, "conversa"); !strings.Contains(out, "thread") {
+	if out := say(Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "9.1"}, "conversa"); !strings.Contains(out, "thread") {
 		t.Fatal(out)
 	}
 	for _, k := range []string{"edited", "files", "bot_id"} {
-		bad := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1", "thread_ts": "1", k: "x"}
-		if say(bad, "conversa"); talkUntil(db, eventConversation(e)) != 0 {
+		bad := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "9.1", "thread_ts": "1", k: "x"}
+		if say(bad, "conversa"); talkUntil(db, event.Conversation(e)) != 0 {
 			t.Fatal("released by", k)
 		}
 	}
-	if out := say(e, "conversa"); !strings.Contains(out, "daqui para frente") || talkUntil(db, eventConversation(e)) == 0 || !strings.Contains(say(e, "status"), "está liberada") {
+	if out := say(e, "conversa"); !strings.Contains(out, "daqui para frente") || talkUntil(db, event.Conversation(e)) == 0 || !strings.Contains(say(e, "status"), "está liberada") {
 		t.Fatal(out)
 	}
-	if say(e, "encerrar"); talkUntil(db, eventConversation(e)) != 0 {
+	if say(e, "encerrar"); talkUntil(db, event.Conversation(e)) != 0 {
 		t.Fatal("not ended")
 	}
 	for text, want := range map[string]string{"liberar conversa": "talk", "liberar encerrar": "talk", "liberação status": "talk", "liberar": "talk", "liberar acesso do joão": "", "libera o deploy": ""} {
@@ -147,23 +148,23 @@ func TestDecideTalk(t *testing.T) {
 
 func TestTalkClusterCommand(t *testing.T) {
 	db, _, _ := panelFixture(t)
-	e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1", "thread_ts": "1"}
+	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "9.1", "thread_ts": "1"}
 	say := func(v string) (out string) {
 		panelDo(t, db, func(tx *sql.Tx) (err error) { out, err = talkCommand(tx, 1, e, v); return })
 		return
 	}
-	if say("cluster"); clusterReleased(db, eventConversation(e)) {
+	if say("cluster"); clusterReleased(db, event.Conversation(e)) {
 		t.Fatal("before the conversation")
 	}
 	say("conversa")
-	if clusterReleased(db, eventConversation(e)) {
+	if clusterReleased(db, event.Conversation(e)) {
 		t.Fatal("not asked for")
 	}
-	if out := say("cluster"); !clusterReleased(db, eventConversation(e)) || !strings.Contains(say("status"), "cluster") {
+	if out := say("cluster"); !clusterReleased(db, event.Conversation(e)) || !strings.Contains(say("status"), "cluster") {
 		t.Fatal(out)
 	}
 	say("encerrar")
-	if say("conversa"); clusterReleased(db, eventConversation(e)) {
+	if say("conversa"); clusterReleased(db, event.Conversation(e)) {
 		t.Fatal("survived the end")
 	}
 }

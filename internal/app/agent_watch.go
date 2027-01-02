@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -39,7 +40,7 @@ func watchCommand(tx *sql.Tx, id int64, e Event, text string) (string, error) {
 	}
 	if m := watchPR.FindStringSubmatch(text); m != nil {
 		now := store.Now()
-		_, err := tx.Exec("INSERT INTO agent_watches(job,url,thread,next,expires) VALUES(?,?,?,?,?)", id, m[1], eventThread(e), now, now+86400)
+		_, err := tx.Exec("INSERT INTO agent_watches(job,url,thread,next,expires) VALUES(?,?,?,?,?)", id, m[1], event.Thread(e), now, now+86400)
 		return fmt.Sprintf("Acompanhamento #%d por até 24 h. Aviso aqui sobre CI e pedidos de alteração. Para encerrar, use parar acompanhamento #%d.", id, id), err
 	}
 	if strings.HasPrefix(strings.ToLower(text), "acompanhar pr ") {
@@ -122,9 +123,9 @@ func (r Runtime) checkPR(ctx context.Context, read func(context.Context, string)
 		if n, _ := res.RowsAffected(); n == 0 || state == last {
 			return nil
 		}
-		event := Event{"channel": botDM, "kind": "system_notice", "ts": slack.Stamp(time.Now()), "thread_ts": thread}
+		entry := Event{"channel": event.BotDM, "kind": "system_notice", "ts": slack.Stamp(time.Now()), "thread_ts": thread}
 		key := fmt.Sprintf("notice:watch:%d:%d", job, rev)
-		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, base.JSON(event), fmt.Sprintf("#%d · %s\n%s", job, state, url), now, now, key)
+		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, base.JSON(entry), fmt.Sprintf("#%d · %s\n%s", job, state, url), now, now, key)
 		return err
 	})
 }
@@ -134,7 +135,7 @@ func (r Runtime) checkPR(ctx context.Context, read func(context.Context, string)
 // notification commit together. Do not call a provider to poll Slack.
 func watchSelected(tx *sql.Tx, id int64, e Event) (string, error) {
 	source := obj(e["_selected"])
-	if !slackOwnerRequest(e) || e.Str("channel") != botDM || !slackID.MatchString(source.Str("channel")) || !menuStamp.MatchString(source.Str("thread_ts")) || !menuStamp.MatchString(eventThread(e)) {
+	if !event.FromOwner(e) || e.Str("channel") != event.BotDM || !event.SlackID.MatchString(source.Str("channel")) || !menuStamp.MatchString(source.Str("thread_ts")) || !menuStamp.MatchString(event.Thread(e)) {
 		return "Selecione uma mensagem na conversa que deseja acompanhar.", nil
 	}
 	return registerConversation(tx, id, e, source.Str("channel"), source.Str("thread_ts"))
@@ -191,8 +192,8 @@ func (r Runtime) checkConversation(ctx context.Context, api slack.Request) error
 			return nil
 		}
 		key := fmt.Sprintf("notice:thread-watch:%d:%d", job, rev)
-		event := Event{"channel": botDM, "kind": "system_notice", "ts": slack.Stamp(time.Now()), "thread_ts": dest}
-		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, base.JSON(event), fmt.Sprintf("#%d · %s", job, body), now, now, key)
+		entry := Event{"channel": event.BotDM, "kind": "system_notice", "ts": slack.Stamp(time.Now()), "thread_ts": dest}
+		_, err = tx.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", key, base.JSON(entry), fmt.Sprintf("#%d · %s", job, body), now, now, key)
 		return err
 	})
 }

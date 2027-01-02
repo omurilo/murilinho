@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -30,7 +31,7 @@ func accessSend(t *testing.T, db *sql.DB, e Event) string {
 	return out
 }
 func ownerSays(text string) Event {
-	return Event{"kind": "request", "user": owner, "channel": botDM, "ts": "5", "text": text}
+	return Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "5", "text": text}
 }
 
 func TestAccessCommand(t *testing.T) {
@@ -51,7 +52,7 @@ func TestAccessCommand(t *testing.T) {
 	self := guest(reader, "acesso dar <@ureader> leitura")
 	for _, e := range []Event{elsewhere, edited, other, self, ownerSays("acesso dar <@uowner> leitura"), ownerSays("acesso dar <@ureader> admin")} {
 		accessSend(t, db, e)
-		if holds(db, reader, capRead) || holds(db, owner, capRead) {
+		if holds(db, reader, capRead) || holds(db, event.Owner, capRead) {
 			t.Fatal("granted", e)
 		}
 	}
@@ -117,9 +118,9 @@ func TestReaderMayApprove(t *testing.T) {
 }
 
 func TestReaderApproval(t *testing.T) {
-	prevTeam, prevApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
+	prevTeam, prevApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	defer func() { event.Team, event.AppID = prevTeam, prevApp }()
 	const room, ts = "C0OUTRO0001", "1777000000.000001"
 	for _, name := range []string{"consult", "change", "stranger", "revoked", "no-access"} {
 		t.Run(name, func(t *testing.T) {
@@ -156,7 +157,7 @@ func TestReaderApproval(t *testing.T) {
 			}
 			place, buttons := room, 2
 			if name == "change" {
-				place, buttons = botDM, 3
+				place, buttons = event.BotDM, 3
 			}
 			var grant Event
 			ok, err := deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
@@ -172,7 +173,7 @@ func TestReaderApproval(t *testing.T) {
 				t.Fatal("delivery", err)
 			}
 			click := func(user string, button Event) Event {
-				return nativeClick(ctx, db, Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": user}, "channel": Event{"id": place}, "message": Event{"ts": ts, "user": botUser}, "container": Event{"type": "message", "channel_id": place, "message_ts": ts}, "actions": []Event{button}})
+				return nativeClick(ctx, db, Event{"type": "block_actions", "team": Event{"id": event.Team}, "api_app_id": event.AppID, "user": Event{"id": user}, "channel": Event{"id": place}, "message": Event{"ts": ts, "user": event.BotUser}, "container": Event{"type": "message", "channel_id": place, "message_ts": ts}, "actions": []Event{button}})
 			}
 			whole := base.Parse(base.JSON(grant))
 			whole["action_id"] = "approval_run"
@@ -186,7 +187,7 @@ func TestReaderApproval(t *testing.T) {
 				if click(reader, grant) != nil {
 					t.Fatal("reader approved a change")
 				}
-				actor = owner
+				actor = event.Owner
 			case "stranger":
 				cancel()
 				if <-done {

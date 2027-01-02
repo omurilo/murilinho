@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -37,7 +38,7 @@ func homeView(ctx context.Context, db *sql.DB, root string, read limitReader) (E
 		summary := fmt.Sprintf("%d/%d em execução   ·   %d na fila   ·   %d em revisão   ·   %d aprovações pendentes",
 			s.Counts["running"], s.Workers, s.Counts["pending"]+s.Counts["retry_wait"], s.Counts["needs_review"], approvals)
 		blocks = []Event{
-			heading(agentName + " · " + s.Motor), section(summary),
+			heading(event.BotName + " · " + s.Motor), section(summary),
 			{"type": "actions", "elements": []Event{
 				agentButton("refresh", "Atualizar", "home"), agentButton("pending", "Pendências", "home"),
 				agentButton("settings", "Configurações", "home"), agentButton("recent", "Histórico", "home"),
@@ -52,7 +53,7 @@ func homeView(ctx context.Context, db *sql.DB, root string, read limitReader) (E
 		rows, err := tx.QueryContext(ctx, `SELECT j.id,j.status,j.event,coalesce((SELECT stage FROM job_runs WHERE job_id=j.id ORDER BY id DESC LIMIT 1),'')
  FROM jobs j WHERE kind='request' AND json_extract(event,'$.channel')=? AND json_extract(event,'$.user')=?
  AND status IN ('running','needs_review','pending','retry_wait','done') AND parent_id IS NULL
- ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'pending' THEN 1 WHEN 'retry_wait' THEN 2 WHEN 'needs_review' THEN 3 ELSE 4 END,id DESC LIMIT 12`, botDM, owner)
+ ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'pending' THEN 1 WHEN 'retry_wait' THEN 2 WHEN 'needs_review' THEN 3 ELSE 4 END,id DESC LIMIT 12`, event.BotDM, event.Owner)
 		if err != nil {
 			return err
 		}
@@ -65,7 +66,7 @@ func homeView(ctx context.Context, db *sql.DB, root string, read limitReader) (E
 				return err
 			}
 			e := base.Parse(raw)
-			if !slackOwnerRequest(e) || !menuStamp.MatchString(eventThread(e)) {
+			if !event.FromOwner(e) || !menuStamp.MatchString(event.Thread(e)) {
 				continue
 			}
 			label := map[string]string{"running": "Em execução", "needs_review": "Revisar", "pending": "Na fila", "retry_wait": "Aguardando cota", "done": "Concluído"}[state]
@@ -73,7 +74,7 @@ func homeView(ctx context.Context, db *sql.DB, root string, read limitReader) (E
 				label += " · " + agentStage(stage)
 			}
 			row := section(fmt.Sprintf("#%d · %s\n%s", id, label, base.SafeText(e.Str("text"), 96)))
-			row["accessory"] = Event{"type": "button", "action_id": fmt.Sprintf("thread_%d", id), "text": plain("Abrir"), "url": "https://slack.com/archives/" + botDM + "/p" + strings.ReplaceAll(eventThread(e), ".", "")}
+			row["accessory"] = Event{"type": "button", "action_id": fmt.Sprintf("thread_%d", id), "text": plain("Abrir"), "url": "https://slack.com/archives/" + event.BotDM + "/p" + strings.ReplaceAll(event.Thread(e), ".", "")}
 			blocks = append(blocks, row)
 		}
 		return rows.Err()
@@ -87,20 +88,20 @@ func (w *slackWatcher) publishHome(ctx context.Context) {
 	}
 	defer w.publishing.Store(false)
 	if v, err := homeView(ctx, w.db, w.root, engine.ReadLimits); err == nil {
-		_, _ = w.api(ctx, "bot_token", "views.publish", Event{"user_id": owner, "view": v})
+		_, _ = w.api(ctx, "bot_token", "views.publish", Event{"user_id": event.Owner, "view": v})
 	}
 }
 
 func screenContext(raw any) Event {
 	out := Event{}
 	for _, entity := range base.Items(obj(raw)["entities"]) {
-		if team := entity.Str("team_id"); team != "" && team != slackTeam {
+		if team := entity.Str("team_id"); team != "" && team != event.Team {
 			continue
 		}
 		v := entity.Str("value")
 		switch entity.Str("type") {
 		case "slack#/types/channel_id":
-			if slackID.MatchString(v) && !out.Has("channel") {
+			if event.SlackID.MatchString(v) && !out.Has("channel") {
 				out["channel"] = v
 			}
 		case "slack#/types/thread_ts", "slack#/types/message_ts":
@@ -109,11 +110,11 @@ func screenContext(raw any) Event {
 			}
 		case "slack#/types/thread", "slack#/types/message":
 			ref := obj(entity["value"])
-			if ch, ts := ref.Str("channel_id"), ref.Str("thread_ts"); slackID.MatchString(ch) && menuStamp.MatchString(ts) {
+			if ch, ts := ref.Str("channel_id"), ref.Str("thread_ts"); event.SlackID.MatchString(ch) && menuStamp.MatchString(ts) {
 				return Event{"channel": ch, "thread_ts": ts}
 			}
 		case "slack#/types/canvas_id", "slack#/types/list_id":
-			if slackID.MatchString(v) {
+			if event.SlackID.MatchString(v) {
 				out["document"] = v
 				out["document_kind"] = strings.TrimSuffix(strings.TrimPrefix(entity.Str("type"), "slack#/types/"), "_id")
 			}
@@ -123,24 +124,24 @@ func screenContext(raw any) Event {
 }
 
 func (w *slackWatcher) agentEvent(ctx context.Context, p Event) {
-	if slackTeam == "" || botAppID == "" || owner == "" || botDM == "" || p.Str("team_id") != slackTeam || p.Str("api_app_id") != botAppID {
+	if event.Team == "" || event.AppID == "" || event.Owner == "" || event.BotDM == "" || p.Str("team_id") != event.Team || p.Str("api_app_id") != event.AppID {
 		return
 	}
 	m := obj(p["event"])
 	if m.Str("type") == "app_context_changed" && m.Str("user") == "" {
 		for _, authorization := range base.Items(p["authorizations"]) {
-			if authorization.Str("user_id") == owner && authorization.Str("team_id") == slackTeam && authorization["is_bot"] == false {
+			if authorization.Str("user_id") == event.Owner && authorization.Str("team_id") == event.Team && authorization["is_bot"] == false {
 				go w.suggest(ctx, screenContext(m["context"]))
 				return
 			}
 		}
 	}
-	if m.Str("user") != owner {
+	if m.Str("user") != event.Owner {
 		return
 	}
 	switch m.Str("type") {
 	case "agent_session_stopped":
-		if m.Str("channel") == botDM {
+		if m.Str("channel") == event.BotDM {
 			w.stopAgent(m)
 		}
 	case "app_home_opened":
@@ -159,7 +160,7 @@ func (w *slackWatcher) agentEvent(ctx context.Context, p Event) {
 }
 func (w *slackWatcher) suggest(ctx context.Context, screen Event) {
 	texts := []string{"fila status", "cota status", "pendências", "ajuda"}
-	if ch := screen.Str("channel"); ch != "" && ch != botDM {
+	if ch := screen.Str("channel"); ch != "" && ch != event.BotDM {
 		texts = []string{"Resuma a conversa aberta", "Liste pendências da conversa aberta", "Analise o suporte aberto", "Prepare uma resposta para a conversa aberta sem enviar"}
 		if strings.HasPrefix(ch, "D") {
 			texts = texts[:2]
@@ -169,7 +170,7 @@ func (w *slackWatcher) suggest(ctx context.Context, screen Event) {
 	if screen.Has("document") {
 		name := map[string]string{"list": "lista aberta", "canvas": "canvas aberto"}[screen.Str("document_kind")]
 		texts = []string{"Resuma " + name, "Liste decisões e responsáveis neste documento aberto", "Identifique pendências neste documento aberto"}
-	} else if ch := screen.Str("channel"); ch != "" && ch != botDM && !strings.HasPrefix(ch, "D") {
+	} else if ch := screen.Str("channel"); ch != "" && ch != event.BotDM && !strings.HasPrefix(ch, "D") {
 		if info, err := w.api(ctx, "bot_token", "conversations.info", Event{"channel": ch}); err == nil {
 			channel := obj(info["channel"])
 			subject := strings.ToLower(channel.Str("name") + " " + obj(channel["purpose"]).Str("value"))
@@ -187,7 +188,7 @@ func (w *slackWatcher) suggest(ctx context.Context, screen Event) {
 	for _, s := range texts {
 		prompts = append(prompts, Event{"title": s, "message": s})
 	}
-	_, _ = w.api(ctx, "bot_token", "assistant.threads.setSuggestedPrompts", Event{"channel_id": botDM, "prompts": prompts})
+	_, _ = w.api(ctx, "bot_token", "assistant.threads.setSuggestedPrompts", Event{"channel_id": event.BotDM, "prompts": prompts})
 }
 
 // Refresh recently opened views only when the queue or a decision changes.
@@ -216,7 +217,7 @@ func (w *slackWatcher) homeLoop(ctx context.Context) {
 func homeApprovals(tx *sql.Tx) ([]Event, error) {
 	rows, err := tx.Query(`SELECT a.id,a.job_id,coalesce(n.response,''),coalesce(json_extract(n.event,'$.delivery_ts'),'') FROM task_authorizations a JOIN jobs n ON n.event_key='notice:approval:'||a.id
  WHERE n.status='done' AND a.status='pending' AND a.scope=? AND a.actor=? AND a.expires_at>? AND n.kind='system_notice' AND json_extract(n.event,'$.approval_view.cut') IS NULL AND json_extract(n.event,'$.channel')=? AND json_extract(n.event,'$.approval_job')=a.job_id
- ORDER BY a.expires_at LIMIT 5`, nativeScope, owner, store.Now(), botDM)
+ ORDER BY a.expires_at LIMIT 5`, nativeScope, event.Owner, store.Now(), event.BotDM)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +236,7 @@ func homeApprovals(tx *sql.Tx) ([]Event, error) {
 			blocks = append(blocks, heading("Aguardando sua decisão"))
 		}
 		row := section(fmt.Sprintf("#%d · aprovação %d", job, id))
-		row["accessory"] = Event{"type": "button", "action_id": fmt.Sprintf("open_%d", id), "text": plain("Ver pedido"), "url": "https://slack.com/archives/" + botDM + "/p" + strings.ReplaceAll(ts, ".", "")}
+		row["accessory"] = Event{"type": "button", "action_id": fmt.Sprintf("open_%d", id), "text": plain("Ver pedido"), "url": "https://slack.com/archives/" + event.BotDM + "/p" + strings.ReplaceAll(ts, ".", "")}
 		blocks = append(blocks, row)
 		if len([]rune(body)) > 2600 || body == "" || base.Sensitive.MatchString(body) {
 			continue
@@ -272,11 +273,11 @@ func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
 		err := tx.QueryRowContext(ctx, `SELECT a.id,a.job_id,a.provider_run_id FROM task_authorizations a JOIN jobs n ON n.event_key='notice:approval:'||a.id
  WHERE a.id=? AND a.scope=? AND a.actor=? AND a.status='pending' AND a.expires_at>? AND n.status='done' AND n.kind='system_notice' AND json_extract(n.event,'$.approval_view.cut') IS NULL
  AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.channel')=? AND json_extract(n.event,'$.approval_job')=a.job_id
- AND length(n.response) BETWEEN 1 AND 2600`, parts[1], nativeScope, owner, store.Now(), parts[2], botDM).Scan(&id, &job, &run)
+ AND length(n.response) BETWEEN 1 AND 2600`, parts[1], nativeScope, event.Owner, store.Now(), parts[2], event.BotDM).Scan(&id, &job, &run)
 		if err != nil || !activeGrant(tx, job, run) {
 			return err
 		}
-		_, err = decideGrantAs(tx, owner, job, id, action, "slack", "home:"+a.Str("action_ts"))
+		_, err = decideGrantAs(tx, event.Owner, job, id, action, "slack", "home:"+a.Str("action_ts"))
 		return err
 	})
 	if w.api != nil {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -28,7 +29,7 @@ func TestTunnelCommand(t *testing.T) {
 	}
 	var log strings.Builder
 	for i, text := range []string{"Túnel abrir", "tunel status", "tunnel fechar"} {
-		e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": slack.Stamp(time.Now().Add(time.Duration(i) * time.Second)), "text": text}
+		e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": slack.Stamp(time.Now().Add(time.Duration(i) * time.Second)), "text": text}
 		for k, v := range (Event{"attachments": true, "files": true, "channel": "COTHER", "user": "UOTHER", "bot_id": "BOTHER", "edited": true, "subtype": "file_share", "_review_resume": true}) {
 			original := e[k]
 			e[k] = v
@@ -57,9 +58,9 @@ func TestTunnelCommand(t *testing.T) {
 	}
 }
 func TestEphemeralOwnerOnly(t *testing.T) {
-	prev := slackTeam
-	slackTeam = "TFIXTURE"
-	defer func() { slackTeam = prev }()
+	prev := event.Team
+	event.Team = "TFIXTURE"
+	defer func() { event.Team = prev }()
 	for _, mode := range []string{"success", "wrongDM", "wrongBot", "rejected"} {
 		posts, reads := 0, 0
 		ok := ephemeralAccess(context.Background(), slack.Client{}, func(_ context.Context, method string, p map[string]any) (Event, error) {
@@ -68,18 +69,18 @@ func TestEphemeralOwnerOnly(t *testing.T) {
 				if mode == "wrongBot" {
 					return Event{}, nil
 				}
-				return Event{"team_id": slackTeam, "user_id": botUser}, nil
+				return Event{"team_id": event.Team, "user_id": event.BotUser}, nil
 			case "conversations.open":
 				if mode == "wrongDM" {
 					return Event{}, nil
 				}
-				if p["users"] != owner {
+				if p["users"] != event.Owner {
 					t.Fatal("wrong owner")
 				}
-				return Event{"channel": Event{"id": botDM}}, nil
+				return Event{"channel": Event{"id": event.BotDM}}, nil
 			case "chat.postEphemeral":
 				posts++
-				if p["channel"] != botDM || p["user"] != owner || (posts == 1 && strings.Contains(p["text"].(string), "fixture-only")) || (posts == 2 && (p["text"] != "fixture-only" || p["mrkdwn"] != false)) {
+				if p["channel"] != event.BotDM || p["user"] != event.Owner || (posts == 1 && strings.Contains(p["text"].(string), "fixture-only")) || (posts == 2 && (p["text"] != "fixture-only" || p["mrkdwn"] != false)) {
 					t.Fatal("incorrect audience")
 				}
 				return Event{"ok": mode == "success"}, nil

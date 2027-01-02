@@ -16,6 +16,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/store"
 	"murilinho/internal/upgrade"
 )
@@ -39,8 +40,8 @@ func handoverStore(t *testing.T) (string, *sql.DB) {
 
 func addRequest(t *testing.T, db *sql.DB, id int, status string) {
 	t.Helper()
-	e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": strconv.Itoa(id), "text": "pedido"}
-	if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,status,motor,created,updated,conversation,kind) VALUES(?,?,?,?,'claude',1,1,?,'request')", id, eventKey(e), base.JSON(e), status, eventConversation(e)); err != nil {
+	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": strconv.Itoa(id), "text": "pedido"}
+	if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,status,motor,created,updated,conversation,kind) VALUES(?,?,?,?,'claude',1,1,?,'request')", id, event.Key(e), base.JSON(e), status, event.Conversation(e)); err != nil {
 		t.Fatal(err)
 	}
 }
