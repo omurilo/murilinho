@@ -11,16 +11,38 @@ import (
 	"murilinho/internal/attachment"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/gate"
 	"murilinho/internal/review"
 	"murilinho/internal/store"
 )
 
 // stopCause names why the attempt stops. Empty means a valid answer.
+const (
+	causeEmpty   = "transport:empty_response"
+	causeRefused = "approval:manual_required"
+)
+
+// refusedAnswer closes a request whose action was blocked.
+func refusedAnswer(e Event) string {
+	if !event.FromOwner(e) {
+		return "Essa ação não foi autorizada, então parei aqui. Ela não foi executada."
+	}
+	return "Bloqueado: essa ação não foi executada e parei aqui. O que eu fiz antes dela continua feito. Para seguir de outro jeito, responda nesta conversa."
+}
+
+// maySilence accepts no answer only where the bot was just mentioned among
+// other people, and only if the engine says that nothing was asked. Whoever
+// talks to the bot always gets an answer.
+func (a *attempt) maySilence(handoff Event) bool {
+	ch := a.e.Str("channel")
+	return !a.j.Background && a.mode != "reconcile" && !strings.HasPrefix(ch, "D") && !event.OwnerHome(ch) && handoff.Str("outcome") == "completed" && handoff.Str("summary") != ""
+}
+
 func (a *attempt) stopCause(err error, public string) string {
 	cause := a.cause
 	if err == nil && public == "" {
-		cause = "transport:empty_response"
+		cause = causeEmpty
 	}
 	var pe *engine.Error
 	if errors.As(err, &pe) {
@@ -28,7 +50,7 @@ func (a *attempt) stopCause(err error, public string) string {
 		case "quota":
 			cause = "quota"
 		case "approval_required":
-			cause = "approval:manual_required"
+			cause = causeRefused
 		case "computer_use":
 			cause = "tool_permission:computer_use"
 		case engine.ReasonTime:
@@ -64,7 +86,14 @@ func (a *attempt) finish(ctx context.Context, out engineResult, err error) (stri
 		}
 	}
 	cause := a.stopCause(err, public)
-	if cause == "" {
+	switch {
+	case cause == causeRefused && review.Denied(r.DB, a.run):
+		// Somebody read the action and said no. That is an answer, not a failure.
+		cause, public, handoff = "", refusedAnswer(a.e), Event{"outcome": "blocked", "summary": "O pedido parou porque a última ação pedida foi bloqueada. Ela não foi executada."}
+	case cause == causeEmpty && err == nil && len(outbox) == 0 && a.maySilence(handoff):
+		cause = ""
+	}
+	if cause == "" && public != "" {
 		public += a.workFooter()
 	}
 	if j.Background && public != "" {
@@ -181,6 +210,10 @@ func (a *attempt) saveAnswer(tx *sql.Tx, sid, public string, handoff Event, outb
 	if err := attachment.Queue(tx, j.ID, outbox); err != nil {
 		return err
 	}
-	_, err := tx.Exec("UPDATE jobs SET status='ready',response=?,error=NULL,updated=? WHERE id=? AND status='running'", public, now, j.ID)
+	status := "ready"
+	if public == "" {
+		status = "done" // silence: there is nothing to deliver
+	}
+	_, err := tx.Exec("UPDATE jobs SET status=?,response=?,error=NULL,updated=? WHERE id=? AND status='running'", status, public, now, j.ID)
 	return err
 }

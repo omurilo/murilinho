@@ -29,6 +29,8 @@ ESPERAS. Antes de esperar, consulte o estado atual da operação e identifique s
 
 const guestTalkPrompt = "\nCONVERSA. No HISTORICO_SLACK, author \"você\" marca o que você mesmo já disse a essa pessoa, inclusive recados que o proprietário mandou por você. Uma mensagem curta costuma responder à sua última mensagem, mesmo em outra thread. Se for agradecimento ou confirmação, encerre com uma frase curta, sem se apresentar nem perguntar do que se trata. Se não der para saber a que ela responde, diga isso em vez de adivinhar."
 
+const silencePrompt = "\nMENÇÃO SEM PEDIDO. Se a mensagem só cita você ao falar com outra pessoa e não pede nada a você, não responda: devolva apenas o bloco final, com outcome completed e um summary dizendo que não havia pedido. Na dúvida, responda."
+
 const agentsPrompt = "\nSUBAGENTES. Se você responder com subagentes ainda rodando, o pedido continua aberto e você recebe um aviso quando cada um terminar. Só a sua última resposta é publicada: ela precisa reunir o resultado de todos, sem depender do que você escreveu antes. Comandos de shell em segundo plano não seguram o pedido e são encerrados com ele; espere por eles antes de responder."
 
 func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission, readonly bool) string {
@@ -89,6 +91,9 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 	}
 	p += "\nFinalize com <murilinho_context_v1> seguido de JSON factual com outcome (completed, blocked ou needs_review), title (título curto e específico do assunto em português, até 65 caracteres, sem dados privados), objective, summary e listas decisions, completed, pending e references, sem raciocínio interno ou segredos, e feche com </murilinho_context_v1>."
 	e := j.Events[len(j.Events)-1]
+	if ch := e.Str("channel"); !j.Background && !strings.HasPrefix(ch, "D") && !event.OwnerHome(ch) {
+		p += silencePrompt
+	}
 	p += r.agentContext(e)
 	if event.FromOwner(e) && e.Has("_reminder") {
 		p += reminder.DuePrompt
