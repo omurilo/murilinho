@@ -253,8 +253,10 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 	routine("aprovacoes", time.Second, func() error { return r.settle(ctx, s.Do) })
 	routine("versao-anterior", 2*time.Second, r.reapRetired)
 	if watch {
-		routine("slack", time.Second, func() error { return listen.Run(front, s, r.DB, &slackApp{root: r.Root, db: r.DB, api: s.Do}) })
-		routine("conversas", 15*time.Second, func() error { return r.checkConversation(front, s.Do) })
+		if !event.PanelOnly() {
+			routine("slack", time.Second, func() error { return listen.Run(front, s, r.DB, &slackApp{root: r.Root, db: r.DB, api: s.Do}) })
+			routine("conversas", 15*time.Second, func() error { return r.checkConversation(front, s.Do) })
+		}
 		routine("prs", 10*time.Second, func() error { return r.checkPR(front, readPR) })
 		if runtime.GOOS == "linux" && upgrade.Kind(r.Root) == "local" {
 			routine("escuta", time.Second, func() error {
@@ -329,6 +331,13 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 func validateIdentity(ctx context.Context, root string, db *sql.DB) error {
 	if err := event.Load(root); err != nil {
 		return err
+	}
+	if event.PanelOnly() {
+		var key string
+		if db.QueryRow("SELECT value FROM config WHERE key='go_identity'").Scan(&key) != nil || key != event.PanelIdentity().Key() {
+			return errors.New("identidade incompatível com a base local. Rode setup de novo")
+		}
+		return nil
 	}
 	s := slack.Client{Root: root}
 	bot, err := s.Call(ctx, "auth.test", nil)

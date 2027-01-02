@@ -248,7 +248,9 @@ func openPage(address string) {
 func manifestLink(m Event) string {
 	return appsPage + "?" + url.Values{"new_app": {"1"}, "manifest_json": {base.JSON(m)}}.Encode()
 }
-func askLine(r *bufio.Reader, label string) (string, error) {
+
+// AskLine asks for one line at the terminal.
+func AskLine(r *bufio.Reader, label string) (string, error) {
 	fmt.Fprint(os.Stderr, label, " > ")
 	s, err := r.ReadString('\n')
 	if err != nil && (err != io.EOF || s == "") {
@@ -277,7 +279,7 @@ func installGuide(id string) {
 	openPage(page)
 }
 
-// guideApp runs before the credential prompts of a new interactive profile.
+// GuideApp runs before the credential prompts of a new interactive profile.
 func GuideApp(ctx context.Context, root string) error {
 	if !term.IsTerminal(int(os.Stdin.Fd())) || base.Exists(filepath.Join(root, "bot_token")) {
 		return nil
@@ -287,14 +289,14 @@ func GuideApp(ctx context.Context, root string) error {
 		return nil
 	}
 	in := bufio.NewReader(os.Stdin)
-	answer, err := askLine(in, "Criar o app do Slack agora? [S/n]")
+	answer, err := AskLine(in, "Criar o app do Slack agora? [S/n]")
 	if err != nil {
 		return err
 	}
 	if base.In(strings.ToLower(answer), "n", "nao", "não") {
 		return nil
 	}
-	name, err := askLine(in, "Nome do bot (Enter para Murilinho)")
+	name, err := AskLine(in, "Nome do bot (Enter para Murilinho)")
 	if err != nil {
 		return err
 	}
@@ -362,7 +364,7 @@ func AppCommand(ctx context.Context, root, action string) error {
 		}
 		changed, err := updateApp(ctx, id.App, credential, func(added []string) bool {
 			fmt.Fprintln(os.Stderr, "Vou acrescentar:\n- "+strings.Join(added, "\n- ")+"\nNada será removido.")
-			answer, err := askLine(bufio.NewReader(os.Stdin), "Atualizar o app? [s/N]")
+			answer, err := AskLine(bufio.NewReader(os.Stdin), "Atualizar o app? [s/N]")
 			return err == nil && base.In(strings.ToLower(answer), "s", "sim")
 		})
 		if err != nil {

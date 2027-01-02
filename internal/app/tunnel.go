@@ -93,6 +93,10 @@ func controlTunnel(ctx context.Context, root, op string) string {
 	if op == "status" {
 		return "Túnel ligado. Use túnel abrir para receber o acesso privado."
 	}
+	if event.PanelOnly() {
+		// The conversation of the panel is kept, and a password is not.
+		return "Túnel ligado. Para ver o link e a senha, rode ./murilinho remote access no Terminal. A senha não aparece aqui porque esta conversa fica guardada."
+	}
 	s := slack.Client{Root: root}
 	if ephemeralAccess(ctx, s, s.Call, remote.Ask) {
 		return "Túnel ligado. O Slack aceitou o acesso em duas mensagens efêmeras na sua DM."

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bufio"
 	"context"
 	"database/sql"
 	"errors"
@@ -31,13 +32,13 @@ import (
 	"golang.org/x/term"
 )
 
-const usage = `Murilinho · assistente pessoal no Slack
+const usage = `Murilinho · assistente pessoal no Slack e no painel
 
 O perfil fica em ~/.murilinho. Para usar outra pasta, defina MURILINHO_HOME.
   version                versão e formato do perfil
   update status | auto | manual | channel beta | channel stable
   upgrade | rollback     agendar troca com o controlador ativo
-  setup                  conectar Slack e criar PERSONA.md
+  setup [panel|slack]    criar o perfil, só com o painel ou com o Slack
   escuta install         instalar o transcritor de chamadas. No Linux, veja escuta help
   app status | update    escopos do app do Slack
   start | serve          iniciar em segundo plano ou neste terminal
@@ -220,6 +221,8 @@ func cli(args []string) error {
 		if err != nil {
 			return errors.New("uso interno do motor")
 		}
+		// Only trims the list of tools. The controller refuses the others.
+		_ = event.Load(args[1])
 		db, err := store.Open(args[1], false)
 		if err != nil {
 			return err
@@ -247,6 +250,13 @@ func cli(args []string) error {
 			return err
 		}
 		defer lock.Close()
+		only, err := panelSetup(root, args[1:])
+		if err != nil {
+			return err
+		}
+		if only {
+			return finishPanelSetup(root)
+		}
 		if err = slack.GuideApp(ctx, root); err != nil {
 			return err
 		}
@@ -255,6 +265,9 @@ func cli(args []string) error {
 		}
 		return setup(ctx, root)
 	case "app":
+		if base.Exists("identity.json") && event.Load(root) == nil && event.PanelOnly() {
+			return errors.New("este perfil não usa o Slack. Para conectar, rode setup slack")
+		}
 		return slack.AppCommand(ctx, root, arg)
 	case "status", "audit":
 		if action == "status" {
@@ -480,6 +493,57 @@ func cli(args []string) error {
 		})
 	}
 	return errors.New(usage)
+}
+
+// panelSetup chooses between the panel alone and Slack. A profile that already
+// has credentials of Slack is never asked.
+func panelSetup(root string, args []string) (bool, error) {
+	if len(args) > 1 || len(args) == 1 && !base.In(args[0], "panel", "slack") {
+		return false, errors.New("use setup, setup panel ou setup slack")
+	}
+	if len(args) == 1 {
+		return args[0] == "panel", nil
+	}
+	if base.Exists(filepath.Join(root, "bot_token")) || !term.IsTerminal(int(os.Stdin.Fd())) {
+		return false, nil
+	}
+	if base.Exists(filepath.Join(root, "identity.json")) {
+		if err := event.Load(root); err != nil || !event.PanelOnly() {
+			return false, err
+		}
+	}
+	fmt.Fprintln(os.Stderr, "O Murilinho funciona pelo Slack e pelo painel, ou só pelo painel, no navegador.\nSem o Slack, dá para conectar depois e o histórico continua.")
+	answer, err := slack.AskLine(bufio.NewReader(os.Stdin), "Conectar ao Slack agora? [S/n]")
+	return base.In(strings.ToLower(answer), "n", "nao", "não"), err
+}
+
+// finishPanelSetup creates the profile and the password, without which nobody
+// talks to the bot.
+func finishPanelSetup(root string) error {
+	if err := setupPanel(root); err != nil {
+		return err
+	}
+	fmt.Println("Perfil criado, sem o Slack. Personalize", filepath.Join(root, "PERSONA.md"))
+	db, err := store.Open(root, false)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if room.New(db, db).Ready() {
+		return nil
+	}
+	if !term.IsTerminal(int(os.Stdin.Fd())) {
+		fmt.Println("Falta a senha para conversar. Rode panel password em um terminal.")
+		return nil
+	}
+	fmt.Println("Crie a senha para conversar com o bot pelo painel.")
+	for range 3 {
+		if err = panelPasswordCLI(db); err == nil {
+			return nil
+		}
+		fmt.Fprintln(os.Stderr, err)
+	}
+	return errors.New("a senha não foi criada. Rode panel password quando quiser")
 }
 
 // panelPasswordCLI needs a person at the terminal: whoever knows the password

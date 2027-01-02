@@ -270,9 +270,20 @@ murilinho panel password
 - O navegador fica conectado por 7 dias. **Sair** encerra antes, e trocar a senha desconecta todos.
 - No celular, abra o painel com `túnel abrir`. São duas senhas: a do túnel, nova a cada abertura, e a da conversa.
 - Arquivos que o bot entrega aparecem com **Baixar arquivo**. Enviar anexos por ali ainda não funciona.
-- Alguns recursos continuam só na DM do Slack: memórias, perfis, acompanhamentos e os botões de continuação embaixo da resposta.
+- Cada conversa tem contexto próprio. **Nova conversa** abre outra, e a lista troca entre elas. Várias podem trabalhar ao mesmo tempo.
+- Num perfil com Slack, alguns recursos continuam só na DM do bot: memórias, perfis, acompanhamentos e os botões de continuação embaixo da resposta.
 
-O Slack ainda é necessário para instalar e iniciar o bot.
+### Usar sem o Slack
+
+O Slack é opcional. No `setup`, responda `n` a **Conectar ao Slack agora?**, ou rode `murilinho setup panel`. O assistente cria o perfil e pede a senha da conversa. Nenhum token é necessário.
+
+A tela Conversas passa a ser o lugar principal do bot: pedidos, comandos, aprovações, lembretes, memórias, perfis, acompanhamento de PR e botões de continuação funcionam ali.
+
+O que depende do Slack fica desligado: ler e enviar mensagens por lá, atender outras pessoas, acompanhar conversas e o canal de trabalho. Se você pedir para avisar alguém, o bot entrega o texto pronto e diz que não enviou.
+
+No celular, envie `túnel abrir` na conversa e rode `murilinho remote access` no terminal para ver o link e a senha. Eles não aparecem na conversa, porque ela fica guardada.
+
+Para conectar o Slack depois, pare o bot com `murilinho drain` e rode `murilinho setup slack`. As conversas, os acessos e os lembretes continuam. Os acompanhamentos de PR ativos terminam e precisam ser criados de novo. Um perfil com Slack não volta a ser só do painel.
 
 ## Terminal
 

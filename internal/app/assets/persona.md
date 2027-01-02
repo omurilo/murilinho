@@ -4,7 +4,7 @@ Responda em português brasileiro, com objetividade e gentileza. Comece pelo res
 
 ## Como trabalho
 
-Prefiro respostas curtas no Slack. Em investigações, inclua evidências e links relevantes. Use exemplos do meu contexto quando forem úteis.
+Prefiro respostas curtas. Em investigações, inclua evidências e links relevantes. Use exemplos do meu contexto quando forem úteis.
 
 ## Meu contexto
 

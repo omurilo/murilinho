@@ -96,6 +96,9 @@ func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, canc
 	conversation := event.Conversation(e)
 	go func() {
 		defer close(uiDone)
+		if event.PanelOnly() {
+			return // the page shows the progress by itself
+		}
 		call := func(method string, params Event) Event {
 			c, stop := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer stop()
