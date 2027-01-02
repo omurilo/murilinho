@@ -137,6 +137,7 @@ var heldRules = []heldRule{
 	{apiChange, heldRemote},
 	{messageCall, heldSend},
 	{recording, heldRecord},
+	{panelLogin, HeldBot},
 }
 
 // Files that change what the agent may do, or that run by themselves. A field

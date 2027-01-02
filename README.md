@@ -64,7 +64,7 @@ Nada disso é infalível. Modelos erram, e código chamado por um teste ou build
 </tr>
 </table>
 
-O painel abre no seu computador e, quando você pedir, no celular, por um túnel com senha. Ele mostra o que espera por você, cada passo dos trabalhos e quantas vezes o bot te interrompeu. Acessos, lembretes e acompanhamentos também se resolvem por ali.
+O painel abre no seu computador e, quando você pedir, no celular, por um túnel com senha. Ele mostra o que espera por você, cada passo dos trabalhos e quantas vezes o bot te interrompeu. Acessos, lembretes e acompanhamentos também se resolvem por ali, e dá para [conversar com o bot direto no painel](docs/uso.md#conversar-pelo-painel).
 
 <sub>As imagens usam dados inventados. A conversa do Slack é um desenho das mensagens do bot.</sub>
 

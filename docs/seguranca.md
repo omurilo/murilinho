@@ -149,6 +149,16 @@ O painel escuta só em `127.0.0.1`. Toda requisição confere `Host` e `Origin`;
 
 O painel é do dono e mostra tudo o que os atendimentos fizeram. Só credenciais ficam de fora, e antes de gravar: o trecho com formato de segredo vira `[oculto]`, no texto e em campos com nome de segredo. Quando o comando abre um lugar que guarda credenciais, como `.env`, o Vault ou um Secret do Kubernetes, o comando é registrado e a saída não. Texto digitado em páginas e imagens de tela também não são gravados. O filtro reconhece formatos e nomes; um segredo solto no meio de um texto comum pode passar.
 
+Conversar pelo painel é dar ordens como dono, e qualquer programa do computador alcança o painel, inclusive o motor. Por isso `/api/talk` exige um login próprio (`internal/room/login.go`), também para ler:
+
+- a senha é criada por uma pessoa no terminal. O banco guarda só uma derivação dela (PBKDF2, 600 mil voltas, com sal), e da sessão só o resumo;
+- oito erros em um minuto travam as tentativas, até com a senha certa;
+- o botão só vale se estiver naquela mensagem, e passa pelas mesmas conferências de um clique do Slack;
+- o comando que cria a senha sempre pede aprovação se vier do motor;
+- arquivos são baixados, nunca abertos como página.
+
+Isso não protege de um programa que já controle o navegador ou leia o teclado do dono.
+
 O acesso remoto é opcional e desligado por padrão. Detalhes em [Operação](operacao.md#acesso-remoto).
 
 ## Comandos agendados

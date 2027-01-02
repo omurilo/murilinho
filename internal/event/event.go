@@ -57,7 +57,7 @@ func Destination(e Event) (string, string) {
 		return e.Str("channel"), e.Str("thread_ts")
 	}
 	if e.Str("kind") == "system_notice" || e.Str("channel") == SelfDM {
-		if ch := e.Str("channel"); ch != "" && ch != BotDM && ch == WorkChannel() {
+		if ch := e.Str("channel"); ch == Room || ch != "" && ch != BotDM && ch == WorkChannel() {
 			return ch, e.Str("thread_ts")
 		}
 		if e.Str("kind") == "system_notice" && e.Str("channel") == BotDM {

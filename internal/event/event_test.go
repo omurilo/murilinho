@@ -44,6 +44,7 @@ func TestWhoAndWhere(t *testing.T) {
 		{"dono na DM", Event{"kind": "request", "user": Owner, "channel": BotDM, "ts": "1"}, true, false, BotDM, "1", BotDM, "1"},
 		{"dono no canal de trabalho", Event{"kind": "request", "user": Owner, "channel": "CTRABALHO", "ts": "2", "thread_ts": "1"}, true, false, "CTRABALHO", "1", "CTRABALHO", "1"},
 		{"dono em outro canal", Event{"kind": "request", "user": Owner, "channel": "CGERAL01", "ts": "2"}, true, false, "CGERAL01", "2", "CTRABALHO", ""},
+		{"dono no painel", Event{"kind": "request", "user": Owner, "channel": Room, "ts": "2", "thread_ts": "1"}, true, false, Room, "1", Room, "1"},
 		{"outra pessoa no canal de trabalho", Event{"kind": "request", "user": "UANA0001", "channel": "CTRABALHO", "ts": "2"}, false, false, "CTRABALHO", "2", "CTRABALHO", "2"},
 		{"robô com o id do dono", Event{"kind": "request", "user": Owner, "channel": BotDM, "ts": "1", "bot_id": "B1"}, false, false, BotDM, "1", BotDM, "1"},
 		{"outra pessoa, com o dono na conversa", Event{"kind": "bot_mention", "user": "UANA0001", "channel": "DANA0001", "ts": "3", "_owner_dm": true}, false, true, "UANA0001", "", "CTRABALHO", ""},

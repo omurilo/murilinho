@@ -6,7 +6,7 @@ Tudo que o Murilinho entende e como ele se comporta. Para conhecer o projeto e i
 - [Aprovações](#aprovações) · [Modos de permissão](#modos-de-permissão) · [Avaliador de comandos](#avaliador-de-comandos)
 - [Especialistas](#especialistas) · [Modelos](#modelos)
 - [Delegar acessos](#delegar-acessos) · [Mensagens para outras pessoas](#mensagens-para-outras-pessoas) · [Anexos](#anexos)
-- [Painel](#painel) · [Terminal](#terminal) · [Atualizações](#atualizações)
+- [Painel](#painel) · [Conversar pelo painel](#conversar-pelo-painel) · [Terminal](#terminal) · [Atualizações](#atualizações)
 
 ## Comandos da conversa
 
@@ -243,6 +243,7 @@ Prefira acessos temporários e restritos ao que o pedido precisa. As credenciais
 
 ![Visão geral do painel, com o que espera por você e o que está rodando](img/visao-geral.png)
 
+- **Conversas:** peça, acompanhe e aprove sem sair do painel. Veja [abaixo](#conversar-pelo-painel).
 - **Visão geral:** o que precisa de você, com o caminho para responder, e o que está rodando.
 - **Trabalhos:** cada trabalho com as fases, o plano, o que foi conferido e o que foi só declarado.
 - **Pedidos** e **Atividade:** o que cada mensagem virou, com cada comando e o resultado.
@@ -251,7 +252,27 @@ Prefira acessos temporários e restritos ao que o pedido precisa. As credenciais
 - **Administração:** acessos delegados, lembretes e acompanhamentos, com criar, mudar e tirar.
 - **Ajustes:** pedidos ao mesmo tempo e atualizações.
 
-Dar acesso e criar lembrete pedem a senha do painel, a mesma que `túnel abrir` envia.
+Dar acesso e criar lembrete pedem uma senha: a que você criou para [conversar pelo painel](#conversar-pelo-painel) ou a que `túnel abrir` envia.
+
+### Conversar pelo painel
+
+A tela **Conversas** faz o mesmo que a DM do bot: recebe pedidos e comandos, mostra o que está acontecendo, guarda o histórico de cada assunto e traz os botões de aprovação. Nada do que se escreve ali vai para o Slack.
+
+![Conversa no painel com um pedido, a resposta do bot e uma aprovação esperando decisão](img/conversa-painel.png)
+
+Antes da primeira vez, crie a senha no terminal do computador onde o bot roda:
+
+```sh
+murilinho panel password
+```
+
+- A senha protege as conversas e as aprovações. O resto do painel continua aberto no próprio computador.
+- O navegador fica conectado por 7 dias. **Sair** encerra antes, e trocar a senha desconecta todos.
+- No celular, abra o painel com `túnel abrir`. São duas senhas: a do túnel, nova a cada abertura, e a da conversa.
+- Arquivos que o bot entrega aparecem com **Baixar arquivo**. Enviar anexos por ali ainda não funciona.
+- Alguns recursos continuam só na DM do Slack: memórias, perfis, acompanhamentos e os botões de continuação embaixo da resposta.
+
+O Slack ainda é necessário para instalar e iniciar o bot.
 
 ## Terminal
 

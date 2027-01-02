@@ -197,6 +197,9 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 			_ = remoteAccess(r.Root).Command(context.Background(), "stop")
 		}
 	}()
+	// Closed last: a request that is ending may still read its conversation.
+	talk, closeTalk := r.openRoom()
+	defer closeTalk()
 	ctx, cancel := context.WithCancel(ctx)
 	// The front is what only one controller may do: Slack, panel, queue and
 	// delivery. It stops on a handover while running requests keep ctx.
@@ -212,6 +215,8 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 		go func() { defer frontWG.Done(); r.keep(front, name, delay, fn) }()
 	}
 	s := slack.Client{Root: r.Root}
+	page := panelProgram(r.Root)
+	page.Room, page.Click = talk, r.roomClick
 	if _, err := keepCredentials(r.Root); err != nil {
 		fmt.Fprintf(os.Stderr, "%s pasta de credenciais: %s\n", time.Now().Format(time.RFC3339), base.SafeText(err.Error(), 200))
 	}
@@ -227,7 +232,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 		on := door
 		door = nil
 		defer on.Close()
-		return panel.Serve(front, panelProgram(r.Root), r.Root, r.DB, on)
+		return panel.Serve(front, page, r.Root, r.DB, on)
 	})
 	routine("fila", 500*time.Millisecond, r.intake)
 	routine("lembretes", 5*time.Second, func() error { return reminder.Fire(front, r.DB, time.Now(), topicModel) })

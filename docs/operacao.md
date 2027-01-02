@@ -48,6 +48,7 @@ Rode de qualquer pasta. `murilinho help` mostra a lista.
 | `status`, `audit` | Fila e consistência do histórico |
 | `report`, `live` | Gera `STATUS.md` ou acompanha no terminal |
 | `monitor` | Endereço do painel |
+| `panel password` | Cria ou troca a senha para conversar pelo painel |
 | `engine codex\|claude\|status` | Motor dos próximos pedidos |
 | `permission ask\|dangerous\|admin\|status` | Modo de aprovação |
 | `approval-ttl status\|90\|1h30m` | Prazo das aprovações de ferramenta |

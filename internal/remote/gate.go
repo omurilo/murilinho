@@ -100,7 +100,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reject(403)
 			return
 		}
-		if r.ContentLength < 1 || r.ContentLength > 16000 || len(r.TransferEncoding) > 0 {
+		if r.ContentLength < 1 || r.ContentLength > 80000 || len(r.TransferEncoding) > 0 {
 			reject(400)
 			return
 		}
@@ -158,8 +158,10 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if body != nil {
 		req.ContentLength = r.ContentLength
 	}
-	if c, err := r.Cookie("murilinho_review"); err == nil {
-		req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+	for _, name := range panelCookies {
+		if c, err := r.Cookie(name); err == nil {
+			req.AddCookie(&http.Cookie{Name: c.Name, Value: c.Value})
+		}
 	}
 	for _, key := range []string{"Content-Type", "X-Murilinho-Review"} {
 		if v := r.Header.Get(key); v != "" {
@@ -176,13 +178,13 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
-	for _, key := range []string{"Content-Type", "Content-Security-Policy", "Cache-Control", "X-Content-Type-Options"} {
+	for _, key := range []string{"Content-Type", "Content-Security-Policy", "Cache-Control", "X-Content-Type-Options", "Content-Disposition"} {
 		if v := resp.Header.Get(key); v != "" {
 			h.Set(key, v)
 		}
 	}
 	for _, c := range resp.Cookies() {
-		if c.Name == "murilinho_review" {
+		if base.In(c.Name, panelCookies...) {
 			c.Secure = true
 			http.SetCookie(w, c)
 		}
@@ -190,6 +192,11 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
 }
+
+// panelCookies belong to the panel: the page that is open and the login of the
+// conversation. The cookie of this gate never passes.
+var panelCookies = []string{"murilinho_review", "murilinho_talk"}
+
 func checkLogin(ctx context.Context, client *http.Client, address string) bool {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {

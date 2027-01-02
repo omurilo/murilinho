@@ -82,9 +82,23 @@ func Time(v any) float64 {
 	}
 	return 0
 }
+
+// Local answers the calls about a conversation that does not exist in Slack, or
+// returns nil when the channel is a real one. Nothing of it leaves this machine.
+var Local func(root, channel string) Request
+
 func (s Client) Do(ctx context.Context, identity, method string, params map[string]any) (Event, error) {
 	if !methodName.MatchString(method) {
 		return nil, errors.New("slack:invalid_method")
+	}
+	if Local != nil {
+		for _, key := range []string{"channel", "channel_id"} {
+			if ch, ok := params[key].(string); ok {
+				if call := Local(s.Root, ch); call != nil {
+					return call(ctx, identity, method, params)
+				}
+			}
+		}
 	}
 	switch identity {
 	case "app_token":

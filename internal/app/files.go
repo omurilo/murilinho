@@ -273,6 +273,14 @@ func (r Runtime) sendFiles(ctx context.Context, api slack.Request) error {
 	if err = save("sending", "", "", 0); err != nil {
 		return err
 	}
+	if ch == event.Room {
+		// The file stays where it is: the page downloads it from the folder.
+		_, err = api(ctx, "bot_token", "chat.postMessage", Event{"channel": ch, "thread_ts": thread, "text": fmt.Sprintf("📎 %s", name), "file": id, "client_msg_id": slack.MessageID(fmt.Sprintf("file:%d", id))})
+		if err != nil {
+			return fail(err)
+		}
+		return save("done", "", "", 0)
+	}
 	slot, err := api(ctx, "bot_token", "files.getUploadURLExternal", Event{"filename": name, "length": size})
 	if err != nil {
 		return fail(err)

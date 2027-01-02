@@ -16,6 +16,7 @@ import (
 	"murilinho/internal/event"
 	"murilinho/internal/panel"
 	"murilinho/internal/release"
+	"murilinho/internal/room"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
@@ -55,7 +56,46 @@ func TestDemoPanel(t *testing.T) {
 			time.Sleep(2 * time.Second)
 		}
 	}()
-	t.Log(http.ListenAndServe("127.0.0.1:"+address, panel.Handler(panelProgram(root), root, db, port)))
+	page := panelProgram(root)
+	talk, done := (Runtime{Root: root, DB: db}).openRoom()
+	defer done()
+	page.Room, page.Click = talk, func(context.Context, Event) error { return nil }
+	demoRoom(t, db, talk)
+	t.Log(http.ListenAndServe("127.0.0.1:"+address, panel.Handler(page, root, db, port)))
+}
+
+// demoRoom fills the conversation of the panel. The password is roomPass.
+func demoRoom(t *testing.T, db *sql.DB, talk *room.Room) {
+	if err := room.SetPassword(db, roomPass); err != nil {
+		t.Fatal(err)
+	}
+	say := func(thread, text string) string {
+		ts, err := talk.Say(thread, text, func(*sql.Tx, Event) error { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if thread == "" {
+			thread = ts
+		}
+		return thread
+	}
+	post := func(thread, text string, blocks []Event) {
+		p := Event{"channel": event.Room, "thread_ts": thread, "text": text}
+		if blocks != nil {
+			p["blocks"] = blocks
+		}
+		if _, err := talk.API(context.Background(), "bot_token", "chat.postMessage", p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := say("", "quais PRs minhas estão abertas?")
+	post(old, "Duas abertas, as duas com CI verde:\n- [#318](https://github.com/acme/loja/pull/318) Renovar o login sem derrubar o carrinho\n- [#321](https://github.com/acme/loja/pull/321) Limite de requisições\n\nA #318 só espera o teu ok.", nil)
+	thread := say("", "limpa os arquivos temporários do build da loja e roda os testes de novo")
+	post(thread, "Achei **1,2 GB** em `build/tmp`, tudo gerado pelo build. Vou apagar e rodar os testes.\n\n| Pasta | Tamanho |\n| --- | --- |\n| build/tmp/cache | 940 MB |\n| build/tmp/out | 260 MB |", nil)
+	view := approval.View("Claude · Bash", base.JSON(Event{"tool": "Bash", "input": Event{"command": "rm -r ~/projetos/loja/build/tmp && npm test", "description": "Apagar os temporários do build e rodar os testes"}}), "limpa os arquivos temporários do build da loja e roda os testes de novo", 52, 9, 90)
+	blocks := approval.Buttons("x", "", 9, true, true)
+	post(thread, approval.Text(view), append([]Event{approval.Block(view)}, blocks[1:]...))
+	_, _ = talk.API(context.Background(), "bot_token", "assistant.threads.setStatus", Event{"channel_id": event.Room, "thread_ts": thread, "status": "aguardando tua aprovação aqui…"})
 }
 
 func demoProfile(t *testing.T, db *sql.DB, root string) {

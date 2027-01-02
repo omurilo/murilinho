@@ -32,11 +32,14 @@ import (
 // Taking away, cancelling and postponing do not.
 var Slack = func(root string) slack.Request { return slack.Client{Root: root}.Do }
 
-func panelPassword(root string, p Event) error {
+func panelPassword(h Program, root string, p Event) error {
 	pass := p.Str("approval_password")
 	delete(p, "approval_password")
 	if pass == "" || utf8.RuneCountInString(pass) > 200 {
 		return approval.Refused("Confirme a senha do painel.")
+	}
+	if h.Room != nil && h.Room.Ready() && h.Room.Check(pass) == nil {
+		return nil
 	}
 	result, err := Verify(root, Event{"action": "verify", "candidate": pass})
 	if err != nil || result["verified"] != true {
@@ -134,7 +137,7 @@ func (p *Directory) search(ctx context.Context, root, text string) ([]Event, err
 	return out[:min(len(out), 12)], nil
 }
 
-func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
+func panelAdmin(ctx context.Context, h Program, db *sql.DB, root string) (Event, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -206,10 +209,14 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 		list = append(list, Event{"name": s.Name, "when": s.When, "reads": s.Reads, "delegated": s.Delegated, "phases": phases})
 	}
 	remote, _ := Verify(root, Event{"action": "status"})
-	return Event{"now": now, "access": grants, "audit": audit, "capabilities": caps, "reminders": reminders, "watches": watches, "specialists": list, "specialist_problems": problems, "password_ready": remote["approval_verification"] == true}, nil
+	return Event{"now": now, "access": grants, "audit": audit, "capabilities": caps, "reminders": reminders, "watches": watches, "specialists": list, "specialist_problems": problems, "password_ready": remote["approval_verification"] == true || h.Room != nil && h.Room.Ready()}, nil
 }
 
+// slackLink opens a message of Slack, or the conversation of this page.
 func slackLink(channel, ts string) string {
+	if channel == event.Room {
+		return "#talk-" + ts
+	}
 	if !event.SlackID.MatchString(channel) {
 		return ""
 	}
@@ -236,7 +243,7 @@ func panelChange(ctx context.Context, h Program, db *sql.DB, root string, p Even
 	var err error
 	switch p.Str("section") + " " + p.Str("action") {
 	case "access grant":
-		message, err = grantAccess(db, root, p)
+		message, err = grantAccess(h, db, root, p)
 	case "access revoke":
 		user, capability := strings.ToUpper(p.Str("user")), p.Str("capability")
 		if _, ok := access.Capabilities[capability]; !ok || !event.SlackID.MatchString(user) {
@@ -248,9 +255,9 @@ func panelChange(ctx context.Context, h Program, db *sql.DB, root string, p Even
 		})
 		message = "Acesso retirado. Vale já para as próximas ações, inclusive de pedidos em andamento."
 	case "reminder create":
-		message, err = createReminder(ctx, db, root, p)
+		message, err = createReminder(ctx, h, db, root, p)
 	case "reminder update":
-		message, err = updateReminder(db, root, p)
+		message, err = updateReminder(h, db, root, p)
 	case "reminder cancel":
 		message, err = reminder.Drop(db, fmt.Sprint(store.Int(p["id"])))
 	case "watch create":
@@ -268,14 +275,14 @@ func panelChange(ctx context.Context, h Program, db *sql.DB, root string, p Even
 		}
 		return nil, err
 	}
-	out, err := panelAdmin(ctx, db, root)
+	out, err := panelAdmin(ctx, h, db, root)
 	if err == nil {
 		out["message"] = message
 	}
 	return out, err
 }
 
-func grantAccess(db *sql.DB, root string, p Event) (string, error) {
+func grantAccess(h Program, db *sql.DB, root string, p Event) (string, error) {
 	user, capability, term := strings.ToUpper(p.Str("user")), p.Str("capability"), p.Str("term")
 	if !event.SlackID.MatchString(user) || !strings.ContainsAny(user[:1], "UW") || user == event.Owner || user == event.BotUser {
 		return "", approval.Refused("Escolha uma pessoa da lista.")
@@ -291,7 +298,7 @@ func grantAccess(db *sql.DB, root string, p Event) (string, error) {
 		}
 		m = got
 	}
-	if err := panelPassword(root, p); err != nil {
+	if err := panelPassword(h, root, p); err != nil {
 		return "", err
 	}
 	return "Acesso concedido.", store.Tx(db, func(tx *sql.Tx) error {
@@ -325,7 +332,7 @@ func reminderWords(text string, limit int) (string, error) {
 }
 
 // createReminder writes a request in the name of the owner for a later time.
-func createReminder(ctx context.Context, db *sql.DB, root string, p Event) (string, error) {
+func createReminder(ctx context.Context, h Program, db *sql.DB, root string, p Event) (string, error) {
 	text, err := reminderWords(p.Str("text"), 2000)
 	if err != nil {
 		return "", err
@@ -334,7 +341,7 @@ func createReminder(ctx context.Context, db *sql.DB, root string, p Event) (stri
 	if err != nil {
 		return "", err
 	}
-	if err = panelPassword(root, p); err != nil {
+	if err = panelPassword(h, root, p); err != nil {
 		return "", err
 	}
 	var waiting int
@@ -356,7 +363,7 @@ func createReminder(ctx context.Context, db *sql.DB, root string, p Event) (stri
 	})
 }
 
-func updateReminder(db *sql.DB, root string, p Event) (string, error) {
+func updateReminder(h Program, db *sql.DB, root string, p Event) (string, error) {
 	id := store.Int(p["id"])
 	at, err := panelWhen(p)
 	if err != nil {
@@ -371,7 +378,7 @@ func updateReminder(db *sql.DB, root string, p Event) (string, error) {
 			return "", err
 		}
 		// The engine reads the note when the time comes.
-		if err = panelPassword(root, p); err != nil {
+		if err = panelPassword(h, root, p); err != nil {
 			return "", err
 		}
 	}
