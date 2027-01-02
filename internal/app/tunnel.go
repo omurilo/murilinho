@@ -4,57 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"io"
-	"net/http"
 	"os"
 	"strings"
 	"time"
 
+	"murilinho/internal/base"
+	"murilinho/internal/remote"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
-
-func checkLogin(ctx context.Context, client *http.Client, address string) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return false
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 16384))
-	return err == nil && strings.Contains(string(body), `action="/_login"`) && strings.Contains(string(body), `name="password"`)
-}
-
-func (g *remoteGate) monitorLogin(ctx context.Context) {
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	for ctx.Err() == nil {
-		delay := time.Second
-		host := g.getHost()
-		if host != "" {
-			ok := checkLogin(ctx, client, "https://"+host+"/")
-			g.mu.Lock()
-			if ok {
-				g.confirmedUntil = time.Now().Add(45 * time.Second)
-				delay = 30 * time.Second
-			} else {
-				g.confirmedUntil = time.Time{}
-				delay = 8 * time.Second
-			}
-			g.mu.Unlock()
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
-	}
-}
 
 func tunnelRequest(e Event) (string, bool) {
 	if !slackOwnerRequest(e) || !ownerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
@@ -79,7 +37,7 @@ func ephemeralAccess(ctx context.Context, s slack.Client, call func(context.Cont
 		return false
 	}
 	data, err := rpc(s.Root, Event{"action": "access"})
-	if err != nil || data["ready"] != true || !data.Has("password") || tunnelHost.FindString(data.Str("url")) != data.Str("url") || data.Str("url") == "" {
+	if err != nil || data["ready"] != true || !data.Has("password") || !remote.Address(data.Str("url")) {
 		return false
 	}
 	checked, err := rpc(s.Root, Event{"action": "verify", "candidate": data["password"]})
@@ -94,19 +52,33 @@ func ephemeralAccess(ctx context.Context, s slack.Client, call func(context.Cont
 	return post(msg, true) && post(data.Str("password"), false)
 }
 
+// remoteAccess says what the tunnel may open and which process it follows.
+func remoteAccess(root string) remote.Access {
+	return remote.Access{
+		Root:       root,
+		Name:       func() string { return agentName },
+		Serves:     remoteRoute,
+		Controller: func() (int, error) { return livePID(root) },
+	}
+}
+
+func remoteRoute(method, path string) bool {
+	return base.In(path, "/", "/api/state", "/api/settings/parallelism", "/api/settings/updates") || method == "POST" && path == "/api/admin" || panelPath.MatchString(path) || method == "GET" && panelRead.MatchString(path)
+}
+
 func controlTunnel(ctx context.Context, root, op string) string {
 	if op == "fechar" {
-		if remoteCommand(ctx, root, "stop") != nil {
+		if remoteAccess(root).Command(ctx, "stop") != nil {
 			return "Não consegui confirmar o fechamento. Confira no Terminal."
 		}
 		return "Túnel fechado. O painel local continua disponível."
 	}
 	if op == "abrir" {
-		if remoteCommand(ctx, root, "start-quiet") != nil {
+		if remoteAccess(root).Command(ctx, "start-quiet") != nil {
 			return "Não consegui confirmar a abertura. Consulte túnel status."
 		}
 	}
-	r, err := remoteRPC(root, Event{"action": "status"})
+	r, err := remote.Ask(root, Event{"action": "status"})
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "Túnel desligado. Use túnel abrir na DM."
@@ -120,7 +92,7 @@ func controlTunnel(ctx context.Context, root, op string) string {
 		return "Túnel ligado. Use túnel abrir para receber o acesso privado."
 	}
 	s := slack.Client{Root: root}
-	if ephemeralAccess(ctx, s, s.Call, remoteRPC) {
+	if ephemeralAccess(ctx, s, s.Call, remote.Ask) {
 		return "Túnel ligado. O Slack aceitou o acesso em duas mensagens efêmeras na sua DM."
 	}
 	return "Túnel ligado. Entrega privada não confirmada. Use ./murilinho remote access no Terminal."

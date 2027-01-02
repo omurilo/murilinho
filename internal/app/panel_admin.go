@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/remote"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -37,7 +38,7 @@ func panelPassword(root string, p Event) error {
 	return nil
 }
 
-var panelVerify = remoteRPC
+var panelVerify = remote.Ask
 
 // directory remembers names for an hour. Without Slack the ID is shown.
 type directory struct {

@@ -271,7 +271,7 @@ func cli(args []string) error {
 		if localized := map[string]string{"ligar": "start", "desligar": "stop", "acesso": "access", "senha": "access", "parar": "stop"}[arg]; localized != "" {
 			arg = localized
 		}
-		return remoteCommand(ctx, root, arg)
+		return remoteAccess(root).Command(ctx, arg)
 	case "start", "supervise":
 		if err = loadIdentity(root); err != nil {
 			return err
@@ -315,7 +315,7 @@ func cli(args []string) error {
 			return err
 		}
 		if base.Exists("remote.enabled") {
-			return remoteCommand(ctx, root, "stop")
+			return remoteAccess(root).Command(ctx, "stop")
 		}
 		return nil
 	}

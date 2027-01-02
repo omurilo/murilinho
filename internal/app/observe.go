@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/remote"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -202,7 +203,7 @@ func (r Runtime) notify(ctx context.Context, s slack.Client) error {
 	var port string
 	_ = r.DB.QueryRow("SELECT value FROM config WHERE key='monitor_port'").Scan(&port)
 	page := "http://127.0.0.1:" + port
-	if remote, err := remoteRPC(r.Root, Event{"action": "status"}); err == nil && remote.Has("ready") && strings.HasPrefix(remote.Str("url"), "https://") {
+	if remote, err := remote.Ask(r.Root, Event{"action": "status"}); err == nil && remote.Has("ready") && strings.HasPrefix(remote.Str("url"), "https://") {
 		page = strings.TrimSuffix(remote.Str("url"), "/")
 	}
 	subject := strings.NewReplacer("<", "", " >", "", ">", "", "@", "", "\n", " ").Replace(panelClean(e.Str("text"), 100))

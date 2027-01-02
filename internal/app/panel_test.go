@@ -162,34 +162,6 @@ func TestPanelSecurity(t *testing.T) {
 		}
 	}
 }
-func TestPanelRemoteGate(t *testing.T) {
-	g := &remoteGate{host: "unit.invalid", pass: "fixture", sessions: map[string]time.Time{}} // ggignore
-	for i := 0; i < 10; i++ {
-		body := "password=wrong" // ggignore
-		want := 401
-		if i == 0 {
-			body = "password=fixture&next=%23job-33" // ggignore
-			want = 303
-		}
-		if i == 9 {
-			want = 429
-		}
-		r := httptest.NewRequest("POST", "https://unit.invalid/_login", strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r.Header.Set("Origin", "https://unit.invalid")
-		w := httptest.NewRecorder()
-		g.ServeHTTP(w, r)
-		if w.Code != want {
-			t.Fatal(i, w.Code, want)
-		}
-		if i == 0 {
-			c := w.Result().Cookies()[0]
-			if !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || w.Header().Get("Location") != "/#job-33" {
-				t.Fatal("cookie ou redirecionamento incorreto")
-			}
-		}
-	}
-}
 func TestPanelNativeApproval(t *testing.T) {
 	db, _, e := panelFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)

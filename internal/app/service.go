@@ -188,7 +188,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 	}()
 	defer func() {
 		if !handed && base.Exists(filepath.Join(r.Root, "remote.enabled")) {
-			_ = remoteCommand(context.Background(), r.Root, "stop")
+			_ = remoteAccess(r.Root).Command(context.Background(), "stop")
 		}
 	}()
 	ctx, cancel := context.WithCancel(ctx)
@@ -287,7 +287,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 				stopFront()
 				frontWG.Wait()
 				if base.Exists(filepath.Join(r.Root, "remote.enabled")) {
-					_ = remoteCommand(context.Background(), r.Root, "stop")
+					_ = remoteAccess(r.Root).Command(context.Background(), "stop")
 				}
 				handed = true
 				os.Remove(pid)
