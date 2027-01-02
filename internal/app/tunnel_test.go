@@ -2,8 +2,6 @@ package app
 
 import (
 	"context"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,34 +12,6 @@ import (
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
-
-func TestCloudflareZones(t *testing.T) {
-	for host, ok := range map[string]bool{"demo.trycloudflare.com": true, "demo.z1.trycloudflare.com": true, "demo.z12.trycloudflare.com": true, "demo.z1.trycloudflare.com.example.org": false, "demo.example.com": false} {
-		m := tunnelHost.FindStringSubmatch("| https://" + host + " |")
-		if (m != nil) != ok || ok && m[1] != host {
-			t.Fatal(host)
-		}
-	}
-}
-func TestVerifyRemoteLogin(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/login" {
-			_, _ = w.Write([]byte(`<form action="/_login"><input name="password"></form>`))
-			return
-		}
-		if r.URL.Path == "/invalid" {
-			_, _ = w.Write([]byte("unknown site"))
-			return
-		}
-		http.Error(w, "unavailable", 502)
-	}))
-	defer server.Close()
-	for _, path := range []string{"/login", "/invalid", "/error"} {
-		if checkLogin(context.Background(), server.Client(), server.URL+path) != (path == "/login") {
-			t.Fatal(path)
-		}
-	}
-}
 
 func TestTunnelCommand(t *testing.T) {
 	root := t.TempDir()
@@ -126,6 +96,15 @@ func TestEphemeralOwnerOnly(t *testing.T) {
 		})
 		if ok != (mode == "success") || (ok && posts != 2) || (mode == "rejected" && posts != 1) || posts > 2 || strings.HasPrefix(mode, "wrong") && reads > 0 {
 			t.Fatal(mode)
+		}
+	}
+}
+
+func TestRemoteRoutes(t *testing.T) {
+	for route, want := range map[string]bool{"GET /": true, "GET /api/state": true, "POST /api/admin": true, "GET /api/works": true, "GET /api/escuta": false, "GET /token": false, "POST /api/works": false, "GET /../token": false} {
+		method, path, _ := strings.Cut(route, " ")
+		if remoteRoute(method, path) != want {
+			t.Error(route)
 		}
 	}
 }

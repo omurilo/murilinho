@@ -19,6 +19,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/escuta"
+	"murilinho/internal/remote"
 	"murilinho/internal/store"
 	"murilinho/internal/upgrade"
 )
@@ -129,7 +130,7 @@ func panelState(db *sql.DB, root string) (Event, error) {
 	return result, nil
 }
 func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
-	remote, _ := remoteRPC(root, Event{"action": "status"})
+	remote, _ := remote.Ask(root, Event{"action": "status"})
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
