@@ -72,7 +72,7 @@ func TestPanelAuthorizedResume(t *testing.T) {
 		}
 		return nil
 	})
-	d, err = panel.Details(db, dir, 1)
+	d, err = panel.Details(panel.Program{}, db, dir, 1)
 	if err != nil || d["status"] != "pending" || d["history_reviewed"] != true {
 		t.Fatal(err, d["status"])
 	}
@@ -106,7 +106,7 @@ func TestPanelBlockedResume(t *testing.T) {
 		}
 		return nil
 	})
-	d, err := panel.Details(db, dir, 1)
+	d, err := panel.Details(panel.Program{}, db, dir, 1)
 	if err != nil || d["status"] != "needs_review" || d["history_reviewed"] != false {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestPanelLegacyMPIM(t *testing.T) {
 	if err := review.VerifyOwner(context.Background(), db, 1, call); err != nil {
 		t.Fatal(err)
 	}
-	d, err := panel.Details(db, dir, 1)
+	d, err := panel.Details(panel.Program{}, db, dir, 1)
 	if err != nil || d["user_dm_access"] != true || d["authorization_can_propose"] != true {
 		t.Fatal("MPIM não reconhecida", err)
 	}

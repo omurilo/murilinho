@@ -60,7 +60,7 @@ func Mutate(ctx context.Context, h Program, db *sql.DB, root string, id int64, p
 		}
 	}
 	if action == "authorization_grant" {
-		if err = panelPassword(root, p); err != nil {
+		if err = panelPassword(h, root, p); err != nil {
 			return nil, err
 		}
 	}
@@ -99,7 +99,7 @@ func Mutate(ctx context.Context, h Program, db *sql.DB, root string, id int64, p
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
-	out, err := Details(db, root, id)
+	out, err := Details(h, db, root, id)
 	if err != nil {
 		return nil, err
 	}

@@ -23,6 +23,7 @@ import (
 	"murilinho/internal/history"
 	"murilinho/internal/panel"
 	"murilinho/internal/release"
+	"murilinho/internal/room"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 	"murilinho/internal/upgrade"
@@ -44,6 +45,7 @@ O perfil fica em ~/.murilinho. Para usar outra pasta, defina MURILINHO_HOME.
   status | audit         fila e consistência do histórico
   report | live          gerar STATUS.md ou acompanhar no terminal
   monitor                endereço do painel
+  panel password         criar ou trocar a senha para conversar pelo painel
   engine codex|claude|status     motor dos próximos pedidos
   model list|status|default|NOME   modelo dos próximos pedidos no motor atual
   permission ask|dangerous|admin|status   aprovação de ferramentas
@@ -156,13 +158,13 @@ func launchDaemon(root, bin string) error {
 // English is the documented terminal form. The Portuguese names stay accepted,
 // and the handlers keep working with them.
 func nativeArgs(args []string) []string {
-	native := map[string]string{"update": "atualização", "upgrade": "atualizar", "engine": "motor", "permission": "permissao"}[args[0]]
+	native := map[string]string{"update": "atualização", "upgrade": "atualizar", "engine": "motor", "permission": "permissao", "painel": "panel"}[args[0]]
 	if native == "" {
 		return args
 	}
 	out := append([]string{native}, args[1:]...)
 	for i, v := range out {
-		if t := map[string]string{"channel": "canal", "stable": "estável", "ask": "perguntar", "dangerous": "perigoso"}[v]; i > 0 && t != "" {
+		if t := map[string]string{"channel": "canal", "stable": "estável", "ask": "perguntar", "dangerous": "perigoso", "senha": "password"}[v]; i > 0 && t != "" {
 			out[i] = t
 		}
 	}
@@ -364,6 +366,11 @@ func cli(args []string) error {
 		return err
 	case "dm-context":
 		return dmContext(ctx, db, s, args[1:])
+	case "panel":
+		if arg != "password" {
+			return errors.New("use panel password")
+		}
+		return panelPasswordCLI(db)
 	case "monitor":
 		var port int
 		if err = db.QueryRow("SELECT coalesce((SELECT value FROM config WHERE key='monitor_port'),8765)").Scan(&port); err == nil {
@@ -473,4 +480,35 @@ func cli(args []string) error {
 		})
 	}
 	return errors.New(usage)
+}
+
+// panelPasswordCLI needs a person at the terminal: whoever knows the password
+// gives orders as the owner.
+func panelPasswordCLI(db *sql.DB) error {
+	in := int(os.Stdin.Fd())
+	if !term.IsTerminal(in) {
+		return errors.New("rode este comando você mesmo, em um terminal")
+	}
+	read := func(label string) (string, error) {
+		fmt.Fprint(os.Stderr, label)
+		b, err := term.ReadPassword(in)
+		fmt.Fprintln(os.Stderr)
+		return string(b), err
+	}
+	first, err := read("Nova senha do painel (10 caracteres ou mais) > ")
+	if err != nil {
+		return errors.New("leitura interrompida")
+	}
+	again, err := read("Repita > ")
+	if err != nil {
+		return errors.New("leitura interrompida")
+	}
+	if first != again {
+		return errors.New("as senhas não são iguais. Nada mudou")
+	}
+	if err = room.SetPassword(db, first); err != nil {
+		return err
+	}
+	fmt.Println("Senha criada. Entre em Conversas, no painel. Quem já estava dentro precisa entrar de novo.")
+	return nil
 }

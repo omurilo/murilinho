@@ -30,6 +30,7 @@ import (
 	"murilinho/internal/gate"
 	"murilinho/internal/remote"
 	"murilinho/internal/review"
+	"murilinho/internal/room"
 	"murilinho/internal/store"
 	"murilinho/internal/upgrade"
 )
@@ -63,9 +64,17 @@ type Program struct {
 	TalkWatch func(link string, whole bool) (channel, thread string)
 	// Follow starts to watch a conversation.
 	Follow func(tx *sql.Tx, id int64, e Event, channel, thread string) (string, error)
+	// Room is the conversation of the page, Queue receives what the owner wrote
+	// there and Click runs a button.
+	Room  *room.Room
+	Queue func(tx *sql.Tx, e Event) error
+	Click func(ctx context.Context, payload Event) error
 }
 
 func panelPermalink(e Event) string {
+	if e.Str("channel") == event.Room {
+		return slackLink(event.Room, event.Thread(e))
+	}
 	if strings.HasPrefix(e.Str("permalink"), "https://") {
 		return e.Str("permalink")
 	}
@@ -127,6 +136,9 @@ func panelState(h Program, db *sql.DB, root string) (Event, error) {
 		}
 		a["what"], a["title"] = activity.Text(what, 300), activity.Text(strings.Join(strings.Fields(e.Str("text")), " "), 180)
 		ch, ts, _ := strings.Cut(a.Str("notice"), ":")
+		if ch == event.Room {
+			ts = event.Thread(e)
+		}
 		a["permalink"] = slackLink(ch, ts)
 		for _, k := range []string{"proposal", "event", "notice"} {
 			delete(a, k)
@@ -172,7 +184,7 @@ func panelState(h Program, db *sql.DB, root string) (Event, error) {
 }
 
 // Details is everything the page shows about one request.
-func Details(db *sql.DB, root string, id int64) (Event, error) {
+func Details(h Program, db *sql.DB, root string, id int64) (Event, error) {
 	remote, _ := remote.Ask(root, Event{"action": "status"})
 	tx, err := db.Begin()
 	if err != nil {
@@ -206,7 +218,7 @@ func Details(db *sql.DB, root string, id int64) (Event, error) {
 	if answer == "" {
 		answer = job.Str("response")
 	}
-	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": activity.Text(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": activity.Text(diag, 1500), "version": store.Int(rev["version"]), "notes": activity.Text(rev.Str("notes"), 2000), "review_result": activity.Text(answer, 4000), "user_dm_access": event.FromOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != event.BotDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": store.Flag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": approval.CanPropose(job.Str("status")) && event.FromOwner(e)}
+	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": activity.Text(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": activity.Text(diag, 1500), "version": store.Int(rev["version"]), "notes": activity.Text(rev.Str("notes"), 2000), "review_result": activity.Text(answer, 4000), "user_dm_access": event.FromOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != event.BotDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": store.Flag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true || h.Room != nil && h.Room.Ready(), "authorization_can_propose": approval.CanPropose(job.Str("status")) && event.FromOwner(e)}
 	if e.Str("kind") == "request" && e["user"] == nil && approval.CanPropose(job.Str("status")) {
 		out["authorization_can_propose"] = true
 	}
@@ -375,6 +387,10 @@ func Handler(h Program, root string, db *sql.DB, port int) http.Handler {
 				return
 			}
 		}
+		if Talks.MatchString(path) {
+			h.talk(w, r, nonce)
+			return
+		}
 		switch r.Method {
 		case "GET":
 			switch {
@@ -394,7 +410,7 @@ func Handler(h Program, root string, db *sql.DB, port int) http.Handler {
 				days, _ := strconv.Atoi(r.URL.Query().Get("days"))
 				result, err = metrics.get(r.Context(), reads, days, time.Now())
 			case Reads.MatchString(path) && path == "/api/admin":
-				result, err = panelAdmin(r.Context(), reads, root)
+				result, err = panelAdmin(r.Context(), h, reads, root)
 			case Reads.MatchString(path) && r.URL.Path == "/api/people":
 				var found []Event
 				found, err = People.search(r.Context(), root, r.URL.Query().Get("q"))
@@ -407,7 +423,7 @@ func Handler(h Program, root string, db *sql.DB, port int) http.Handler {
 			case path == "/api/state":
 				result, err = panelState(h, db, root)
 			case m != nil && m[2] == "":
-				result, err = Details(db, root, id)
+				result, err = Details(h, db, root, id)
 			case m != nil:
 				result, err = panelEvidence(db, id)
 			default:
@@ -415,23 +431,9 @@ func Handler(h Program, root string, db *sql.DB, port int) http.Handler {
 				return
 			}
 		case "POST":
-			cookie, x := r.Cookie("murilinho_review")
-			if x != nil || !base.Equal(cookie.Value, nonce) || origin == "" || r.Header.Get("X-Murilinho-Review") != "1" {
-				reject(403, "Recarregue o painel antes de alterar dados.")
-				return
-			}
-			if strings.Split(r.Header.Get("Content-Type"), ";")[0] != "application/json" {
-				reject(415, "JSON obrigatório.")
-				return
-			}
-			if r.ContentLength <= 0 || r.ContentLength > 16000 || len(r.TransferEncoding) > 0 {
-				reject(400, "Tamanho inválido.")
-				return
-			}
-			data, x := io.ReadAll(http.MaxBytesReader(w, r.Body, 16000))
-			p := base.Parse(string(data))
-			if x != nil || p == nil {
-				reject(400, "JSON inválido.")
+			p, code, why := body(w, r, nonce, 16000)
+			if p == nil {
+				reject(code, why)
 				return
 			}
 			if path == "/api/settings/updates" {
@@ -467,6 +469,27 @@ func Handler(h Program, root string, db *sql.DB, port int) http.Handler {
 		}
 		base.Reply(w, 200, result)
 	})
+}
+
+// body reads what the page sent. Another site, or a page opened before this
+// run, is refused.
+func body(w http.ResponseWriter, r *http.Request, nonce string, limit int64) (Event, int, string) {
+	cookie, x := r.Cookie("murilinho_review")
+	if x != nil || !base.Equal(cookie.Value, nonce) || r.Header.Get("Origin") == "" || r.Header.Get("X-Murilinho-Review") != "1" {
+		return nil, 403, "Recarregue o painel antes de alterar dados."
+	}
+	if strings.Split(r.Header.Get("Content-Type"), ";")[0] != "application/json" {
+		return nil, 415, "JSON obrigatório."
+	}
+	if r.ContentLength <= 0 || r.ContentLength > limit || len(r.TransferEncoding) > 0 {
+		return nil, 400, "Tamanho inválido."
+	}
+	data, x := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	p := base.Parse(string(data))
+	if x != nil || p == nil {
+		return nil, 400, "JSON inválido."
+	}
+	return p, 0, ""
 }
 
 // Serve runs the page until the context ends.

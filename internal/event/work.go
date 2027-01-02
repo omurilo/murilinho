@@ -16,8 +16,15 @@ func WorkChannel() string {
 	return v
 }
 
-// OwnerHome reports the DM with the bot or the work channel.
-func OwnerHome(ch string) bool { return ch != "" && (ch == BotDM || ch == WorkChannel()) }
+// Room is the conversation of the panel. It exists only in this profile: no
+// message of it goes to Slack, and only who logged in to the panel writes there.
+const Room = "CPAINEL01"
+
+// OwnerHome reports a place where the owner gives orders without a mention: the
+// DM with the bot, the work channel or the conversation of the panel.
+func OwnerHome(ch string) bool {
+	return ch != "" && (ch == BotDM || ch == WorkChannel() || ch == Room)
+}
 
 // SetWorkChannel chooses the channel, or none.
 func SetWorkChannel(id string) { workActive.Store(id) }
@@ -43,7 +50,7 @@ func RefreshWork(q interface {
 // channel when there is one, because it is where the owner is watching.
 func ApprovalPlace(origin Event) (string, string) {
 	ch := origin.Str("channel")
-	if ch != "" && ch != BotDM && ch == WorkChannel() {
+	if ch == Room || ch != "" && ch != BotDM && ch == WorkChannel() {
 		return ch, Thread(origin)
 	}
 	if ch != BotDM && WorkChannel() != "" {

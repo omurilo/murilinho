@@ -11,11 +11,14 @@ var sensitiveCommand = regexp.MustCompile(`(?i)(\.env\b|\.npmrc|\.netrc|auth\.js
 var alwaysAsks = append([]*regexp.Regexp{
 	regexp.MustCompile(`(^|[\s;|&(\x60"'])git(\s+-C\s+\S+|\s+-\S+)*\s+(push|merge|rebase|reset|commit|checkout|switch|restore|clean|cherry-pick|revert|am|apply|pull|rm|mv|config|filter-branch|update-ref)([\s;|&)]|$)`),
 	regexp.MustCompile(`(^|[\n;|&(\x60]|\b(sudo|xargs|then|do|else|exec|env|time|nohup)\s)\s*(sudo|rm|rmdir|mv|dd|chmod|chown|ssh|scp|sftp|rsync|eval|launchctl|kill|pkill|killall|crontab|security|terraform|tofu|helm|flashctl|vault|argocd)\s`),
-	recording,
+	recording, panelLogin,
 }, outward...)
 
 // Listening to the room or to a call is never ordinary work.
 var recording = regexp.MustCompile(`(?i)\bescuta["']?\s+["']?(record|gravar|open|abrir)\b|(^|[\n;|&(/\s])(parec|parecord|pw-record|pw-cat|arecord)\s|\b(ffmpeg|sox|rec|gst-launch-1\.0)\b[^\n;|&]*(pulse|alsa|avfoundation|coreaudio)`)
+
+// panelLogin changes who may speak as the owner in the panel.
+var panelLogin = regexp.MustCompile(`(?i)\bmurilinho["']?\s+["']?(panel|painel)\b`)
 
 // Changes on other systems. A conversation release does not cover them either.
 var (

@@ -214,6 +214,9 @@ Uma página só (`monitor.html`), sem dependência externa, servida em `127.0.0.
 | `GET /api/metrics?days=7\|14\|30\|90` | Métricas do período, guardadas por 1 minuto (`metrics.go`) |
 | `GET /api/admin`, `/api/people?q=` | Acessos, lembretes, acompanhamentos e especialistas (`admin.go`) |
 | `POST /api/admin` | Muda um deles, com as mesmas regras dos comandos do Slack |
+| `/api/talk`, `/api/talk/CONVERSA`, `/api/talk/files/N` | Conversas, com login próprio: ler, escrever, clicar em um botão e baixar arquivo (`talk.go`) |
+
+A conversa do painel (`internal/room`) é um canal que só existe no perfil. Ela guarda as mensagens em `room_messages` e responde às chamadas que o programa já faz ao Slack: o cliente (`internal/slack`) desvia para ela o que é desse canal, sem sair da máquina. Por isso fila, aprovações, histórico e entrega são os mesmos. A mensagem do dono entra na tela e na fila na mesma transação.
 
 As leituras maiores usam uma conexão só de leitura, para não segurar a trava de escrita da fila.
 
@@ -232,6 +235,7 @@ SQLite em `engine.sqlite3`, modo WAL, driver `modernc.org/sqlite` (sem CGO). O e
 | Autorizações | `task_authorizations`, `authorization_versions`, `authorization_events`, `authorization_audit` |
 | Acessos delegados | `access_grants`, `access_audit` |
 | Saídas | `outgoing_messages`, `job_files` |
+| Conversa do painel | `room_messages`, `room_sessions` |
 | Trabalhos | `works`, `work_phases`, `work_events` |
 | Configuração | `config`, `panel_audit` |
 

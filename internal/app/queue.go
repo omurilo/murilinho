@@ -52,54 +52,63 @@ func ingest(tx *sql.Tx, f *os.File, now time.Time) error {
 		if !valid {
 			continue
 		}
-		action, _ := eventDecision(e)
-		state := "pending"
-		var reply any
-		if action == "ignore" {
-			state = "ignored"
-		}
-		choice := motorChoice(e)
-		if choice != "" {
-			state = "ready"
-			selected := choice
-			if selected == "status" {
-				selected = motor
-			}
-			reply = fmt.Sprintf("Motor ativo: *%s*. Vale para os próximos pedidos até você trocar.", selected)
-		}
-		result, err := tx.Exec(`INSERT INTO jobs(event_key,event,motor,created,updated,kind,conversation,status,response) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING`, event.Key(e), string(line), motor, stamp, stamp, e.Str("kind"), event.Conversation(e), state, reply)
-		if err != nil {
+		if motor, err = accept(tx, e, string(line), motor, stamp); err != nil {
 			return err
-		}
-		count, err := result.RowsAffected()
-		if err != nil {
-			return err
-		}
-		if count == 1 && choice != "" && choice != "status" {
-			motor = choice
-		}
-		if count == 1 && state == "pending" {
-			id, err := result.LastInsertId()
-			if err != nil {
-				return err
-			}
-			// One message that cannot be handled must not hold the others.
-			err = within(tx, func() error { return classify(tx, id, e, stamp) })
-			if errors.Is(err, errItemLost) {
-				return err
-			}
-			if err != nil {
-				if err = quarantine(tx, id, causeEvent); err != nil {
-					return err
-				}
-				if err = queueReview(tx, Job{ID: id, Events: []Event{e}}, causeEvent); err != nil {
-					return err
-				}
-			}
 		}
 	}
 	_, err = tx.Exec("INSERT OR REPLACE INTO config(key,value) VALUES('offset',?),('log_inode',?),('motor',?)", offset, inode, motor)
 	return err
+}
+
+// accept puts one message in the queue, or answers it at once. It returns the
+// engine for the next ones, because the message may have changed it.
+func accept(tx *sql.Tx, e Event, line, motor string, stamp float64) (string, error) {
+	action, _ := eventDecision(e)
+	state := "pending"
+	var reply any
+	if action == "ignore" {
+		state = "ignored"
+	}
+	choice := motorChoice(e)
+	if choice != "" {
+		state = "ready"
+		selected := choice
+		if selected == "status" {
+			selected = motor
+		}
+		reply = fmt.Sprintf("Motor ativo: *%s*. Vale para os próximos pedidos até você trocar.", selected)
+	}
+	result, err := tx.Exec(`INSERT INTO jobs(event_key,event,motor,created,updated,kind,conversation,status,response) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING`, event.Key(e), line, motor, stamp, stamp, e.Str("kind"), event.Conversation(e), state, reply)
+	if err != nil {
+		return motor, err
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return motor, err
+	}
+	if count == 1 && choice != "" && choice != "status" {
+		motor = choice
+	}
+	if count == 1 && state == "pending" {
+		id, err := result.LastInsertId()
+		if err != nil {
+			return motor, err
+		}
+		// One message that cannot be handled must not hold the others.
+		err = within(tx, func() error { return classify(tx, id, e, stamp) })
+		if errors.Is(err, errItemLost) {
+			return motor, err
+		}
+		if err != nil {
+			if err = quarantine(tx, id, causeEvent); err != nil {
+				return motor, err
+			}
+			if err = queueReview(tx, Job{ID: id, Events: []Event{e}}, causeEvent); err != nil {
+				return motor, err
+			}
+		}
+	}
+	return motor, nil
 }
 
 type Job struct {
