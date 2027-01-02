@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"murilinho/internal/activity"
 	"murilinho/internal/base"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
@@ -77,7 +78,7 @@ func (r Runtime) livePlan(id, run int64, stage string) Event {
 		if rows.Scan(&n, &tool, &operation, &state) != nil {
 			return plan
 		}
-		label := progressLabel(tool, operation)
+		label := activity.Label(tool, operation)
 		status := "in_progress"
 		switch state {
 		case "completed":

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"strings"
 
+	"murilinho/internal/activity"
 	"murilinho/internal/base"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
@@ -61,13 +62,13 @@ func workView(tx *sql.Tx, w *works.Work) (Event, error) {
 		if p.State == "done" || p.State == "skipped" {
 			done++
 		}
-		phases = append(phases, Event{"name": p.Name, "title": p.Title, "exit": p.Exit, "state": p.State, "evidence": panelText(p.Evidence, 1000), "checked": p.Checked, "started": p.Started, "finished": p.Finished, "rounds": p.Rounds})
+		phases = append(phases, Event{"name": p.Name, "title": p.Title, "exit": p.Exit, "state": p.State, "evidence": activity.Text(p.Evidence, 1000), "checked": p.Checked, "started": p.Started, "finished": p.Finished, "rounds": p.Rounds})
 	}
 	title := w.Title
 	if title == "" {
 		title = "Trabalho sem título"
 	}
-	out := Event{"id": w.ID, "title": panelText(title, 200), "specialist": w.Name, "group": group, "status": w.Status, "note": panelText(note, 600), "parent": w.Parent, "job": job, "requester": w.Requester, "mine": w.Requester == owner, "phases": phases, "done": done, "plan_state": w.PlanState, "created": w.Created, "updated": w.Updated}
+	out := Event{"id": w.ID, "title": activity.Text(title, 200), "specialist": w.Name, "group": group, "status": w.Status, "note": activity.Text(note, 600), "parent": w.Parent, "job": job, "requester": w.Requester, "mine": w.Requester == owner, "phases": phases, "done": done, "plan_state": w.PlanState, "created": w.Created, "updated": w.Updated}
 	if p := w.Active(); p != nil && group != groupEnded {
 		out["phase"] = p.Title
 	}
@@ -130,12 +131,12 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 	}
 	plan := Event{}
 	if s := w.Plan.Str("resumo"); s != "" {
-		plan["summary"] = panelText(s, 1500)
+		plan["summary"] = activity.Text(s, 1500)
 	}
 	for from, to := range map[string]string{"passos": "steps", "duvidas": "questions", "sem_volta": "irreversible"} {
 		var list []string
 		for _, s := range base.Strings(w.Plan[from]) {
-			list = append(list, panelText(s, 700))
+			list = append(list, activity.Text(s, 700))
 		}
 		if len(list) > 0 {
 			plan[to] = list
@@ -147,7 +148,7 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 		return nil, err
 	}
 	for _, e := range events {
-		e["text"] = panelText(e.Str("text"), 1000)
+		e["text"] = activity.Text(e.Str("text"), 1000)
 	}
 	out["events"] = events
 	jobs, err := store.Rows(tx, `SELECT j.id,j.status,j.created,j.event,(SELECT count(*) FROM execution_steps s WHERE s.job_id=j.id) steps,
@@ -159,7 +160,7 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 	for _, j := range jobs {
 		e := base.Parse(j.Str("event"))
 		delete(j, "event")
-		j["title"] = panelText(strings.Join(strings.Fields(e.Str("text")), " "), 180)
+		j["title"] = activity.Text(strings.Join(strings.Fields(e.Str("text")), " "), 180)
 		if out["permalink"] == nil && panelPermalink(e) != "" {
 			out["permalink"] = panelPermalink(e)
 		}

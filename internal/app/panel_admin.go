@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"murilinho/internal/activity"
 	"murilinho/internal/base"
 	"murilinho/internal/remote"
 	"murilinho/internal/rules"
@@ -113,7 +114,7 @@ func (p *directory) search(ctx context.Context, root, text string) ([]Event, err
 			ok = ok && strings.Contains(u.Str("find"), w)
 		}
 		if ok {
-			out = append(out, Event{"id": u["id"], "name": u["name"], "title": panelText(u.Str("title"), 80)})
+			out = append(out, Event{"id": u["id"], "name": u["name"], "title": activity.Text(u.Str("title"), 80)})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Str("name") < out[j].Str("name") })
@@ -146,7 +147,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 	for _, r := range reminders {
 		e := base.Parse(r.Str("event"))
 		delete(r, "event")
-		r["text"], r["note"], r["permalink"] = panelText(e.Str("text"), 500), panelText(r.Str("note"), reminderNote), slackLink(e.Str("channel"), eventThread(e))
+		r["text"], r["note"], r["permalink"] = activity.Text(e.Str("text"), 500), activity.Text(r.Str("note"), reminderNote), slackLink(e.Str("channel"), eventThread(e))
 	}
 	watches, err := store.Rows(tx, `SELECT job id,'pr' kind,url target,state,expires,next>0 AND expires>?1 active,thread FROM agent_watches WHERE expires>?2
  UNION ALL SELECT job,CASE WHEN root='' THEN 'dm' ELSE 'thread' END,channel||':'||root,'',expires,due>0 AND expires>?1,destination FROM agent_thread_watch WHERE expires>?2 ORDER BY 6 DESC,1 DESC LIMIT 60`, now, now-7*86400)

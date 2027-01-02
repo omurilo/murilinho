@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"murilinho/internal/activity"
 	"murilinho/internal/base"
 	"murilinho/internal/escuta"
 	"murilinho/internal/remote"
@@ -50,7 +51,7 @@ func panelState(db *sql.DB, root string) (Event, error) {
 	for _, j := range jobs {
 		e := base.Parse(j.Str("event"))
 		delete(j, "event")
-		j["title"] = panelText(e.Str("text"), 180)
+		j["title"] = activity.Text(e.Str("text"), 180)
 		j["permalink"] = panelPermalink(e)
 		j["usage"] = base.Parse(j.Str("usage_json"))
 		delete(j, "usage_json")
@@ -65,7 +66,7 @@ func panelState(db *sql.DB, root string) (Event, error) {
 		return nil, err
 	}
 	for _, p := range progress {
-		p["label"] = panelText(p.Str("label"), 1500)
+		p["label"] = activity.Text(p.Str("label"), 1500)
 	}
 	result["progress"] = progress
 	// What waits for the owner right now, with the way to answer.
@@ -84,7 +85,7 @@ func panelState(db *sql.DB, root string) (Event, error) {
 		if what == "" {
 			what = proposal.Str("tool")
 		}
-		a["what"], a["title"] = panelText(what, 300), panelText(strings.Join(strings.Fields(e.Str("text")), " "), 180)
+		a["what"], a["title"] = activity.Text(what, 300), activity.Text(strings.Join(strings.Fields(e.Str("text")), " "), 180)
 		ch, ts, _ := strings.Cut(a.Str("notice"), ":")
 		a["permalink"] = slackLink(ch, ts)
 		for _, k := range []string{"proposal", "event", "notice"} {
@@ -163,7 +164,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	if answer == "" {
 		answer = job.Str("response")
 	}
-	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": panelText(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": panelText(diag, 1500), "version": store.Int(rev["version"]), "notes": panelText(rev.Str("notes"), 2000), "review_result": panelText(answer, 4000), "user_dm_access": panelOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != botDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": store.Flag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.Str("status")) && panelOwner(e)}
+	out := Event{"id": id, "status": job["status"], "motor": job["motor"], "request": activity.Text(e.Str("text"), 2000), "permalink": panelPermalink(e), "error_code": cause, "diagnostic": activity.Text(diag, 1500), "version": store.Int(rev["version"]), "notes": activity.Text(rev.Str("notes"), 2000), "review_result": activity.Text(answer, 4000), "user_dm_access": panelOwner(e) && (e.Has("_personal_dm") || strings.HasPrefix(e.Str("channel"), "D")) && e.Str("channel") != botDM, "tool_approval_required": strings.HasPrefix(cause, "tool_permission:"), "tool_permission_confirmed": store.Flag(rev["tool_permission_confirmed"]), "context_access": rev["context_access"], "context_checked_at": rev["context_checked_at"], "authorization_panel_ready": remote["approval_verification"] == true, "authorization_can_propose": canPropose(job.Str("status")) && panelOwner(e)}
 	if e.Str("kind") == "request" && e["user"] == nil && canPropose(job.Str("status")) {
 		out["authorization_can_propose"] = true
 	}
@@ -194,14 +195,14 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	}
 	for _, s := range out["steps"].([]Event) {
 		s["detail_available"] = store.Flag(s["detail_available"])
-		s["operation"] = panelText(s.Str("operation"), 1000)
-		s["verified_note"] = panelText(s.Str("verified_note"), 2000)
+		s["operation"] = activity.Text(s.Str("operation"), 1000)
+		s["verified_note"] = activity.Text(s.Str("verified_note"), 2000)
 	}
 	for _, r := range out["timeline"].([]Event) {
-		r["label"] = panelText(r.Str("label"), 1500)
+		r["label"] = activity.Text(r.Str("label"), 1500)
 	}
 	for _, r := range out["audit"].([]Event) {
-		r["notes"] = panelText(r.Str("notes"), 2000)
+		r["notes"] = activity.Text(r.Str("notes"), 2000)
 	}
 	for _, a := range out["authorizations"].([]Event) {
 		if base.In(a.Str("status"), "pending", "granted") && store.Float(a["expires_at"]) <= store.Now() {
@@ -337,7 +338,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 				_, _ = io.WriteString(w, strings.ReplaceAll(monitorHTML, "Murilinho · Central de operações", html.EscapeString(agentName)+" · Central de operações"))
 				return
 			case panelRead.MatchString(path) && r.URL.Path == "/api/activity":
-				result, err = panelActivity(db, r.URL.Query())
+				result, err = activity.Page(db, r.URL.Query(), messageNotice)
 			case panelRead.MatchString(path) && path == "/api/works":
 				result, err = panelWorks(r.Context(), reads, root)
 			case panelRead.MatchString(path) && strings.HasPrefix(path, "/api/works/"):
@@ -354,7 +355,7 @@ func panelHandler(root string, db *sql.DB, port int) http.Handler {
 				result = Event{"people": found}
 			case panelRead.MatchString(path):
 				id, _ = strconv.ParseInt(strings.TrimPrefix(path, "/api/steps/"), 10, 64)
-				result, err = panelStep(db, id)
+				result, err = activity.Step(db, id)
 			case path == "/api/escuta":
 				result = Event{"phase": escuta.Phase(time.Now()), "system": runtime.GOOS}
 			case path == "/api/state":
@@ -441,3 +442,7 @@ func servePanel(ctx context.Context, root string, db *sql.DB, l net.Listener) er
 	}
 	return err
 }
+
+// panelRead lists the read-only routes of the activity page, for the local
+// panel and for the tunnel in front of it.
+var panelRead = regexp.MustCompile(`^/api/(?:activity(?:\?[\w=&%.~+*()!'-]{0,600})?|steps/[1-9][0-9]{0,17}|works(?:/[1-9][0-9]{0,17})?|metrics\?days=(?:7|14|30|90)|admin|people\?q=[\w=&%.~+*()!'-]{0,300})$`)

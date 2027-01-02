@@ -1,13 +1,15 @@
-package app
+package activity
 
 import (
 	"regexp"
 	"strings"
 )
 
+// Label names a step for Slack.
+//
 // Operations can include whole commands and private data. Only fixed labels
 // may reach Slack, never a substring, file name or tool argument.
-func progressLabel(tool, operation string) string {
+func Label(tool, operation string) string {
 	name, about, _ := strings.Cut(operation, " · ")
 	switch tool {
 	case "web_search":
