@@ -1,5 +1,7 @@
 # Conectar um perfil ao Slack
 
+Este passo é opcional: o bot também funciona [só pelo painel](uso.md#usar-sem-o-slack). Um perfil criado assim se conecta depois com `murilinho drain` e `murilinho setup slack`.
+
 Use uma pasta privada por pessoa e por instalação. Distribua o executável, o [manifesto de exemplo](../internal/slack/slack-manifest.json) e o guia. Cada instalação cria seu próprio perfil. Uma pasta em uso contém credenciais, mensagens, sessões, aprovações e histórico locais.
 
 ## Criar o app

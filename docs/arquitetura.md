@@ -22,14 +22,14 @@ Tudo roda em um processo (`murilinho serve`). O watcher só grava eventos em `ev
 
 | Comando | O que faz |
 | --- | --- |
-| `setup` | Recusa pasta de código ou perfil legado, pede as credenciais no terminal, valida as duas identidades no Slack, cria o banco, `identity.json`, `work/` e `PERSONA.md` (só se não existir) |
+| `setup` | Recusa pasta de código ou perfil legado, pede as credenciais no terminal, valida as duas identidades no Slack, cria o banco, `identity.json`, `work/` e `PERSONA.md` (só se não existir). Com `setup panel`, não pede credencial e usa uma identidade fixa, em que a DM do bot é a conversa do painel (`event.PanelOnly`) |
 | `start` | Remove `supervision.disabled` e sobe `serve` em segundo plano, com log em `go-engine.log`. Exige 256 MB livres em disco |
 | `supervise` | Igual ao `start`, mas não faz nada se `supervision.disabled` existir. Também gera `STATUS.md` |
 | `serve` | Roda o controlador neste terminal |
 | `drain` | Grava `supervision.disabled` e envia SIGUSR1: para de pegar pedidos novos, espera os atuais e sai |
 | `stop` | Grava `supervision.disabled` e envia SIGTERM |
 
-`serve` segura dois bloqueios: `consumer.lock` (um só consumidor de eventos por perfil) e `go-engine.pid` (PID do controlador). Antes de atender, confere a identidade ao vivo no Slack contra a registrada no banco.
+`serve` segura dois bloqueios: `consumer.lock` (um só consumidor de eventos por perfil) e `go-engine.pid` (PID do controlador). Antes de atender, confere a identidade ao vivo no Slack contra a registrada no banco. Sem o Slack, compara só com o banco, e as rotinas de leitura do Slack não sobem. Ao conectar depois, `adoptPanel` passa o histórico do painel para a pessoa e o bot do Slack.
 
 ### Rotinas do serviço
 

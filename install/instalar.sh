@@ -75,7 +75,7 @@ if [[ "$os" == linux && ! -x "${XDG_DATA_HOME:-$HOME/.local/share}/murilinho-esc
   esac
 fi
 if [[ ! -e identity.json ]]; then
-  echo "O assistente cria o app do Slack e pede as credenciais em campos ocultos. Detalhes em docs/instalar-slack.md."
+  echo "O assistente pergunta se você quer usar o Slack ou só o painel no navegador. Com o Slack, ele cria o app e pede as credenciais em campos ocultos."
   ./murilinho setup
   if ! command -v codex >/dev/null; then ./murilinho engine claude; fi
 fi
@@ -97,4 +97,8 @@ fi
 ./murilinho start
 ./murilinho status
 ./murilinho monitor
-echo "Envie fila status na DM do seu bot para conferir a conexão."
+if [[ -e bot_token ]]; then
+  echo "Envie fila status na DM do seu bot para conferir a conexão."
+else
+  echo "Abra o endereço acima e entre em Conversas com a senha que você criou."
+fi

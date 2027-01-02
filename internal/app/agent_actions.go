@@ -135,9 +135,9 @@ func (w *slackApp) agentAction(ctx context.Context, p Event) bool {
 							}
 							return nil
 						})
-						go func() {
+						w.clicks.Go(func() {
 							_, _ = w.api(ctx, "bot_token", "chat.postEphemeral", Event{"channel": event.BotDM, "user": event.Owner, "thread_ts": thread, "text": hint})
-						}()
+						})
 					}
 				}
 				return true
@@ -166,7 +166,7 @@ func (w *slackApp) agentAction(ctx context.Context, p Event) bool {
 	if n, _ := res.RowsAffected(); n != 1 {
 		return true
 	}
-	go func() {
+	w.clicks.Go(func() {
 		if thread == "" {
 			msg, err := w.api(ctx, "bot_token", "chat.postMessage", Event{"channel": event.BotDM, "text": text, "client_msg_id": slack.MessageID("agent:" + actionKey)})
 			if err != nil || !slack.FullTS.MatchString(msg.Str("ts")) {
@@ -188,6 +188,6 @@ func (w *slackApp) agentAction(ctx context.Context, p Event) bool {
 		if err := emit(e); err != nil {
 			log.Print("Slack: falha ao registrar ação do agente")
 		}
-	}()
+	})
 	return true
 }

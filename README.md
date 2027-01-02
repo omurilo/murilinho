@@ -2,7 +2,7 @@
 
 # Murilinho
 
-**Seu assistente pessoal no Slack, com Claude Code ou Codex.**<br>
+**Seu assistente pessoal no Slack ou no navegador, com Claude Code ou Codex.**<br>
 Roda no seu computador e pede sua aprovação antes do que é sério.
 
 [![Versão](https://img.shields.io/github/v/release/omurilo/murilinho?label=vers%C3%A3o&color=c01667)](https://github.com/omurilo/murilinho/releases/latest)
@@ -17,6 +17,8 @@ Roda no seu computador e pede sua aprovação antes do que é sério.
 </div>
 
 Você manda uma mensagem no Slack, do computador ou do celular. O Murilinho trabalha na sua máquina, com os seus repositórios e as ferramentas que você já usa, e volta com o resultado: a PR aberta, a causa do erro, a resposta conferida.
+
+Não usa Slack? Ele também funciona [só pelo painel](docs/uso.md#usar-sem-o-slack), no navegador.
 
 O modelo você já tem. O Murilinho é o que falta entre o Slack e o agente que você já assina: fila, memória de cada conversa, aprovações, lembretes e um painel para ver tudo.
 
@@ -74,14 +76,14 @@ Você precisa de:
 
 - um computador com **macOS ou Linux**, que fique ligado enquanto o bot trabalha. No Windows, a saída é o WSL, que ainda não testamos;
 - **[Claude Code](https://code.claude.com/docs)** ou **[Codex CLI](https://developers.openai.com/codex/cli)** instalado e com login feito. O uso sai da sua conta;
-- um workspace do Slack em que você possa instalar um app. Em alguns, um administrador precisa aprovar.
+- se quiser usar pelo Slack, um workspace em que você possa instalar um app. Em alguns, um administrador precisa aprovar.
 
 ```sh
 curl -fsSLO https://github.com/omurilo/murilinho/releases/latest/download/instalar.sh
 bash instalar.sh
 ```
 
-O instalador baixa o pacote do seu sistema, confere a integridade, cria o app do Slack com tudo configurado e liga o bot. Quando terminar, mande `ajuda` na DM dele.
+O instalador baixa o pacote do seu sistema, confere a integridade e pergunta se você quer conectar o Slack. Com ele, cria o app com tudo configurado. Sem ele, pede só uma senha para o painel. Quando terminar, mande `ajuda` na DM do bot ou na tela Conversas.
 
 Prefere baixar na mão? No Mac, pegue o [ZIP da última versão](https://github.com/omurilo/murilinho/releases/latest) e abra **Instalar.command**. O executável não é notarizado pela Apple, então o macOS pode pedir confirmação. O passo a passo do Slack, inclusive sem o assistente, está no [guia do Slack](docs/instalar-slack.md).
 
@@ -95,7 +97,7 @@ Edite `~/.murilinho/PERSONA.md`. Vale já na próxima resposta.
 
 ## Primeiros comandos
 
-| Na DM do bot | Para quê |
+| Na DM do bot ou no painel | Para quê |
 | --- | --- |
 | `ajuda` | Menu com todos os comandos, em botões |
 | `motor claude` ou `motor codex` | Troca quem faz o trabalho |
@@ -118,7 +120,7 @@ Só grave com o consentimento de todos.
 
 ## O que sai do seu computador
 
-O programa, a fila e o histórico ficam na sua máquina. O texto dos pedidos, o contexto da conversa e o que o agente ler vão para o Slack e para o provedor do motor que você escolheu, nas regras da sua conta. Confira as políticas do seu time antes de conectar.
+O programa, a fila e o histórico ficam na sua máquina. O texto dos pedidos, o contexto da conversa e o que o agente ler vão para o provedor do motor que você escolheu e, se você o conectar, para o Slack, nas regras da sua conta. Confira as políticas do seu time antes de conectar.
 
 ## Contribuir
 

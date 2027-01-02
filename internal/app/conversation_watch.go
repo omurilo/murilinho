@@ -50,6 +50,9 @@ func watchTarget(e Event, kind, raw string) (string, string) {
 	if !event.SlackID.MatchString(ch) || !strings.Contains("CDG", ch[:1]) || ch == event.BotDM || ch == event.SelfDM {
 		return "", ""
 	}
+	if event.PanelOnly() {
+		return "", "" // there is no Slack to read
+	}
 	if kind == "dm" {
 		return ch, ""
 	}

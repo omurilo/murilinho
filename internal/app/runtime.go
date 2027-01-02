@@ -82,10 +82,34 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 			id.App = ownPostApp(recent, id.Bot, bot.Str("bot_id"))
 		}
 	}
+	if err = install(root, id); err != nil {
+		return err
+	}
+	fmt.Println("Perfil conectado. Personalize", filepath.Join(root, "PERSONA.md"))
+	return nil
+}
+
+// setupPanel creates a profile that is used only in the panel. Nothing here
+// needs a connection.
+func setupPanel(root string) error {
+	return install(root, event.PanelIdentity())
+}
+
+// install keeps the identity and creates what the profile needs. A profile of
+// the panel may become a Slack one. The opposite, or another person, may not.
+func install(root string, id event.Identity) (err error) {
+	connect := false
 	path := filepath.Join(root, "identity.json")
 	if data, err := os.ReadFile(path); err == nil {
 		var old event.Identity
-		if json.Unmarshal(data, &old) != nil || old.Team != id.Team || old.Owner != id.Owner || old.Bot != id.Bot || old.DM != id.DM {
+		if json.Unmarshal(data, &old) != nil {
+			return errors.New("perfil inválido")
+		}
+		connect = old.PanelOnly() && !id.PanelOnly()
+		if id.PanelOnly() && !old.PanelOnly() {
+			return errors.New("este perfil já usa o Slack, e o painel funciona junto. Rode panel password para conversar por lá")
+		}
+		if !connect && old.Key() != id.Key() {
 			return errors.New("perfil de outro usuário ou app. Use um diretório novo")
 		}
 		if old.Self != "" {
@@ -112,6 +136,11 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 			return err
 		}
 	}
+	if connect {
+		if err = store.Tx(db, func(tx *sql.Tx) error { return adoptPanel(tx, id) }); err != nil {
+			return err
+		}
+	}
 	var conflicts int
 	if err = db.QueryRow("SELECT count(*) FROM jobs WHERE kind='request' AND json_extract(event,'$.user') IS NOT NULL AND json_extract(event,'$.user')!=?", id.Owner).Scan(&conflicts); err != nil || conflicts != 0 {
 		return errors.New("autoria do histórico incompatível com o perfil")
@@ -119,7 +148,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	if err = store.Tx(db, func(tx *sql.Tx) error {
 		var previous string
 		err := tx.QueryRow("SELECT value FROM config WHERE key='go_identity'").Scan(&previous)
-		key := id.Team + ":" + id.Owner + ":" + id.Bot + ":" + id.DM
+		key := id.Key()
 		if err == nil && previous != key {
 			return errors.New("perfil de dados incompatível")
 		}
@@ -131,7 +160,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	}); err != nil {
 		return err
 	}
-	if id.Self == "" {
+	if id.Self == "" && !id.PanelOnly() {
 		_ = db.QueryRow("SELECT json_extract(event,'$.channel') FROM jobs WHERE kind='system_notice' ORDER BY id DESC LIMIT 1").Scan(&id.Self)
 	}
 	if !base.Exists(filepath.Join(root, "engine.enabled")) {
@@ -150,7 +179,37 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	if err != nil && !os.IsExist(err) {
 		return err
 	}
-	fmt.Println("Perfil conectado. Personalize", filepath.Join(root, "PERSONA.md"))
+	return nil
+}
+
+// adoptPanel gives the history of the panel to the person and the bot of Slack,
+// so the conversations, the grants and the reminders go on. The ids of the
+// panel exist nowhere else. It may run again if the setup stopped in the middle.
+func adoptPanel(tx *sql.Tx, id event.Identity) error {
+	old := event.PanelIdentity()
+	if _, err := tx.Exec("UPDATE config SET value=? WHERE key='go_identity' AND value=?", id.Key(), old.Key()); err != nil {
+		return err
+	}
+	columns, err := store.Rows(tx, `SELECT m.name tbl,c.name col FROM sqlite_master m JOIN pragma_table_info(m.name) c
+ WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' AND upper(c.type) LIKE '%TEXT%'`)
+	if err != nil {
+		return err
+	}
+	quote := func(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+	for _, c := range columns {
+		table, col := quote(c.Str("tbl")), quote(c.Str("col"))
+		for _, pair := range [][2]string{{old.Owner, id.Owner}, {old.Bot, id.Bot}} {
+			if _, err = tx.Exec("UPDATE "+table+" SET "+col+"=replace("+col+",?1,?2) WHERE instr("+col+",?1)>0", pair[0], pair[1]); err != nil {
+				return err
+			}
+		}
+	}
+	// A watch answers in the DM, and its thread is in the panel.
+	for _, q := range []string{"UPDATE agent_watches SET next=0", "UPDATE agent_thread_watch SET due=0"} {
+		if _, err = tx.Exec(q); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

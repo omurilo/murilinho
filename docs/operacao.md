@@ -42,7 +42,7 @@ Rode de qualquer pasta. `murilinho help` mostra a lista.
 | --- | --- |
 | `version` | Versão e formato do perfil |
 | `home` | Pasta do perfil em uso |
-| `setup` | Conecta o Slack e cria o perfil |
+| `setup [panel\|slack]` | Cria o perfil, só com o painel ou com o Slack. Sem argumento, pergunta |
 | `start`, `serve`, `supervise` | Inicia em segundo plano, neste terminal, ou confere e religa |
 | `drain`, `stop` | Encerra depois dos trabalhos atuais, ou interrompe |
 | `status`, `audit` | Fila e consistência do histórico |

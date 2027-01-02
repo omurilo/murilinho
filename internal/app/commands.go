@@ -86,6 +86,9 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		}
 		return access.Command(tx, m, event.Key(e))
 	case "work":
+		if event.PanelOnly() {
+			return "Este perfil não está conectado ao Slack. Aqui no painel eu já leio tudo sem menção.", nil
+		}
 		return workCommand(tx, e, m)
 	case "tunnel":
 		return "O túnel só pode ser controlado na DM do bot ou no canal de trabalho. Envie o comando por lá, sem anexos.", nil
