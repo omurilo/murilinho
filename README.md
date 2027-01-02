@@ -10,7 +10,7 @@ Roda no seu computador e pede sua aprovação antes do que é sério.
 ![macOS e Linux](https://img.shields.io/badge/macOS%20%C2%B7%20Linux-ARM%20e%20x64-444)
 [![Licença MPL 2.0](https://img.shields.io/badge/licen%C3%A7a-MPL%202.0-444)](LICENSE)
 
-[Instalar](#instalar) · [Como ele te protege](#você-decide-o-que-é-sério) · [Guia de uso](docs/uso.md) · [Por dentro](docs/README.md)
+[Instalar](#instalar) · [Como ele te protege](#você-decide-o-que-é-sério) · [Guia de uso](docs/uso.md) · [Roadmap](docs/roadmap.md) · [Por dentro](docs/README.md)
 
 <img src="docs/img/conversa.png" width="760" alt="Conversa no Slack: Bia pede uma correção, o Murilinho mostra as fases do trabalho, entrega a PR com testes e pergunta se pode mergear">
 
