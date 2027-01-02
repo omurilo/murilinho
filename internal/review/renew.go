@@ -29,6 +29,12 @@ func Lapsed(db *sql.DB, run int64) bool {
 	return db.QueryRow("SELECT status='expired' AND expires_at<=? FROM task_authorizations WHERE provider_run_id=? AND scope=? ORDER BY id DESC LIMIT 1", store.Now(), run, approval.ToolScope).Scan(&ok) == nil && ok
 }
 
+// Denied reports whether a person refused the last tool approval of a run.
+func Denied(db *sql.DB, run int64) bool {
+	var ok bool
+	return db.QueryRow("SELECT status='denied' FROM task_authorizations WHERE provider_run_id=? AND scope=? ORDER BY id DESC LIMIT 1", run, approval.ToolScope).Scan(&ok) == nil && ok
+}
+
 // LapsedBefore is the same question for the previous executions of a request.
 func LapsedBefore(db *sql.DB, job int64) bool {
 	var ok bool

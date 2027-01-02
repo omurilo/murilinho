@@ -50,6 +50,8 @@ No canal escolhido, o bot lê suas mensagens e respostas em threads, aceita os c
 
 Quando o motor solicita uma decisão humana, a aprovação chega na própria thread do pedido, marcando o dono, com o motivo informado pelo motor e a ação em um bloco de código. Depois da decisão a mensagem some, e a próxima aparece no lugar dela. Em arquivos, mostra também o que sai e o que entra. Ações longas aparecem cortadas, com o restante em **Detalhes** no painel. Se o pedido veio de um canal com outras pessoas, a aprovação vai para o canal de trabalho ou a DM, e a thread de origem recebe um link que só o dono vê. Para decidir, use **Liberar uma vez**, **Liberar o pedido todo**, **Liberar a conversa** ou **Bloquear**, os comandos da mensagem ou os controles do painel. A aprovação pelo painel exige a senha da execução atual. A senha chega em uma mensagem separada, pronta para copiar por inteiro.
 
+**Bloquear** encerra o pedido ali: a ação não roda e o bot responde que parou. O que ele fez antes continua feito. Para seguir de outro jeito, responda na mesma conversa.
+
 O pedido de aprovação de ferramenta espera 1h30min por padrão. Ajuste com `prazo 90` ou `prazo 1h30m` na DM do dono, ou `./murilinho approval-ttl 90` no Terminal, de 5 minutos a 8 horas. `prazo status` mostra o valor atual. A decisão vale até o fim desse prazo e fica vinculada à execução que aguarda a resposta. Uma aprovação válida continua essa execução. Recusa, expiração ou encerramento impedem o uso posterior. A auditoria registra a decisão e o consumo separadamente.
 
 ![Pedido de aprovação no Slack, com os quatro botões](img/aprovacao.png)
@@ -101,7 +103,7 @@ Isso reduz muito o risco, mas não é garantia absoluta: um programa compilado, 
 - A proposta oculta valores com aparência de credencial e resume conteúdos longos. O aviso informa quando há trechos ocultos ou possível acesso a credenciais. Comandos Bash aparecem sem cortes por tamanho.
 - Ações do Claude que não podem ser exibidas são recusadas sem encerrar o turno. Uma recusa sua encerra a execução. Modos de leitura e investigação permanecem restritos em qualquer modo de permissão. Uma negativa definitiva do motor ou do Computer Use exige tratamento no aplicativo de origem.
 
-Fora da DM, o bot reage só às mensagens que vai atender. Na thread em que você o marcou, os comandos exatos do menu funcionam sem nova menção. Texto livre ainda exige menção. Ajuda, cota, túnel, permissão e atualização funcionam só na DM e no canal de trabalho.
+Fora da DM, o bot reage só às mensagens que vai atender. Na thread em que você o marcou, os comandos exatos do menu funcionam sem nova menção. Texto livre ainda exige menção. Se a mensagem só cita o bot ao falar com outra pessoa, ele pode ficar em silêncio e reagir com ✅. Ajuda, cota, túnel, permissão e atualização funcionam só na DM e no canal de trabalho.
 
 ## Modos de permissão
 

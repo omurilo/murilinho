@@ -70,7 +70,17 @@ func (r Runtime) perform(ctx context.Context, j Job) (string, error) {
 	if err == nil {
 		out, err = a.ask(ctx, history)
 	}
-	return a.finish(ctx, out, err)
+	answer, err := a.finish(ctx, out, err)
+	if answer == "" && err == nil {
+		// Only a delivery changes the reaction, and silence delivers nothing.
+		var quiet bool
+		if r.DB.QueryRow("SELECT status='done' FROM jobs WHERE id=?", j.ID).Scan(&quiet) == nil && quiet {
+			for _, e := range j.Events {
+				r.mark(ctx, slack.Client{Root: r.Root}, e, false)
+			}
+		}
+	}
+	return answer, err
 }
 
 func (a *attempt) open() error {
