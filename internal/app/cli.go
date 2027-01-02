@@ -20,6 +20,7 @@ import (
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
+	"murilinho/internal/upgrade"
 
 	"golang.org/x/term"
 )
@@ -88,10 +89,8 @@ func collectCredentials(root string) error {
 	return nil
 }
 
-var errStartUnknown = errors.New("inicialização ainda não confirmada, confira status")
-
 func startDaemon(root string) error {
-	lock, err := updateLock(root)
+	lock, err := upgrade.Lock(root)
 	if err != nil {
 		return err
 	}
@@ -146,7 +145,7 @@ func launchDaemon(root, bin string) error {
 			ready = 0
 		}
 	}
-	return errStartUnknown
+	return upgrade.ErrStartUnknown
 }
 
 // English is the documented terminal form. The Portuguese names stay accepted,
@@ -176,11 +175,11 @@ func cli(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if args[0] == "version" && len(args) == 2 && args[1] == "handover" {
-		fmt.Println(handoverFormat)
+		fmt.Println(upgrade.HandoverFormat)
 		return nil
 	}
 	if args[0] == "version" || args[0] == "--version" {
-		fmt.Println(release.Version, profileFormat)
+		fmt.Println(release.Version, upgrade.ProfileFormat)
 		return nil
 	}
 	if args[0] == "escuta" {
@@ -347,9 +346,9 @@ func cli(args []string) error {
 		}
 		r := Runtime{Root: root, DB: db, History: readHistory(s), Execute: engine.Run, Reset: engine.CodexReset}
 		err := r.serve(ctx, true)
-		var u *replacement
+		var u *upgrade.Replacement
 		if errors.As(err, &u) {
-			return r.activate(u)
+			return r.updater().Activate(u)
 		}
 		return err
 	case "backup":

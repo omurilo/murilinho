@@ -1,4 +1,4 @@
-package app
+package upgrade
 
 import (
 	"context"
@@ -12,12 +12,12 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/release"
-	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
 
-func updateStatus(tx *sql.Tx, root string) string {
-	kind := installKind(root)
+// Status says the version, the channel and the last result.
+func Status(tx *sql.Tx, root string) string {
+	kind := Kind(root)
 	if kind == "Homebrew" {
 		return release.Version + " · Homebrew · use brew upgrade omurilo/tap/murilinho"
 	}
@@ -26,13 +26,27 @@ func updateStatus(tx *sql.Tx, root string) string {
 	}
 	return fmt.Sprintf("%s · %s · canal %s · %s", release.Version, store.Conf(tx, "update_mode", "manual"), store.Conf(tx, "update_channel", "estável"), store.Conf(tx, "update_result", "Aguardando consulta."))
 }
-func updateCommand(tx *sql.Tx, root, cmd string) (string, error) {
-	cmd = strings.NewReplacer("atualizacao", "atualização", "estavel", "estável").Replace(cmd)
-	if k, _ := matchCommand(cmd); k != "updates" {
-		return "", panelError("Comando de atualização inválido.")
-	}
-	if cmd == "atualização status" || installKind(root) != "local" {
-		return updateStatus(tx, root), nil
+
+// Updater looks for new versions and swaps the program of one profile. How to
+// start it, tell the owner and ask about running work belongs to the program.
+type Updater struct {
+	DB   *sql.DB
+	Root string
+	// Start launches the installed program and waits until it answers.
+	Start func() error
+	// Alive reports a controller at work in this profile.
+	Alive func() bool
+	// Notify tells the owner.
+	Notify func(ctx context.Context, text string)
+	// Finishing says what the previous version still does, or "".
+	Finishing func() string
+}
+
+// Command registers what the owner asked. The caller checks that cmd is one of
+// the update commands, already with accents.
+func Command(tx *sql.Tx, root, cmd string) (string, error) {
+	if cmd == "atualização status" || Kind(root) != "local" {
+		return Status(tx, root), nil
 	}
 	if store.Conf(tx, "update_request", "") != "" || store.Conf(tx, "update_busy", "") != "" {
 		return "Atualização em andamento. Consulte atualização status.", nil
@@ -49,18 +63,13 @@ func updateCommand(tx *sql.Tx, root, cmd string) (string, error) {
 		if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES(?,?),('update_next','0'),('update_result','Aguardando consulta.')", key, value); err != nil {
 			return "", err
 		}
-		return updateStatus(tx, root), nil
+		return Status(tx, root), nil
 	}
 }
-func (r Runtime) updateNotice(ctx context.Context, msg string) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	_, _ = (slack.Client{Root: r.Root}).Call(ctx, "chat.postMessage", Event{"channel": botDM, "text": msg, "unfurl_links": false, "unfurl_media": false})
-}
 
-type updatePlan struct{ action, channel, mode, last, previous, digest string }
+type plan struct{ action, channel, mode, last, previous, digest string }
 
-func (r Runtime) takeUpdate(now int64) (p updatePlan, err error) {
+func (r Updater) take(now int64) (p plan, err error) {
 	err = store.Tx(r.DB, func(tx *sql.Tx) error {
 		p.action = store.Conf(tx, "update_request", "")
 		var due int64
@@ -83,13 +92,13 @@ func (r Runtime) takeUpdate(now int64) (p updatePlan, err error) {
 	})
 	return
 }
-func (r Runtime) resolveUpdate(ctx context.Context, p updatePlan) (*replacement, string, error) {
+func (r Updater) resolve(ctx context.Context, p plan) (*Replacement, string, error) {
 	if p.action == "rollback" {
 		b, err := os.ReadFile(filepath.Join(r.Root, "murilinho.previous"))
-		if err != nil || !release.Pattern.MatchString(p.previous) || binaryDigest(b) != p.digest {
+		if err != nil || !release.Pattern.MatchString(p.previous) || Digest(b) != p.digest {
 			return nil, "", errors.New("sem versão anterior íntegra")
 		}
-		u, err := prepareReplacement(ctx, r.Root, p.previous, b)
+		u, err := prepare(ctx, r.Root, p.previous, b)
 		return u, "", err
 	}
 	tag, err := release.Check(ctx, p.channel == "beta")
@@ -106,11 +115,13 @@ func (r Runtime) resolveUpdate(ctx context.Context, p updatePlan) (*replacement,
 	if err != nil {
 		return nil, "", err
 	}
-	u, err := prepareReplacement(ctx, r.Root, tag, b)
+	u, err := prepare(ctx, r.Root, tag, b)
 	return u, "", err
 }
-func (r Runtime) watchUpdates(ctx context.Context, ready chan<- *replacement) {
-	if installKind(r.Root) != "local" {
+
+// Watch looks for versions and owner requests until one is ready to install.
+func (r Updater) Watch(ctx context.Context, ready chan<- *Replacement) {
+	if Kind(r.Root) != "local" {
 		return
 	}
 	// A claimed request is never replayed after a crash.
@@ -124,11 +135,11 @@ func (r Runtime) watchUpdates(ctx context.Context, ready chan<- *replacement) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			p, err := r.takeUpdate(now.Unix())
+			p, err := r.take(now.Unix())
 			if err != nil || p.action == "" {
 				continue
 			}
-			u, msg, err := r.resolveUpdate(ctx, p)
+			u, msg, err := r.resolve(ctx, p)
 			if err != nil {
 				msg = "Atualização não aplicada. " + base.SafeText(err.Error(), 140)
 				var fileErr *os.PathError
@@ -139,15 +150,15 @@ func (r Runtime) watchUpdates(ctx context.Context, ready chan<- *replacement) {
 			if u != nil {
 				if p.action == "rollback" {
 					if _, e := r.DB.Exec("INSERT OR REPLACE INTO config VALUES('update_mode','manual')"); e != nil {
-						u.discard()
+						u.Discard()
 						continue
 					}
 				}
-				r.DB.Exec("INSERT OR REPLACE INTO config VALUES('update_result',?)", "Aguardando trabalhos ativos para instalar "+u.tag)
+				r.DB.Exec("INSERT OR REPLACE INTO config VALUES('update_result',?)", "Aguardando trabalhos ativos para instalar "+u.Tag)
 				select {
 				case ready <- u:
 				case <-ctx.Done():
-					u.discard()
+					u.Discard()
 				}
 				return
 			}
@@ -155,8 +166,52 @@ func (r Runtime) watchUpdates(ctx context.Context, ready chan<- *replacement) {
 				continue
 			}
 			if p.action != "check" || (msg != p.last && (strings.HasPrefix(msg, "Disponível") || (err != nil && p.mode == "auto"))) {
-				r.updateNotice(ctx, msg)
+				r.Notify(ctx, msg)
 			}
 		}
 	}
+}
+
+// Activate swaps the program for the prepared one and starts it.
+func (r Updater) Activate(u *Replacement) error {
+	defer u.Discard()
+	if base.Exists(filepath.Join(r.Root, "supervision.disabled")) {
+		return nil
+	}
+	exe := filepath.Join(r.Root, "murilinho")
+	start := r.Start
+	// The drain may have taken hours. Recheck the staged bytes before swapping.
+	candidate, err := os.ReadFile(u.Path)
+	info, statErr := os.Lstat(u.Path)
+	if err != nil || statErr != nil || !info.Mode().IsRegular() || Digest(candidate) != u.Digest {
+		r.DB.Exec("INSERT OR REPLACE INTO config VALUES('update_mode','manual'),('update_result','Pacote alterado durante a espera.')")
+		r.Notify(context.Background(), "Atualização cancelada. O pacote mudou durante a espera.")
+		return start()
+	}
+	old, err := os.ReadFile(exe)
+	if err == nil {
+		_, err = r.DB.Exec("INSERT OR REPLACE INTO config VALUES('previous_tag',?),('previous_digest',?),('update_result',?)", release.Version, Digest(old), "Iniciando "+u.Tag)
+	}
+	if err == nil {
+		err = replaceAndStart(r.Root, u.Path, start)
+	}
+	msg := "Murilinho atualizado para " + u.Tag + ". Novidades: " + release.Page + "tag/" + u.Tag
+	if text := r.Finishing(); text != "" {
+		msg += "\n" + text + ", sem interromper."
+	}
+	if err != nil {
+		msg = "Falha ao ativar " + u.Tag + ". Atualização automática pausada."
+		r.DB.Exec("INSERT OR REPLACE INTO config VALUES('update_mode','manual')")
+		if !errors.Is(err, ErrStartUnknown) {
+			if !r.Alive() && base.Exists(u.Path) && !base.Exists(filepath.Join(r.Root, "supervision.disabled")) {
+				_ = start()
+			}
+			if r.Alive() {
+				msg += " Controlador ativo. Confira a versão com atualização status."
+			}
+		}
+	}
+	r.DB.Exec("INSERT OR REPLACE INTO config VALUES('update_result',?)", msg)
+	r.Notify(context.Background(), msg)
+	return err
 }

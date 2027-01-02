@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -11,26 +10,10 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"murilinho/internal/base"
 	"murilinho/internal/store"
 )
-
-// During a version swap two controllers coexist. The new one owns Slack, the
-// panel and the queue. The retiring one only finishes what it was running, and
-// both talk through SQLite. Raise this number when a schema change would break
-// a controller of the previous number: the swap then waits, as it used to.
-const handoverFormat = "handover-1"
-
-// acceptsHandover asks the staged binary. Older versions ignore the argument
-// and answer only with their version, so a rollback to one of them waits.
-func acceptsHandover(ctx context.Context, path string) bool {
-	probe, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(probe, path, "version", "handover").Output()
-	return err == nil && strings.TrimSpace(string(out)) == handoverFormat
-}
 
 func retiringPath(root string, pid int) string {
 	return filepath.Join(root, fmt.Sprintf("engine.retiring-%d.pid", pid))

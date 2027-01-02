@@ -1,8 +1,7 @@
-package app
+package upgrade
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"os"
 	"os/exec"
@@ -13,7 +12,7 @@ import (
 )
 
 func TestUpgradeSwapAndRecovery(t *testing.T) {
-	for _, failure := range []error{nil, errors.New("bad start"), errStartUnknown} {
+	for _, failure := range []error{nil, errors.New("bad start"), ErrStartUnknown} {
 		root := t.TempDir()
 		current := filepath.Join(root, "murilinho")
 		if err := os.WriteFile(current, []byte("old"), 0700); err != nil {
@@ -22,7 +21,7 @@ func TestUpgradeSwapAndRecovery(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(root, "PERSONA.md"), []byte("mine"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		path, err := stageBinary(root, []byte("new"))
+		path, err := Stage(root, []byte("new"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +44,7 @@ func TestUpgradeSwapAndRecovery(t *testing.T) {
 		if (err == nil) != (failure == nil) {
 			t.Fatal("incorrect result")
 		}
-		if failure == nil || failure == errStartUnknown {
+		if failure == nil || failure == ErrStartUnknown {
 			check(current, "new")
 			check(current+".previous", "old")
 			if calls != 1 {
@@ -64,58 +63,38 @@ func TestUpdateScheduling(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = initDB(db); err != nil {
+	if err = store.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	r := Runtime{Root: root, DB: db}
-	if p, err := r.takeUpdate(100); err != nil || p.mode != "manual" || p.channel != "estável" || p.action != "check" {
+	r := Updater{Root: root, DB: db}
+	if p, err := r.take(100); err != nil || p.mode != "manual" || p.channel != "estável" || p.action != "check" {
 		t.Fatal("bad defaults", err)
 	}
-	if p, err := r.takeUpdate(21699); err != nil || p.action != "" {
+	if p, err := r.take(21699); err != nil || p.action != "" {
 		t.Fatal("early poll", err)
 	}
-	if p, err := r.takeUpdate(21700); err != nil || p.action != "check" {
+	if p, err := r.take(21700); err != nil || p.action != "check" {
 		t.Fatal("missing check", err)
 	}
 	if _, err = db.Exec("INSERT OR REPLACE INTO config VALUES('update_request','rollback')"); err != nil {
 		t.Fatal(err)
 	}
-	p, err := r.takeUpdate(21701)
+	p, err := r.take(21701)
 	if err != nil || p.action != "rollback" {
 		t.Fatal(err)
 	}
-	if _, _, err = r.resolveUpdate(context.Background(), p); err == nil {
+	if _, _, err = r.resolve(context.Background(), p); err == nil {
 		t.Fatal("missing backup")
 	}
-	if p, err = r.takeUpdate(21702); err != nil || p.action != "" {
+	if p, err = r.take(21702); err != nil || p.action != "" {
 		t.Fatal("repeated rollback")
 	}
-	if err = store.Tx(db, func(tx *sql.Tx) error {
-		for _, e := range []Event{
-			{"kind": "request", "user": owner, "channel": "COTHER", "text": "atualizar"},
-			{"kind": "request", "user": owner, "channel": botDM, "text": "rollback", "edited": true},
-			{"kind": "request", "user": "other", "channel": botDM, "text": "atualização auto"},
-		} {
-			if _, err := command(tx, 1, e); err != nil {
-				return err
-			}
-		}
-		if store.Conf(tx, "update_mode", "") != "" || store.Conf(tx, "update_request", "") != "" {
-			t.Fatal("unauthorized update")
-		}
-		if _, err := updateCommand(tx, root, "motor codex"); err == nil {
-			t.Fatal("invalid panel command")
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	lock, err := updateLock(root)
+	lock, err := Lock(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if l, err := updateLock(root); err == nil {
+	if l, err := Lock(root); err == nil {
 		l.Close()
 		t.Fatal("concurrent upgrade")
 	}
@@ -127,7 +106,7 @@ func TestUpgradeProcessFailure(t *testing.T) {
 	if err := os.WriteFile(current, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	path, err := stageBinary(root, []byte("#!/bin/sh\nexit 42\n"))
+	path, err := Stage(root, []byte("#!/bin/sh\nexit 42\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

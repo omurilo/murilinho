@@ -22,6 +22,7 @@ import (
 	"murilinho/internal/escuta"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
+	"murilinho/internal/upgrade"
 )
 
 func recoverJobs(db *sql.DB) error {
@@ -133,10 +134,10 @@ func (r Runtime) deliver(ctx context.Context, s slack.Client) error {
 	return nil
 }
 func (r Runtime) serve(ctx context.Context, watch bool) error {
-	return r.serveUntil(ctx, watch, make(chan *replacement), r.activate)
+	return r.serveUntil(ctx, watch, make(chan *upgrade.Replacement), r.updater().Activate)
 }
 
-func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *replacement, activate func(*replacement) error) error {
+func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgrade.Replacement, activate func(*upgrade.Replacement) error) error {
 	lock, err := acquireConsumer(r.Root)
 	if err != nil {
 		return err
@@ -244,7 +245,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		routine("slack", time.Second, func() error { return watchSlack(front, s, r.DB) })
 		routine("conversas", 15*time.Second, func() error { return r.checkConversation(front, s.Do) })
 		routine("prs", 10*time.Second, func() error { return r.checkPR(front, readPR) })
-		if runtime.GOOS == "linux" && installKind(r.Root) == "local" {
+		if runtime.GOOS == "linux" && upgrade.Kind(r.Root) == "local" {
 			routine("escuta", time.Second, func() error {
 				if err := escuta.Refresh(front); err != nil {
 					automationLog("escuta", err.Error())
@@ -252,7 +253,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 				return errRoutineDone
 			})
 		}
-		if escuta.Bundled() && installKind(r.Root) == "local" {
+		if escuta.Bundled() && upgrade.Kind(r.Root) == "local" {
 			routine("escuta", time.Second, func() error {
 				if err := escuta.InstallMac(front); err != nil {
 					automationLog("escuta", err.Error())
@@ -260,7 +261,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 				return errRoutineDone
 			})
 		}
-		routine("atualizacoes", time.Second, func() error { r.watchUpdates(front, updates); return errRoutineDone })
+		routine("atualizacoes", time.Second, func() error { r.updater().Watch(front, updates); return errRoutineDone })
 		// Optional: a bad file or command must not stop the service.
 		if auto, err := loadAutomation(r.Root); err != nil {
 			automationLog("config", "ignorada, "+err.Error())
@@ -280,7 +281,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		case err := <-finished:
 			finished <- err
 		}
-		if len(finished) == 0 && u.handover && ctx.Err() == nil {
+		if len(finished) == 0 && u.Handover && ctx.Err() == nil {
 			if mark, err := retire(r.Root, r.DB); err == nil {
 				defer func() { os.Remove(mark.Name()); mark.Close() }()
 				stopFront()
@@ -301,7 +302,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *repla
 		}
 		// Nothing running, or a version that cannot share the work: wait.
 		if err := <-finished; err != nil || ctx.Err() != nil {
-			u.discard()
+			u.Discard()
 			return err
 		}
 		return u

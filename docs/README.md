@@ -31,6 +31,7 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 | `internal/slack` | A API do Slack: chamadas, mensagens, arquivos e o app com o manifesto. Não decide o que uma mensagem significa |
 | `internal/store` | O banco SQLite: abertura, esquema, migrações, cópias e leitura de linhas |
 | `internal/works` | Trabalhos e especialistas: fases, plano, provas e as ferramentas que o motor usa. Não conhece Slack nem fila, e não dá permissão. `assets/especialistas.md` traz os que vêm prontos |
+| `internal/upgrade` | A troca da versão instalada e a volta, se a nova não iniciar. Recebe do programa como iniciar e a quem avisar |
 | `internal/release` | Versões publicadas: qual é a mais nova, download e assinatura |
 | `internal/base` | O objeto JSON que circula entre as áreas (`base.Object`) e utilidades pequenas, sem regra de negócio |
 | `escuta/mac`, `escuta/linux` | O app de transcrição de cada sistema |
@@ -55,7 +56,7 @@ Cada área vai para um pacote próprio em `internal`, uma por vez. `internal/app
 | Trabalhos e especialistas | `internal/works`: `specialist.go` (definições), `prompt.go` (instruções), `work.go` (estado no banco), `desk.go` (ferramentas e provas), `line.go`, `command.go`. No programa: `specialist_run.go`, `panel_work.go` |
 | Painel e acesso remoto | `panel.go`, `panel_work.go`, `panel_metrics.go`, `panel_admin.go`, `activity.go`, `panel_review.go`, `web/monitor.html`, `remote.go`, `tunnel.go`, `observe.go`, `report.go` |
 | Escuta | `internal/escuta`: `cli.go` (comandos), `record.go` (gravação), `store.go` (sessões e chaves), `drive.go`, `window.go` e `web/window.html` (app do Linux), `listener.go` (instalação no Linux), `install.go` (instalação no Mac). `escuta/`: app do Mac, transcritor e janela do Linux |
-| Atualização e release | `updates.go`, `upgrade.go`, `internal/release`, `install/`, `scripts/` |
+| Atualização e release | `internal/upgrade`: `updates.go` (canal, busca e pedido), `install.go` (troca do executável e volta). `internal/release`. No programa: `upgrade.go`, `handover.go`. Fora do Go: `install/`, `scripts/` |
 
 ## Como manter
 
