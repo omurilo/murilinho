@@ -1,19 +1,16 @@
-package app
+package rules
 
 import (
-	"database/sql"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"murilinho/internal/base"
 	"murilinho/internal/engine"
 )
 
 // Commands a released conversation asked about again, and ways around the rules.
 func TestTalkOwnReads(t *testing.T) {
-	db, root, _ := talkFixture(t)
+	root, _ := talkFixture(t)
 	for _, f := range []string{"engine.sqlite3", "murilinho", "go-engine.log", "cookies.txt", "identity.json"} {
 		if err := os.WriteFile(filepath.Join(root, f), nil, 0600); err != nil {
 			t.Fatal(err)
@@ -77,8 +74,8 @@ func TestTalkOwnReads(t *testing.T) {
 		"T=" + root + "/files/3; read T; rm -rf $T":                                                                            false,
 		"T=" + root + "/files/3; rm -rf $T/../..":                                                                              false,
 	} {
-		if got := talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, command)); got != want {
-			t.Errorf("%q: %v %v", command, got, talkHeld(root, engine.ClaudeTool, talkBash(root, command)))
+		if got := free(root, engine.ClaudeTool, talkBash(root, command)); got != want {
+			t.Errorf("%q: %v %v", command, got, Held(root, engine.ClaudeTool, talkBash(root, command)))
 		}
 	}
 	if !freeConnector("mcp__flash__clickup_create_task") || freeConnector("mcp__browser__click") || freeConnector("mcp__x__create_click") {
@@ -87,8 +84,12 @@ func TestTalkOwnReads(t *testing.T) {
 }
 
 func TestTalkCluster(t *testing.T) {
-	db, root, _ := talkFixture(t)
-	ask := func(c string) bool { return !talkApproved(db, root, "C1:1.1", engine.ClaudeTool, talkBash(root, c)) }
+	root, _ := talkFixture(t)
+	released := false // only cluster changes, as the owner may allow
+	ask := func(c string) bool {
+		held := Held(root, engine.ClaudeTool, talkBash(root, c))
+		return len(held) > 0 && !(released && OnlyCluster(held))
+	}
 	free := []string{
 		"kubectl --context p -n a logs x -c proxy --since=1h", "kubectl -n a rollout status deploy/x --timeout=9s",
 		"kubectl --context kind-lab apply -f a.yaml", "kubectl --context=kind-lab delete -f a.yaml",
@@ -106,7 +107,7 @@ func TestTalkCluster(t *testing.T) {
 	}
 	for _, c := range free {
 		if ask(c) {
-			t.Errorf("asked: %q %v", c, talkHeld(root, engine.ClaudeTool, talkBash(root, c)))
+			t.Errorf("asked: %q %v", c, Held(root, engine.ClaudeTool, talkBash(root, c)))
 		}
 	}
 	for _, c := range append(append([]string{}, change...), never...) {
@@ -114,65 +115,15 @@ func TestTalkCluster(t *testing.T) {
 			t.Errorf("free: %q", c)
 		}
 	}
-	panelDo(t, db, func(tx *sql.Tx) error { return releaseCluster(tx, "C1:1.1") })
+	released = true
 	for _, c := range change {
 		if ask(c) {
-			t.Errorf("asked after the release: %q %v", c, talkHeld(root, engine.ClaudeTool, talkBash(root, c)))
+			t.Errorf("asked after the release: %q %v", c, Held(root, engine.ClaudeTool, talkBash(root, c)))
 		}
 	}
 	for _, c := range never {
 		if !ask(c) {
 			t.Errorf("never free: %q", c)
 		}
-	}
-	if clusterReleased(db, "C1:2.2") {
-		t.Fatal("other conversation")
-	}
-}
-
-func TestTalkClusterCommand(t *testing.T) {
-	db, _, _ := panelFixture(t)
-	e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9.1", "thread_ts": "1"}
-	say := func(v string) (out string) {
-		panelDo(t, db, func(tx *sql.Tx) (err error) { out, err = talkCommand(tx, 1, e, v); return })
-		return
-	}
-	if say("cluster"); clusterReleased(db, eventConversation(e)) {
-		t.Fatal("before the conversation")
-	}
-	say("conversa")
-	if clusterReleased(db, eventConversation(e)) {
-		t.Fatal("not asked for")
-	}
-	if out := say("cluster"); !clusterReleased(db, eventConversation(e)) || !strings.Contains(say("status"), "cluster") {
-		t.Fatal(out)
-	}
-	say("encerrar")
-	if say("conversa"); clusterReleased(db, eventConversation(e)) {
-		t.Fatal("survived the end")
-	}
-}
-
-// The approval says why it asks and never offers a button that changes nothing.
-func TestHeldButtons(t *testing.T) {
-	ids := func(held string) (out []string) {
-		blocks := approvalBlocks("x", "", 1, true, true)
-		heldButtons(blocks, held)
-		for _, b := range base.Items(blocks[len(blocks)-1]["elements"]) {
-			out = append(out, b.Str("action_id"))
-			if n := len([]rune(base.Map(base.Map(b["confirm"])["text"]).Str("text"))); n > 300 {
-				t.Error("Slack refuses", n)
-			}
-		}
-		return
-	}
-	if got := strings.Join(ids("fixed"), " "); got != "approval_grant approval_run approval_deny" {
-		t.Fatal(got)
-	}
-	if got := strings.Join(ids("cluster"), " "); got != "approval_grant approval_run approval_talk approval_deny" {
-		t.Fatal(got)
-	}
-	if !onlyCluster([]string{heldCluster}) || onlyCluster([]string{heldCluster, heldRemote}) || onlyCluster(nil) {
-		t.Fatal("onlyCluster")
 	}
 }

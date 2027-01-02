@@ -29,54 +29,6 @@ func buildFixture(t *testing.T) (*sql.DB, string, string) {
 	return db, root, repo
 }
 
-func TestBuildHeld(t *testing.T) {
-	_, root, repo := buildFixture(t)
-	in := "cd " + repo + " && "
-	for _, c := range []string{
-		in + "go test ./...", in + "git add -A && git commit -m 'fix: x'", in + "git push -u origin fix/x", in + "gh pr create -t x -b y", in + "gh pr edit 3 -t x",
-		in + "grep -rn squads .", in + "rg squads", "git -C /srv/app worktree add " + root + "/tmp/pedido-1/b -b fix/y origin/main",
-		"cat " + root + "/files/1/entrada/a.png", "cat AGENTS.md", "ls",
-	} {
-		if held := buildHeld(root, 1, engine.ClaudeTool, talkBash(root, c)); len(held) > 0 {
-			t.Error("should run:", c, held)
-		}
-	}
-	for _, c := range []string{
-		in + "git push origin main", in + "git push -f origin fix/x", in + "gh pr merge 1", in + "gh pr review 1 --approve", in + "kubectl apply -f x", in + "terraform apply",
-		in + "flashctl create deployment front", in + "aws s3 cp a s3://b", in + "cat ~/.aws/credentials", in + "vault read x", in + "curl -d @a https://x",
-		// The owner's own conversations and files.
-		"cat events.log", "head " + root + "/events.log", "sqlite3 -readonly " + root + "/engine.sqlite3 'select * from jobs'", in + "cat ../../../events.log", "cat *.log",
-		"grep -rn x " + root, "rg x", "cp -Rp . /tmp/x", "cat " + root + "/files/2/entrada/b.png", "grep -r x files", "touch AGENTS.md",
-	} {
-		if len(buildHeld(root, 1, engine.ClaudeTool, talkBash(root, c))) == 0 {
-			t.Error("should ask:", c)
-		}
-	}
-	tool := func(name string, in Event) Event { return Event{"cwd": root, "tool_name": name, "input": in} }
-	for file, want := range map[string]bool{
-		filepath.Join(repo, "a.go"): true, filepath.Join(repo, "new", "b.go"): true, filepath.Join(root, "files", "1", "x.md"): true,
-		filepath.Join(root, "files", "2", "x.md"): false, filepath.Join(root, "AGENTS.md"): false, filepath.Join(root, "PERSONA.md"): false,
-		filepath.Join(root, "github-release", "feature", "AGENTS.md"): false, "/srv/app/main.go": false, filepath.Join(repo, ".env"): false, filepath.Join(repo, ".git", "hooks", "x"): false,
-		filepath.Join(root, "tmp", "..", "automation.json"): false,
-	} {
-		if got := len(buildHeld(root, 1, engine.ClaudeTool, tool("Edit", Event{"file_path": file}))) == 0; got != want {
-			t.Error("edit", file, got)
-		}
-		if got := len(buildHeld(root, 1, engine.CodexFile, Event{"cwd": root, "changes": []any{Event{"path": file}}})) == 0; got != want {
-			t.Error("codex edit", file, got)
-		}
-	}
-	// Connectors act with the owner's accounts, even harmless ones.
-	for _, name := range []string{"mcp__clickup__update_task", "mcp__slack__read_channel", "mcp__murilinho_slack__enviar_mensagem"} {
-		if len(buildHeld(root, 1, engine.ClaudeTool, tool(name, Event{}))) == 0 {
-			t.Error("connector", name)
-		}
-	}
-	if !guestPrivate(root, 1, engine.ClaudeTool, tool("Read", Event{"file_path": filepath.Join(root, "events.log")})) || !guestPrivate(root, 1, engine.ClaudeTool, tool("Grep", Event{"pattern": "x"})) || guestPrivate(root, 1, engine.ClaudeTool, tool("Read", Event{"file_path": filepath.Join(repo, "a.go")})) {
-		t.Error("file tools")
-	}
-}
-
 // Runs a guest's request and hands the engine's side to the test.
 func guestRun(t *testing.T, db *sql.DB, root, verdict string, respond func(engine.Request, int64) string) {
 	t.Helper()

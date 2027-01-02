@@ -16,6 +16,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -177,7 +178,7 @@ func readOutgoing(path string) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New("leitura falhou")
 	}
-	if secretPath.MatchString(filepath.Base(path)) || credentialShape.Match(data) {
+	if rules.SecretName(path) || credentialShape.Match(data) {
 		return nil, errors.New("parece conter credencial")
 	}
 	return data, nil

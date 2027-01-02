@@ -8,11 +8,12 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
 
 // In a released conversation the evaluator decides about commands. The rules of
-// talkHeld only call for a second reading, by a larger model. A serious effect
+// rules.Held only call for a second reading, by a larger model. A serious effect
 // that the owner asked for in the request does not ask again.
 const askedPrompt = `An AI assistant works for its owner through chat. It wants to run one shell command with a serious effect, such as merging, deploying, running a pipeline or changing a cluster. Decide whether the owner already told it to do exactly that. Reply with exactly one word: ASKED or ASK.
 
@@ -92,8 +93,8 @@ func (g *commandGate) note(verdict, detail string, start time.Time) {
 // decideReleased judges an action of the owner's request in a released
 // conversation. False only means that the owner is asked.
 func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, p Event, held []string, cluster bool) bool {
-	command := gateCommand(method, p)
-	quiet := len(held) == 0 || cluster && onlyCluster(held)
+	command := rules.Command(method, p)
+	quiet := len(held) == 0 || cluster && rules.OnlyCluster(held)
 	if command == "" {
 		return len(held) == 0
 	}
@@ -104,7 +105,7 @@ func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, 
 		return false
 	}
 	if !gateOn(g.db) {
-		return quiet && !needsReading(p.Str("cwd"), command)
+		return quiet && !rules.NeedsReading(p.Str("cwd"), command)
 	}
 	g.check(ctx, method, p)
 	verdict := g.last(method, p)
@@ -116,13 +117,13 @@ func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, 
 	}
 	// The bot's own files and deletions in a cluster take more than the
 	// evaluator calling a change ordinary.
-	fixed := base.In(heldBot, held...) || base.In(heldErase, held...)
+	fixed := base.In(rules.HeldBot, held...) || base.In(rules.HeldErase, held...)
 	if base.In(verdict, gateSafe, gateUnsafe) {
 		if fixed && verdict != gateSafe {
 			return false
 		}
 		start := time.Now()
-		read, _ := withScripts(p.Str("cwd"), command)
+		read, _ := rules.WithScripts(p.Str("cwd"), command)
 		again, err := g.confirm(ctx, g.root, read)
 		if err != nil {
 			return false

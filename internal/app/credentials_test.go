@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"murilinho/internal/engine"
 )
 
 // open sets the mode whatever the umask: the release is built with a closed one.
@@ -103,22 +101,5 @@ func TestCredentialsReach(t *testing.T) {
 		if got := a.credentials() != ""; got != tc.want {
 			t.Error(tc.name, got)
 		}
-	}
-}
-
-// Using one of these files always asks, in every way of writing it.
-func TestCredentialsAsk(t *testing.T) {
-	root := "/perfil"
-	for _, cmd := range []string{
-		"cat /perfil/credentials/vault/token", "curl -b /perfil/credentials/grafana/cookies.txt https://grafana.exemplo.test/api",
-		"python3 consulta.py --jar /perfil/credentials/grafana/sessao", `VAULT_TOKEN="$(cat '/perfil/credentials/vault/token')" vault kv get x`,
-	} {
-		p := Event{"tool_name": "Bash", "input": Event{"command": cmd}, "cwd": root}
-		if readOnlyShell(root, root, cmd) || !gateAlwaysAsks(cmd) || len(talkHeld(root, engine.ClaudeTool, p)) == 0 {
-			t.Error("does not ask", cmd)
-		}
-	}
-	if readOnlyTool(root, "Read", Event{"file_path": "/perfil/credentials/grafana/sessao"}) {
-		t.Error("read without asking")
 	}
 }

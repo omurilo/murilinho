@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
 
@@ -23,8 +24,6 @@ var siteName = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-
 
 // Slack turns a typed domain into <http://site|site>.
 var siteLink = regexp.MustCompile(`^<?(?:https?://)?([^/|>]+)[^|>]*(?:\|[^>]*)?>?$`)
-
-const heldSite = "site fora da lista desta instalação"
 
 func sites(q store.Query) (out []string) {
 	var raw string
@@ -48,9 +47,9 @@ func siteListed(list []string, link string) bool {
 	return false
 }
 
-// knownRead is autoApproved plus the sites of this installation.
+// knownRead is rules.AutoApproved plus the sites of this installation.
 func (r Runtime) knownRead(mode, method string, p Event) bool {
-	if autoApproved(mode, r.Root, method, p) {
+	if rules.AutoApproved(mode, r.Root, method, p) {
 		return true
 	}
 	return mode == modeRisk && method == engine.ClaudeTool && p.Str("tool_name") == "WebFetch" && siteListed(sites(r.DB), base.Map(p["input"]).Str("url"))

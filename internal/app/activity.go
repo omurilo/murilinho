@@ -5,13 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/url"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
 
@@ -25,7 +25,7 @@ const (
 )
 
 // The panel belongs to the owner, so a record keeps everything but the
-// credential itself. These patterns add to maskText the values that tool
+// credential itself. These patterns add to rules.MaskText the values that tool
 // output carries in quotes, in name/value pairs and inside addresses.
 var (
 	keyedSecret = regexp.MustCompile(`(?i)([\w.-]*(?:token|secret|credentials?|password|passwd|pwd|senha|authorization|cookie|[_-]key|apikey|privatekey|accesskey|-auth)\\*["']?\s*(?::=|[:=]+)\s*)(?:(?:bearer|basic)\s+)?(\\+"[^"\\]*\\+"|"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"',;}\]]+)`)
@@ -37,7 +37,7 @@ func recordText(s string) (string, bool) {
 	out := namedSecret.ReplaceAllString(s, "${1}[oculto]")
 	out = keyedSecret.ReplaceAllString(out, "${1}[oculto]")
 	out = addressPass.ReplaceAllString(out, "${1}[oculto]@")
-	out, _ = maskText(out)
+	out, _ = rules.MaskText(out)
 	return out, out != s
 }
 
@@ -63,44 +63,6 @@ func recordPart(s string, n int) (string, bool, bool) {
 func panelText(s string, n int) string {
 	out, _, _ := recordPart(s, n)
 	return out
-}
-
-var (
-	secretReader = regexp.MustCompile(`(?i)(^|[\s;|&(])(cat|head|tail|less|more|bat|strings|xxd|base64|source|cp|jq)\s+(-\S+\s+)*["']?[\w-]*(token|secret|password|senha|credentials?)["']?($|[\s;|&)])`)
-	secretSource = regexp.MustCompile(`(?i)\b(glab|gh)\s+(variable|secret)|/variables\b|ssm\s+get-param|with-decryption|secretsmanager|\bdecrypt\b|\bop\s+read\b|credentials\s+generate|print-credentials`)
-)
-
-// opensSecret judges by text alone. It runs inside the transaction that records
-// the step, so it must not touch the disk.
-func opensSecret(item Event) bool {
-	files := []string{}
-	in := obj(item["input"])
-	for _, k := range []string{"file_path", "notebook_path", "path"} {
-		files = append(files, in.Str(k))
-	}
-	for _, c := range base.Items(item["changes"]) {
-		files = append(files, c.Str("path"))
-	}
-	for _, command := range []string{item.Str("command"), in.Str("command"), in.Str("code"), obj(item["arguments"]).Str("code")} {
-		text := dropFileText(command)
-		if hardSecret.MatchString(text) || secretReader.MatchString(text) || secretSource.MatchString(text) {
-			return true
-		}
-		for _, w := range commandWords(text) {
-			if strings.ContainsAny(w, "/.") {
-				files = append(files, w)
-			}
-		}
-	}
-	for _, f := range files {
-		if f == "" || sourceFile.MatchString(f) || secretReference.MatchString(filepath.Base(f)) {
-			continue
-		}
-		if hardSecret.MatchString(f) || secretFolder.MatchString(f) || secretPath.MatchString(filepath.Base(f)) {
-			return true
-		}
-	}
-	return false
 }
 
 // typesText marks calls whose text goes straight into a page or an app: a
@@ -169,7 +131,7 @@ func stepInput(item Event) (string, bool) {
 			}
 			return strings.Join(out, "\n\n"), false
 		}
-		v, hidden := maskValue("", item[k], 0)
+		v, hidden := rules.MaskValue("", item[k], 0)
 		if m := obj(v); typesText.MatchString(item.Str("name") + item.Str("server")) {
 			for _, f := range []string{"text", "value"} {
 				if m.Has(f) {

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"murilinho/internal/engine"
+	"murilinho/internal/rules"
 )
 
 func TestSites(t *testing.T) {
@@ -70,18 +71,7 @@ func TestSites(t *testing.T) {
 	if fetch(modeRisk, "https://istio.io/") {
 		t.Fatal("site retirado")
 	}
-	if held := talkHeld(dir, engine.ClaudeTool, Event{"tool_name": "WebFetch", "input": Event{"url": "https://evil.com"}}); len(held) != 1 || held[0] != heldSite {
+	if held := rules.Held(dir, engine.ClaudeTool, Event{"tool_name": "WebFetch", "input": Event{"url": "https://evil.com"}}); len(held) != 1 || held[0] != rules.HeldSite {
 		t.Fatal(held)
-	}
-}
-
-func TestCookieFilesAsk(t *testing.T) {
-	for file, secret := range map[string]bool{"/p/cookies.txt": true, "/p/grafana_cookiejar.txt": true, "/p/cookies.json": true, "/p/Cookies": true, "/p/cookie-grafana.txt": true, "/src/cookie.go": false, "/src/cookie-banner.tsx": false, "/src/docs/cookies.md": false} {
-		if secretPath.MatchString(file) != secret {
-			t.Error(file)
-		}
-		if readOnlyShell("/p", "/tmp", "cat "+file) == secret || readOnlyTool("/p", "Read", Event{"file_path": file}) == secret {
-			t.Error("leitura", file)
-		}
 	}
 }

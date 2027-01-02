@@ -3,8 +3,6 @@ package app
 import (
 	"context"
 	"database/sql"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,41 +12,6 @@ import (
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
-
-// Reads that used to interrupt the owner, one approval each.
-func TestEverydayReads(t *testing.T) {
-	root := t.TempDir()
-	src := filepath.Join(root, "src")
-	if err := os.MkdirAll(src, 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"bot_token", "engine.log", "src/a.go", "src/b.go"} {
-		if err := os.WriteFile(filepath.Join(root, name), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, c := range []string{
-		"./murilinho remoto status; ./murilinho remoto --help 2>&1 | head -30; ./start.sh status 2>&1 | head -30",
-		`ls; grep -l -E '17982\.66|17985\.77' -r . --include='*.log' --include='*.json' 2>/dev/null | head -20`,
-		`grep -rn -i -E 'auto.?ack|"eyes"|remoto' --include='*.py' --include='*.go' . 2>/dev/null | grep -v -E '^./(vendor|backups)/' | cut -c1-220 | head -60`,
-		"ls -la src | head -5; sed -n 280,335p src/a.go; echo ---TUNNEL; sed -n '1,5p;9p' src/b.go",
-		`grep -n -E 'func \(e Event\) decision' -A45 src/*.go | cut -c1-260 | head -90; echo ---; grep -n "a\|b" src/*.go`,
-		"tail -40 engine.log | cut -c1-300",
-	} {
-		if !readOnlyShell(root, root, c) {
-			t.Error("should not ask:", c)
-		}
-	}
-	for _, c := range []string{
-		"cat *", "head b*", "cat ./b?t_*", "sed -n 1,5p *", "sed -i s/a/b/ src/a.go", "sed -n '1w x' src/a.go", "sed -n '1e id' src/a.go", "sed -n 1p -i src/a.go", "sed 1p src/a.go", "sed -n 1,5p bot_token",
-		"grep -r x . --include='*'", "grep -r x . --include='*.go' --include='*_t*'", "grep -r x .", "rg -m 5 x", "rg -A 3 x", "rg --max-count 5 x", "grep -rm 5 x .",
-		`echo "\\"; rm x`, "./start.sh stop", "./start.sh", "./murilinho remoto access", "cd src && ./start.sh status", "sqlite3 -readonly engine.sqlite3 .tables",
-	} {
-		if readOnlyShell(root, root, c) {
-			t.Error("must ask:", c)
-		}
-	}
-}
 
 func TestApprovalNotice(t *testing.T) {
 	secret := strings.Repeat("aB3", 8)

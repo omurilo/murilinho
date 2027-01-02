@@ -10,6 +10,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -40,7 +41,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			asked := Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "action", "input": Event{"command": "echo private-action"}}
 			if mode == "cluster" {
 				panelDo(t, db, func(tx *sql.Tx) error { return releaseTalk(tx, eventConversation(e)) })
-				asked["_held"] = []string{heldCluster}
+				asked["_held"] = []string{rules.HeldCluster}
 			}
 			go func() {
 				done <- nativeApproval(ctx, db, 1, 2, engine.ClaudeTool, asked)

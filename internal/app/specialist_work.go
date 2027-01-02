@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
 
@@ -257,7 +258,7 @@ func workText(v string, limit int) (string, error) {
 	if utf8.RuneCountInString(v) > limit {
 		return "", fmt.Errorf("O texto passa de %d caracteres. Resuma.", limit)
 	}
-	v, _ = maskText(v)
+	v, _ = rules.MaskText(v)
 	return v, nil
 }
 

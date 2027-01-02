@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"murilinho/internal/engine"
+	"murilinho/internal/rules"
 )
 
 func init() {
@@ -16,7 +17,7 @@ func init() {
 func TestDecideReleased(t *testing.T) {
 	prev := askedClassify
 	defer func() { askedClassify = prev }()
-	alarm, bot, erase, cluster := []string{heldSecret}, []string{heldBot}, []string{heldErase}, []string{heldCluster}
+	alarm, bot, erase, cluster := []string{rules.HeldSecret}, []string{rules.HeldBot}, []string{rules.HeldErase}, []string{rules.HeldCluster}
 	for _, c := range []struct {
 		name, first, second string
 		held                []string

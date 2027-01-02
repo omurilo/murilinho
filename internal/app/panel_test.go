@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -279,7 +280,7 @@ func TestPanelMissingJob(t *testing.T) {
 
 func TestCustomAuthHeaderIsPrivate(t *testing.T) {
 	for _, line := range []string{"X-Workspace-Auth: example", "x-team-2-auth=example"} {
-		if !panelUnsafe(line) || base.SafeText(line, 100) == line {
+		if !rules.LooksSecret(line) || base.SafeText(line, 100) == line {
 			t.Fatal("custom header was not filtered")
 		}
 	}

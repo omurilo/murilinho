@@ -1,4 +1,4 @@
-package app
+package rules
 
 import (
 	"context"
@@ -9,16 +9,13 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"murilinho/internal/base"
 )
 
 // A list of command names cannot see what a script does. In a released
 // conversation two readings must agree before an action runs unasked: the
-// rules of talkHeld and the evaluator, which also receives the scripts the
+// rules of Held and the evaluator, which also receives the scripts the
 // command runs. A script nobody could read asks.
 const (
-	heldEffect = "efeito fora do computador ou difícil de desfazer, segundo o avaliador"
 	heldScript = "roda um script que não consegui ler antes"
 	heldCode   = "script que chama outro programa ou a rede para alterar algo"
 
@@ -95,7 +92,7 @@ func runScripts(cwd, command string, depth int) (out []script, complete bool) {
 			return
 		}
 		for i := len(dirs) - 1; i >= 0; i-- {
-			file := realPath(resolve(dirs[i], name))
+			file := RealPath(resolve(dirs[i], name))
 			info, err := os.Stat(file)
 			if err != nil || info.IsDir() {
 				continue
@@ -181,8 +178,8 @@ func cleanTracked(file string) bool {
 	return git("diff", "--quiet", "HEAD", "--", filepath.Base(file)).Run() == nil
 }
 
-// withScripts is what the evaluator reads.
-func withScripts(cwd, command string) (text string, attached bool) {
+// WithScripts is what the evaluator reads.
+func WithScripts(cwd, command string) (text string, attached bool) {
 	files, _ := runScripts(cwd, command, 2)
 	for _, f := range files {
 		if f.inline {
@@ -229,7 +226,7 @@ func scriptHeld(cwd, command string) (held []string) {
 // scriptChanges applies the rules of a command to a script file.
 func scriptChanges(text string) bool {
 	text = workReach("/", "/", localRender(dropReads(dropFileText(text))))
-	for _, r := range talkNever {
+	for _, r := range heldRules {
 		if r.MatchString(text) {
 			return true
 		}
@@ -281,17 +278,8 @@ var forwarding = func() bool {
 
 var stopsProgram = regexp.MustCompile(`(^|[\s;|&(\x60])(kill|pkill|killall)\s`)
 
-// needsReading is what the rules leave to the evaluator. With it off, these ask.
-func needsReading(cwd, command string) bool {
+// NeedsReading is what the rules leave to the evaluator. With it off, these ask.
+func NeedsReading(cwd, command string) bool {
 	files, _ := runScripts(cwd, command, 0)
 	return len(files) > 0 || stopsProgram.MatchString(workReach("/", cwd, command))
-}
-
-// held adds what the evaluator saw to the reasons shown to the owner.
-func (g *commandGate) held(method string, p Event, held []string) []string {
-	why := map[string]string{gateSerious: heldEffect, gateCluster: heldCluster}[g.last(method, p)]
-	if why != "" && (why == heldCluster && !base.In(why, held...) || len(held) == 0) {
-		held = append(held, why)
-	}
-	return held
 }

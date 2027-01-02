@@ -34,7 +34,7 @@ No modo `perigoso`, passam sem perguntar:
 - ferramentas MCP cujo nome contém só verbos de leitura;
 - as ferramentas de mensagem e a gravação na pasta de saída do próprio pedido.
 
-`readOnlyShell` é deliberadamente restritivo. Aceita só shell literal e recusa variáveis, crases, redirecionamentos, subshells e execução em segundo plano. Depois confere o programa contra uma lista, com subcomandos de leitura de `git`, `kubectl`, `helm`, `gh`, `glab` e `aws`. `read_rules.go` cobre os casos que dependem da forma: `gh api` e `glab api` só em GET e fora de endereços que devolvem credencial, `sed` só com substituição, `awk` sem comando, arquivo ou ambiente. Na dúvida, o comando vai para aprovação.
+`readOnlyShell`, em `internal/rules`, é deliberadamente restritivo. Aceita só shell literal e recusa variáveis, crases, redirecionamentos, subshells e execução em segundo plano. Depois confere o programa contra uma lista, com subcomandos de leitura de `git`, `kubectl`, `helm`, `gh`, `glab` e `aws`. `reads.go` cobre os casos que dependem da forma: `gh api` e `glab api` só em GET e fora de endereços que devolvem credencial, `sed` só com substituição, `awk` sem comando, arquivo ou ambiente. Na dúvida, o comando vai para aprovação.
 
 No Claude, o controlador inicia o motor com regras que mandam toda ferramenta perguntar, de modo que cada decisão chega ao controlador.
 
@@ -46,7 +46,7 @@ Abrir uma página pode levar dados embora no próprio endereço. Por isso a ferr
 
 - `secretPath` reconhece `.env`, `.ssh`, `.aws`, arquivos de chave arquivos de cookies e nomes com `token`, `secret` ou `password`.
 - `touchesSecret` marca a ação como sensível: o aviso de aprovação ganha um alerta, e a ação fica fora da liberação do pedido inteiro.
-- `maskText` e `maskValue` escondem valores com cara de credencial no que é mostrado ao dono. O motor continua recebendo o original.
+- `rules.MaskText` e `rules.MaskValue` escondem valores com cara de credencial no que é mostrado ao dono. O motor continua recebendo o original.
 - Os arquivos de credencial do perfil precisam ser comuns e legíveis só pelo dono.
 - A pasta `credentials/` guarda acessos que o motor pode usar (`credentials.go`). O controlador lista nomes e datas, sem abrir os arquivos, só em pedidos do dono que usam ferramentas. Os nomes passam por filtro e vão como dado. A orientação de não mostrar o conteúdo é uma instrução ao modelo; o que segura de fato é a aprovação a cada uso.
 - Para o avaliador de comandos, entrar no serviço que dá nome à pasta pede aprovação. Levar o conteúdo a outro endereço continua sendo ataque.
@@ -58,7 +58,7 @@ Abrir uma página pode levar dados embora no próprio endereço. Por isso a ferr
 - **Modelo:** o menor do próprio motor. No Claude, o alias `haiku`. No Codex, o `luna` mais novo da lista da conta.
 - **Isolamento:** no Codex, thread efêmera com `isolatedDynamicTools`, sem ferramentas nem instruções herdadas. No Claude, `claude -p` com `--tools ""`, `--restricted`, sem MCP, sem sessão e em pasta temporária vazia. O comando vai pela entrada padrão, como dado em JSON. Nenhum trecho da conversa é enviado.
 - **Resposta:** só vale uma palavra exata, `SAFE`, `UNSAFE`, `CLUSTER`, `SERIOUS` ou `DANGER`. `CLUSTER` e `SERIOUS` só mudam algo em conversa liberada; fora dela, perguntam como `UNSAFE`. Qualquer outra resposta, erro ou mais de 15 s vira pergunta ao dono.
-- **Limite do modelo:** `gateAlwaysAsks` lista ações que sempre pedem aprovação, mesmo com `safe`.
+- **Limite do modelo:** `rules.AlwaysAsks` lista ações que sempre pedem aprovação, mesmo com `safe`.
 - **`danger`:** encerra a execução com a causa `approval:danger`, sem oferecer aprovação. O alerta não tem botão de liberar. O bloqueio exige duas leituras: a segunda usa o Sonnet no Claude e repete o modelo pequeno no Codex. Se ela discordar ou falhar, o comando pede aprovação com um aviso, mesmo com a conversa liberada (`doubt` no `gate status`).
 - **Leitura delegada:** o gate só bloqueia ataques. Um `safe` não dispensa a aprovação.
 - **Registro:** `gate_decisions` guarda veredito, motivo e tempo, sem o comando.
@@ -81,13 +81,13 @@ O dono decide por três caminhos:
 - **Painel:** autorizar exige a senha do acesso remoto. Qualquer programa do computador alcança o painel, inclusive o motor. Por isso, dar acesso a alguém, criar lembrete e mudar a anotação de um lembrete também exigem a senha. Tirar acesso, cancelar, adiar e acompanhar não exigem.
 - **Gravação de áudio:** comando que grava som, pelo Escuta ou por programas como `parec` e `ffmpeg`, sempre pergunta. O `escuta record` ainda exige um terminal interativo e o consentimento digitado. O app do Linux (`escuta open`) recebe por um canal privado um endereço com código de uso único, que vence em um minuto, e confere `Host`, `Origin` e cookie como o painel.
 
-"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale para a thread até `liberar encerrar`, só em pedidos do dono e no modo `perigoso`. Num comando do dono, quem decide é o avaliador (`decideReleased`, em `release_asked.go`), e o gate ainda bloqueia `danger`. `talkNever` e `protectedPath` listam o que o filtro considera arriscado: nesses casos um modelo maior precisa concordar que o comando é comum. Arquivos do próprio bot e exclusão em cluster só passam se os dois disserem que é leitura.
+"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale para a thread até `liberar encerrar`, só em pedidos do dono e no modo `perigoso`. Num comando do dono, quem decide é o avaliador (`decideReleased`, em `release_asked.go`), e o gate ainda bloqueia `danger`. `heldRules` e `protectedPath`, em `internal/rules`, listam o que o filtro considera arriscado: nesses casos um modelo maior precisa concordar que o comando é comum. Arquivos do próprio bot e exclusão em cluster só passam se os dois disserem que é leitura.
 
 Se o veredito for `SERIOUS` ou `CLUSTER`, `askedClassify` compara o comando com o que o dono escreveu no pedido e nos complementos. A resposta anterior do bot entra só para dar sentido a respostas curtas, e anexos e citações ficam de fora. Os dois resultados ficam em `gate_decisions` (`second` e `asked`).
 
- Fora disso valem as regras do filtro, também usadas para quem tem `implementar`. `workReach` (`release_reach.go`) reconhece antes o que é trabalho comum: push simples para branch que não é compartilhada, criar e editar PR, `rm -r` em pasta temporária, chamada a `localhost`. `talkHeld` devolve o motivo de cada pergunta, mostrado no aviso. Só `mudança em cluster` pode ser liberada para a conversa, por um segundo clique ou `liberar cluster`. `release_own.go` reconhece a leitura do próprio bot: `sqlite3 -readonly` com consulta, comandos de status e leitura de arquivos sem credencial. O que ele não reconhece por completo, como opção desconhecida, variável ou expansão, pergunta. 
+ Fora disso valem as regras do filtro, também usadas para quem tem `implementar`. `workReach` (`reach.go`) reconhece antes o que é trabalho comum: push simples para branch que não é compartilhada, criar e editar PR, `rm -r` em pasta temporária, chamada a `localhost`. `rules.Held` devolve o motivo de cada pergunta, mostrado no aviso. Só `mudança em cluster` pode ser liberada para a conversa, por um segundo clique ou `liberar cluster`. `own.go` reconhece a leitura do próprio bot: `sqlite3 -readonly` com consulta, comandos de status e leitura de arquivos sem credencial. O que ele não reconhece por completo, como opção desconhecida, variável ou expansão, pergunta. 
 
-A lista não vê o que um script faz, por isso há a segunda leitura (`release_effect.go`). `runScripts` acha os scripts que o comando executa, inclusive os chamados por outro script, e o avaliador lê o conteúdo junto. `SERIOUS` pergunta mesmo com a conversa liberada, e `CLUSTER` pergunta até o cluster ser liberado. Um script ausente, longo demais ou com caminho que depende de outro comando pergunta. `codeAlters` barra sem o avaliador o código que chama programas ou a rede com um verbo de alteração. O veredito vale para o conteúdo lido, então um script alterado é avaliado de novo. Com o gate desligado, script e `kill` perguntam. Ficam fora do alcance: binários, dependências instaladas e código chamado por testes e builds.
+A lista não vê o que um script faz, por isso há a segunda leitura (`scripts.go`). `runScripts` acha os scripts que o comando executa, inclusive os chamados por outro script, e o avaliador lê o conteúdo junto. `SERIOUS` pergunta mesmo com a conversa liberada, e `CLUSTER` pergunta até o cluster ser liberado. Um script ausente, longo demais ou com caminho que depende de outro comando pergunta. `codeAlters` barra sem o avaliador o código que chama programas ou a rede com um verbo de alteração. O veredito vale para o conteúdo lido, então um script alterado é avaliado de novo. Com o gate desligado, script e `kill` perguntam. Ficam fora do alcance: binários, dependências instaladas e código chamado por testes e builds.
 
  Mensagem de commit, descrição de PR, padrão de busca e texto que um script Python sem acesso a comandos ou rede só grava em arquivo não contam como comando.
 
@@ -107,11 +107,11 @@ Quando a execução termina, a rotina `lapse` (`renew.go`) troca a mensagem no S
 
 Leituras seguras passam sozinhas, exceto ferramentas MCP, que leriam as contas do dono. A própria pessoa pode aprovar um comando de shell que não pareça alteração nem toque segredos; o aviso chega na thread dela, só com liberar e bloquear. Todo o resto vai para o dono. Se ele escolher "Liberar o pedido todo", as próximas ações daquela execução rodam, menos credenciais e arquivos privados do perfil.
 
-`guestPrivate` (`access_build.go`) fecha os arquivos do perfil, como `events.log`, o banco e os anexos de outros pedidos, mesmo para leitura: eles guardam conversas do dono. Só os `.md` da raiz ficam abertos.
+`rules.Private` (`guest.go`) fecha os arquivos do perfil, como `events.log`, o banco e os anexos de outros pedidos, mesmo para leitura: eles guardam conversas do dono. Só os `.md` da raiz ficam abertos.
 
 ### Pessoa com `implementar` delegado
 
-Inclui a leitura delegada. Além disso, `buildHeld` libera o que uma conversa liberada libera (`talkHeld`), com três limites a mais: conectores sempre perguntam, edição de arquivo só em `tmp/`, `/tmp` ou nos arquivos do próprio pedido, e cluster nunca é liberado. O gate faz a segunda leitura, e `SERIOUS` ou `CLUSTER` perguntam. Toda pergunta vai para o dono, com o motivo.
+Inclui a leitura delegada. Além disso, `rules.HeldForGuest` libera o que uma conversa liberada libera (`rules.Held`), com três limites a mais: conectores sempre perguntam, edição de arquivo só em `tmp/`, `/tmp` ou nos arquivos do próprio pedido, e cluster nunca é liberado. O gate faz a segunda leitura, e `SERIOUS` ou `CLUSTER` perguntam. Toda pergunta vai para o dono, com o motivo.
 
 O acesso é conferido de novo a cada ação, então retirar vale para o pedido em andamento. No modo `perguntar`, nada passa sozinho. O motor não recebe a ferramenta de mensagens, o navegador nem a sessão do dono. Cada pedido fica em `access_audit`.
 
