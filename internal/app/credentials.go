@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/rules"
 )
 
 // The owner leaves in this folder of the profile what the engine may use to
@@ -55,7 +56,7 @@ func keepCredentials(root string) ([]Event, error) {
 			return nil
 		}
 		rel, _ := filepath.Rel(dir, path)
-		named := credentialName.MatchString(d.Name()) && !credentialShape.MatchString(d.Name()) && !base.Sensitive.MatchString(d.Name())
+		named := credentialName.MatchString(d.Name()) && !rules.CredentialShape.MatchString(d.Name()) && !base.Sensitive.MatchString(d.Name())
 		switch {
 		case d.IsDir() && (!named || strings.Count(rel, string(filepath.Separator)) > 1):
 			return filepath.SkipDir

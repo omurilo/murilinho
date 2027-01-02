@@ -7,6 +7,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/store"
+	"murilinho/internal/works"
 )
 
 func recordProject(tx *sql.Tx, e Event, id int64, h Event) error {
@@ -111,7 +112,7 @@ func (r Runtime) livePlan(id, run int64, stage string) Event {
 		}
 		list = append(list, Event{"task_id": fmt.Sprintf("tool_%d", g.id), "title": g.label, "status": g.status})
 	}
-	if w := r.jobWork(id); w != nil {
+	if w := works.Moved(r.DB, id); w != nil {
 		now := ""
 		if active || strings.HasPrefix(stage, "Aguardando aprovação") {
 			now = groups[0].label
@@ -119,7 +120,7 @@ func (r Runtime) livePlan(id, run int64, stage string) Event {
 				now = "aguardando aprovação"
 			}
 		}
-		plan["tasks"] = workTasks(w, now)
+		plan["tasks"] = works.Tasks(w, now)
 		return plan
 	}
 	// Keep the approval prompt visible, but avoid a second generic spinner.

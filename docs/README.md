@@ -24,12 +24,13 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 | `cmd/murilinho` | O começo do programa, só uma chamada |
 | `internal/app` | O controlador em Go, com os testes ao lado de cada arquivo |
 | `internal/app/web` | A tela do painel |
-| `internal/app/assets` | O que vai dentro do executável: especialistas e persona |
+| `internal/app/assets` | A persona que vai dentro do executável |
 | `internal/escuta` | O Escuta: gravação, sessões cifradas, Google Drive e a tela do Linux |
 | `internal/engine` | Os motores: protocolo do Codex e do Claude Code, subagentes, cota e lista de modelos. Não conhece Slack, fila nem banco |
 | `internal/rules` | As regras sobre uma ação: se só lê, se abre credencial, se muda cluster ou mexe no perfil, e a máscara de credenciais. Não conhece conversa, pedido nem banco, e não aprova nada sozinho |
 | `internal/slack` | A API do Slack: chamadas, mensagens, arquivos e o app com o manifesto. Não decide o que uma mensagem significa |
 | `internal/store` | O banco SQLite: abertura, esquema, migrações, cópias e leitura de linhas |
+| `internal/works` | Trabalhos e especialistas: fases, plano, provas e as ferramentas que o motor usa. Não conhece Slack nem fila, e não dá permissão. `assets/especialistas.md` traz os que vêm prontos |
 | `internal/release` | Versões publicadas: qual é a mais nova, download e assinatura |
 | `internal/base` | O objeto JSON que circula entre as áreas (`base.Object`) e utilidades pequenas, sem regra de negócio |
 | `escuta/mac`, `escuta/linux` | O app de transcrição de cada sistema |
@@ -51,7 +52,7 @@ Cada área vai para um pacote próprio em `internal`, uma por vez. `internal/app
 | Slack | `internal/slack`: `client.go`, `send.go`, `files.go`, `app.go`. No programa: `slack_context.go`, `watcher.go`, `watcher_poll.go`, `watcher_socket.go`, `watcher_mirror.go`, `delivery.go` |
 | Permissões e aprovações | `internal/rules`: `rules.go` (motivos e modos), `shell.go` e `reads.go` (leituras), `always.go` (o que sempre pergunta), `released.go`, `reach.go`, `scripts.go`, `cluster.go` e `own.go` (conversa liberada), `guest.go` (pedido de outra pessoa), `text.go`, `paths.go`, `action.go`, `mask.go`. No programa: `permission.go`, `gate.go`, `release_talk.go`, `release_asked.go`, `sites.go`, `approval.go`, `native.go`, `native_slack.go`, `notice.go`, `access.go` |
 | Mensagens e arquivos | `message.go`, `files.go`, `work.go` |
-| Trabalhos e especialistas | `assets/especialistas.md`, `specialist.go`, `specialist_work.go`, `specialist_run.go` |
+| Trabalhos e especialistas | `internal/works`: `specialist.go` (definições), `prompt.go` (instruções), `work.go` (estado no banco), `desk.go` (ferramentas e provas), `line.go`, `command.go`. No programa: `specialist_run.go`, `panel_work.go` |
 | Painel e acesso remoto | `panel.go`, `panel_work.go`, `panel_metrics.go`, `panel_admin.go`, `activity.go`, `panel_review.go`, `web/monitor.html`, `remote.go`, `tunnel.go`, `observe.go`, `report.go` |
 | Escuta | `internal/escuta`: `cli.go` (comandos), `record.go` (gravação), `store.go` (sessões e chaves), `drive.go`, `window.go` e `web/window.html` (app do Linux), `listener.go` (instalação no Linux), `install.go` (instalação no Mac). `escuta/`: app do Mac, transcritor e janela do Linux |
 | Atualização e release | `updates.go`, `upgrade.go`, `internal/release`, `install/`, `scripts/` |

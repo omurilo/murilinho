@@ -17,6 +17,10 @@ var opaqueText = regexp.MustCompile("[a-zA-Z0-9_+/=-]{20,}")
 var anyDigit = regexp.MustCompile("[0-9]")
 var anyLetter = regexp.MustCompile("[a-zA-Z]")
 
+// CredentialShape is the form of the keys of known services, so a match is
+// almost certainly a credential.
+var CredentialShape = regexp.MustCompile(`xox[abeprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{15,}|hv[sb]\.[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.|-----BEGIN [A-Z ]*PRIVATE KEY`)
+
 // TextLimit is the longest action, in characters, that can still be shown.
 const TextLimit = 12000
 const previewLimit = 600

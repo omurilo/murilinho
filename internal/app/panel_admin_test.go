@@ -16,6 +16,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
+	"murilinho/internal/works"
 )
 
 type adminCase struct {
@@ -256,7 +257,7 @@ func TestPanelAdminGuards(t *testing.T) {
 func TestPanelWorks(t *testing.T) {
 	c := adminFixture(t)
 	d := &deskCase{T: t, db: c.db, root: t.TempDir(), e: Event{"kind": "request", "user": owner, "channel": botDM, "text": "ajustar regra", "ts": "1"}, job: 1}
-	d.does(workOpen, Event{"especialista": "desenvolvedor", "titulo": "Corrigir o filtro"})
+	d.does(works.ToolOpen, Event{"especialista": "desenvolvedor", "titulo": "Corrigir o filtro"})
 	group := func() string {
 		_, out := c.call("GET", "/api/works", nil)
 		return base.Items(out["works"])[0].Str("group")
@@ -270,16 +271,16 @@ func TestPanelWorks(t *testing.T) {
 			t.Fatal(status, group(), err)
 		}
 	}
-	d.does(workPhase, step("esperar_outro", "", "janela às 20h"))
+	d.does(works.ToolPhase, step("esperar_outro", "", "janela às 20h"))
 	if _, err := c.db.Exec("UPDATE jobs SET status='done'"); err != nil || group() != groupOther {
 		t.Fatal(group())
 	}
-	d.does(workPlan, planOf(nil))
+	d.does(works.ToolPlan, planOf(nil))
 	code, out := c.call("GET", "/api/works/1", nil)
 	if code != 200 || base.Map(out["plan"]).Str("summary") == "" || len(base.Items(out["jobs"])) != 1 || out["done"] != 1.0 || out.Str("phase") != "Implementar" {
 		t.Fatal(out)
 	}
-	d.does(workPhase, step("encerrar", "", "desistiu"))
+	d.does(works.ToolPhase, step("encerrar", "", "desistiu"))
 	if group() != groupEnded {
 		t.Fatal(group())
 	}

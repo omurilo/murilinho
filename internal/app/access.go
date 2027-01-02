@@ -12,13 +12,14 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/rules"
 	"murilinho/internal/store"
+	"murilinho/internal/works"
 )
 
 // Everything belongs to the owner. A grant delegates one capability to one
 // Slack user, optionally for a limited time. Nothing else is delegable.
 const (
-	capRead  = "leitura"
-	capBuild = "implementar" // includes consulting
+	capRead  = works.Read
+	capBuild = works.Build
 )
 
 // Capability name to the local command it unlocks. capRead and capBuild unlock tools.

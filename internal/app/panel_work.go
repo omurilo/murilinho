@@ -7,6 +7,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/store"
+	"murilinho/internal/works"
 )
 
 // The panel shows works, not only messages: what waits for the owner comes
@@ -19,34 +20,34 @@ const (
 	groupEnded = "ended"
 )
 
-func workGroup(w *work, running, approval, review bool) string {
+func workGroup(w *works.Work, running, approval, review bool) string {
 	switch {
-	case w.status == workDone || w.status == workStopped:
+	case w.Status == works.Done || w.Status == works.Stopped:
 		return groupEnded
-	case approval || review || w.status == workOwner:
+	case approval || review || w.Status == works.WaitsOwner:
 		return groupOwner
 	case running:
 		return groupGoing
-	case w.status == workOther:
+	case w.Status == works.WaitsOther:
 		return groupOther
 	}
 	return groupIdle
 }
 
-func workView(tx *sql.Tx, w *work) (Event, error) {
+func workView(tx *sql.Tx, w *works.Work) (Event, error) {
 	var running, approval, review bool
 	var aid, job int64
 	// Only what came after the work started concerns it.
 	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM jobs WHERE conversation=?1 AND id>=?2 AND status IN ('running','pending','retry_wait') AND kind!='system_notice'),
  EXISTS(SELECT 1 FROM jobs WHERE conversation=?1 AND id>=?2 AND status='needs_review'),
  coalesce((SELECT a.id FROM task_authorizations a JOIN jobs j ON j.id=a.job_id WHERE j.conversation=?1 AND j.id>=?2 AND a.status='pending' AND a.expires_at>?3 ORDER BY a.id DESC LIMIT 1),0),
- coalesce((SELECT max(id) FROM jobs WHERE conversation=?1 AND id>=?2 AND kind!='system_notice'),?2)`, w.conversation, w.job, store.Now()).Scan(&running, &review, &aid, &job)
+ coalesce((SELECT max(id) FROM jobs WHERE conversation=?1 AND id>=?2 AND kind!='system_notice'),?2)`, w.Conversation, w.Job, store.Now()).Scan(&running, &review, &aid, &job)
 	if err != nil {
 		return nil, err
 	}
 	approval = aid != 0
 	group := workGroup(w, running, approval, review)
-	note := w.note
+	note := w.Note
 	switch {
 	case group == groupEnded:
 	case approval:
@@ -56,34 +57,26 @@ func workView(tx *sql.Tx, w *work) (Event, error) {
 	}
 	done := 0
 	phases := []Event{}
-	for _, p := range w.phases {
-		if p.state == "done" || p.state == "skipped" {
+	for _, p := range w.Phases {
+		if p.State == "done" || p.State == "skipped" {
 			done++
 		}
-		phases = append(phases, Event{"name": p.name, "title": p.title, "exit": p.exit, "state": p.state, "evidence": panelText(p.evidence, 1000), "checked": p.checked, "started": p.started, "finished": p.finished, "rounds": p.rounds})
+		phases = append(phases, Event{"name": p.Name, "title": p.Title, "exit": p.Exit, "state": p.State, "evidence": panelText(p.Evidence, 1000), "checked": p.Checked, "started": p.Started, "finished": p.Finished, "rounds": p.Rounds})
 	}
-	title := w.title
+	title := w.Title
 	if title == "" {
 		title = "Trabalho sem título"
 	}
-	out := Event{"id": w.id, "title": panelText(title, 200), "specialist": w.name, "group": group, "status": w.status, "note": panelText(note, 600), "parent": w.parent, "job": job, "requester": w.requester, "mine": w.requester == owner, "phases": phases, "done": done, "plan_state": w.planState, "created": w.created, "updated": w.updated}
-	if p := w.active(); p != nil && group != groupEnded {
-		out["phase"] = p.title
+	out := Event{"id": w.ID, "title": panelText(title, 200), "specialist": w.Name, "group": group, "status": w.Status, "note": panelText(note, 600), "parent": w.Parent, "job": job, "requester": w.Requester, "mine": w.Requester == owner, "phases": phases, "done": done, "plan_state": w.PlanState, "created": w.Created, "updated": w.Updated}
+	if p := w.Active(); p != nil && group != groupEnded {
+		out["phase"] = p.Title
 	}
 	return out, nil
 }
 
-func listWorks(tx *sql.Tx, where string, args ...any) ([]Event, error) {
-	rows, err := store.Rows(tx, "SELECT id FROM works "+where, args...)
-	if err != nil {
-		return nil, err
-	}
+func workViews(tx *sql.Tx, list []*works.Work) ([]Event, error) {
 	out := []Event{}
-	for _, r := range rows {
-		w, err := readWork(tx, "WHERE id=?", store.Int(r["id"]))
-		if err != nil {
-			return nil, err
-		}
+	for _, w := range list {
 		v, err := workView(tx, w)
 		if err != nil {
 			return nil, err
@@ -100,22 +93,25 @@ func panelWorks(ctx context.Context, db *sql.DB, root string) (Event, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	open, err := listWorks(tx, "WHERE status NOT IN ('done','stopped') ORDER BY updated DESC LIMIT 100")
+	open, err := works.Open(tx)
 	if err != nil {
 		return nil, err
 	}
-	ended, err := listWorks(tx, "WHERE status IN ('done','stopped') ORDER BY updated DESC LIMIT 40")
+	ended, err := works.Ended(tx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := workViews(tx, append(open, ended...))
 	if err != nil {
 		return nil, err
 	}
 	tx.Rollback()
-	works := append(open, ended...)
-	for _, w := range works {
+	for _, w := range list {
 		if w["mine"] != true {
 			w["requester"] = slackPeople.name(ctx, root, w.Str("requester"))
 		}
 	}
-	return Event{"now": store.Now(), "works": works}, nil
+	return Event{"now": store.Now(), "works": list}, nil
 }
 
 func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, error) {
@@ -124,7 +120,7 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 		return nil, err
 	}
 	defer tx.Rollback()
-	w, err := readWork(tx, "WHERE id=?", id)
+	w, err := works.ByID(tx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -133,12 +129,12 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 		return nil, err
 	}
 	plan := Event{}
-	if s := w.plan.Str("resumo"); s != "" {
+	if s := w.Plan.Str("resumo"); s != "" {
 		plan["summary"] = panelText(s, 1500)
 	}
 	for from, to := range map[string]string{"passos": "steps", "duvidas": "questions", "sem_volta": "irreversible"} {
 		var list []string
-		for _, s := range base.Strings(w.plan[from]) {
+		for _, s := range base.Strings(w.Plan[from]) {
 			list = append(list, panelText(s, 700))
 		}
 		if len(list) > 0 {
@@ -170,8 +166,8 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 	}
 	out["jobs"] = jobs
 	tx.Rollback()
-	if w.requester != owner {
-		out["requester"] = slackPeople.name(ctx, root, w.requester)
+	if w.Requester != owner {
+		out["requester"] = slackPeople.name(ctx, root, w.Requester)
 	}
 	return out, nil
 }

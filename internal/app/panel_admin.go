@@ -12,8 +12,10 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
+	"murilinho/internal/works"
 )
 
 // The panel edits what the chat commands already edit, with the same rules.
@@ -179,14 +181,14 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 	for _, c := range capabilityOrder {
 		caps = append(caps, Event{"name": c, "note": capabilityNote(c)})
 	}
-	specs, problems := specialists(root)
+	specs, problems := works.Catalog(root)
 	list := []Event{}
 	for _, s := range specs {
 		var phases []string
-		for _, p := range s.phases {
-			phases = append(phases, p.title)
+		for _, p := range s.Phases {
+			phases = append(phases, p.Title)
 		}
-		list = append(list, Event{"name": s.name, "when": s.when, "reads": s.reads, "delegated": s.delegated, "phases": phases})
+		list = append(list, Event{"name": s.Name, "when": s.When, "reads": s.Reads, "delegated": s.Delegated, "phases": phases})
 	}
 	remote, _ := panelVerify(root, Event{"action": "status"})
 	return Event{"now": now, "access": access, "audit": audit, "capabilities": caps, "reminders": reminders, "watches": watches, "specialists": list, "specialist_problems": problems, "password_ready": remote["approval_verification"] == true}, nil
@@ -301,7 +303,7 @@ func reminderWords(text string, limit int) (string, error) {
 		return "", panelError("Escreva o que fazer na hora.")
 	case utf8.RuneCountInString(text) > limit:
 		return "", panelError(fmt.Sprintf("O texto passa de %d caracteres. Resuma.", limit))
-	case base.Sensitive.MatchString(text) || credentialShape.MatchString(text):
+	case base.Sensitive.MatchString(text) || rules.CredentialShape.MatchString(text):
 		return "", panelError("O texto parece conter uma credencial. Nada foi gravado.")
 	}
 	return text, nil
