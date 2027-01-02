@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/review"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -108,7 +109,7 @@ func TestPanelBlockedResume(t *testing.T) {
 	if err != nil || d["status"] != "needs_review" || d["history_reviewed"] != false {
 		t.Fatal(err)
 	}
-	panelDo(t, db, func(tx *sql.Tx) error { return recordGuardFailure(tx, 1, 1, "provider:unavailable") })
+	panelDo(t, db, func(tx *sql.Tx) error { return review.Record(tx, 1, 1, "provider:unavailable") })
 	d, err = panelMutate(context.Background(), db, dir, 1, Event{"action": "resume", "version": 0, "reviewed": true})
 	if err != nil || d["status"] != "pending" {
 		t.Fatal(err)
@@ -117,7 +118,7 @@ func TestPanelBlockedResume(t *testing.T) {
 		if _, err := tx.Exec("UPDATE jobs SET status='needs_review'"); err != nil {
 			return err
 		}
-		return recordGuardFailure(tx, 1, 2, "provider:unavailable")
+		return review.Record(tx, 1, 2, "provider:unavailable")
 	})
 	if _, err = panelMutate(context.Background(), db, dir, 1, Event{"action": "resume", "version": 1, "reviewed": true}); err == nil {
 		t.Fatal("falha repetida foi aceita")
@@ -222,16 +223,16 @@ func TestPanelLegacyMPIM(t *testing.T) {
 		}
 		return Event{"ok": true, "messages": []Event{msg}}, nil
 	}
-	if verifyPanelOwner(context.Background(), db, 1, call) == nil {
+	if review.VerifyOwner(context.Background(), db, 1, call) == nil {
 		t.Fatal("aceitou outro horário")
 	}
 	msg["ts"] = "1"
 	msg["bot_id"] = "BOT"
-	if verifyPanelOwner(context.Background(), db, 1, call) == nil {
+	if review.VerifyOwner(context.Background(), db, 1, call) == nil {
 		t.Fatal("aceitou robô")
 	}
 	delete(msg, "bot_id")
-	if err := verifyPanelOwner(context.Background(), db, 1, call); err != nil {
+	if err := review.VerifyOwner(context.Background(), db, 1, call); err != nil {
 		t.Fatal(err)
 	}
 	d, err := panelDetails(db, dir, 1)

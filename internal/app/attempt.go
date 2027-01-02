@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/review"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
@@ -182,11 +183,11 @@ func (a *attempt) instructions(ctx context.Context, history []Event) string {
 	// A reader gets the read-only wording and no message tool.
 	prompt := r.prompt(j, history, a.shared, a.notes, a.permission, who.readOnly || who.reader && !who.build) + a.grant
 	if j.Reason == "review_resume" && !who.readOnly {
-		if lapsedBefore(r.DB, j.ID) {
-			prompt += renewPrompt
+		if review.LapsedBefore(r.DB, j.ID) {
+			prompt += review.RenewPrompt
 		}
-		if stoppedByTime(r.DB, j.ID) {
-			prompt += timePrompt
+		if review.StoppedByTime(r.DB, j.ID) {
+			prompt += review.TimePrompt
 		}
 	}
 	switch {
@@ -234,8 +235,8 @@ func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, e
 		switch {
 		case a.gate.Danger:
 			return gate.DangerReply
-		case approvalLapsed(r.DB, a.run):
-			return lapsedReply
+		case review.Lapsed(r.DB, a.run):
+			return review.LapsedReply
 		}
 		return ""
 	}

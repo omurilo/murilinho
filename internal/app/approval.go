@@ -8,6 +8,7 @@ import (
 
 	"murilinho/internal/approval"
 	"murilinho/internal/event"
+	"murilinho/internal/review"
 )
 
 func decideGrant(tx *sql.Tx, id, aid int64, action, source, key string) (string, error) {
@@ -19,7 +20,7 @@ func decideGrantAs(tx *sql.Tx, actor string, id, aid int64, action, source, key 
 	if err != nil || !d.Config {
 		return d.Text, err
 	}
-	note, err := autoResume(tx, d.Job, aid)
+	note, err := review.Auto(tx, d.Job, aid)
 	return d.Text + " " + note, err
 }
 
