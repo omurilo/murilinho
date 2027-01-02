@@ -6,6 +6,7 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 
 | Página | Conteúdo |
 | --- | --- |
+| [Roadmap](roadmap.md) | Prioridades para uso pelo celular, Guardião e suporte multiplataforma |
 | [Guia de uso](uso.md) | Comandos, aprovações, especialistas, acessos, painel e atualizações |
 | [Escuta](escuta.md) | App de transcrição de chamadas |
 | [Arquitetura](arquitetura.md) | Processo, rotinas, fluxo de um pedido, fila, motores e banco |

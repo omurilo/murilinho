@@ -1,5 +1,9 @@
 # Desenvolvimento
 
+## Antes de implementar
+
+Descreva como a pessoa vai usar a mudança pelo Slack no celular, inclusive se o controlador ficar indisponível. Antes de depender de um sistema operacional, arquitetura ou interface gráfica, consulte os [critérios de portabilidade do roadmap](roadmap.md#antes-de-escolher-a-plataforma). Na PR, registre as plataformas verificadas, limitações e alternativas. Para uma janela local, avalie Wails primeiro.
+
 ## Compilar e testar
 
 Go 1.26 ou posterior. Não há CGO: o SQLite vem de `modernc.org/sqlite`.
