@@ -1,4 +1,4 @@
-package app
+package panel
 
 import (
 	"context"
@@ -24,11 +24,13 @@ import (
 	"murilinho/internal/works"
 )
 
+// Slack calls the API. Tests replace it.
+//
 // The panel edits what the chat commands already edit, with the same rules.
 // Any program of this Mac can reach the panel, the engine included. So what
 // gives someone power, or speaks for the owner, needs the panel password.
 // Taking away, cancelling and postponing do not.
-var panelSlack = func(root string) slack.Request { return slack.Client{Root: root}.Do }
+var Slack = func(root string) slack.Request { return slack.Client{Root: root}.Do }
 
 func panelPassword(root string, p Event) error {
 	pass := p.Str("approval_password")
@@ -36,17 +38,18 @@ func panelPassword(root string, p Event) error {
 	if pass == "" || utf8.RuneCountInString(pass) > 200 {
 		return approval.Refused("Confirme a senha do painel.")
 	}
-	result, err := panelVerify(root, Event{"action": "verify", "candidate": pass})
+	result, err := Verify(root, Event{"action": "verify", "candidate": pass})
 	if err != nil || result["verified"] != true {
 		return approval.Refused("Senha não confirmada. Verifique o acesso remoto ou use a DM do bot.")
 	}
 	return nil
 }
 
-var panelVerify = remote.Ask
+// Verify asks the tunnel about the password. Tests replace it.
+var Verify = remote.Ask
 
-// directory remembers names for an hour. Without Slack the ID is shown.
-type directory struct {
+// Directory remembers names for an hour. Without Slack the ID is shown.
+type Directory struct {
 	mu    sync.Mutex
 	names map[string]string
 	at    map[string]time.Time
@@ -54,9 +57,15 @@ type directory struct {
 	full  time.Time
 }
 
-var slackPeople = &directory{names: map[string]string{}, at: map[string]time.Time{}}
+// People is the directory in use. Tests replace it.
+var People = NewDirectory()
 
-func (p *directory) name(ctx context.Context, root, id string) string {
+// NewDirectory starts empty.
+func NewDirectory() *Directory {
+	return &Directory{names: map[string]string{}, at: map[string]time.Time{}}
+}
+
+func (p *Directory) name(ctx context.Context, root, id string) string {
 	p.mu.Lock()
 	name, at := p.names[id], p.at[id]
 	p.mu.Unlock()
@@ -66,8 +75,8 @@ func (p *directory) name(ctx context.Context, root, id string) string {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	keep := time.Hour
-	r, err := panelSlack(root)(ctx, "bot_token", "users.info", Event{"user": id})
-	if got := personName(base.Map(r["user"])); err == nil && got != "" {
+	r, err := Slack(root)(ctx, "bot_token", "users.info", Event{"user": id})
+	if got := slack.PersonName(base.Map(r["user"])); err == nil && got != "" {
 		name = got
 	} else {
 		keep = time.Minute
@@ -81,8 +90,8 @@ func (p *directory) name(ctx context.Context, root, id string) string {
 	return name
 }
 
-func (p *directory) search(ctx context.Context, root, text string) ([]Event, error) {
-	words := strings.Fields(plainText(strings.ToLower(text)))
+func (p *Directory) search(ctx context.Context, root, text string) ([]Event, error) {
+	words := strings.Fields(slack.Plain(strings.ToLower(text)))
 	if len(words) == 0 || utf8.RuneCountInString(text) < 2 || utf8.RuneCountInString(text) > 60 {
 		return []Event{}, nil
 	}
@@ -93,7 +102,7 @@ func (p *directory) search(ctx context.Context, root, text string) ([]Event, err
 		defer cancel()
 		list, params := []Event{}, Event{"limit": 1000}
 		for range 20 {
-			r, err := panelSlack(root)(ctx, "bot_token", "users.list", params)
+			r, err := Slack(root)(ctx, "bot_token", "users.list", params)
 			if err != nil {
 				return nil, approval.Refused("Não consegui consultar as pessoas no Slack agora.")
 			}
@@ -101,7 +110,7 @@ func (p *directory) search(ctx context.Context, root, text string) ([]Event, err
 				if u.Has("deleted") || u.Has("is_bot") || u.Str("id") == event.Owner || u.Str("id") == event.BotUser || !event.SlackID.MatchString(u.Str("id")) {
 					continue
 				}
-				list = append(list, Event{"id": u.Str("id"), "name": personName(u), "title": base.Map(u["profile"]).Str("title"), "find": plainText(strings.ToLower(u.Str("name") + " " + personName(u) + " " + base.Map(u["profile"]).Str("display_name")))})
+				list = append(list, Event{"id": u.Str("id"), "name": slack.PersonName(u), "title": base.Map(u["profile"]).Str("title"), "find": slack.Plain(strings.ToLower(u.Str("name") + " " + slack.PersonName(u) + " " + base.Map(u["profile"]).Str("display_name")))})
 			}
 			next := slack.Next(r)
 			if next == "" || next == params.Str("cursor") {
@@ -174,7 +183,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 	}
 	for _, list := range [][]Event{grants, audit} {
 		for _, a := range list {
-			a["name"] = slackPeople.name(ctx, root, a.Str("user"))
+			a["name"] = People.name(ctx, root, a.Str("user"))
 		}
 	}
 	for _, a := range grants {
@@ -196,7 +205,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 		}
 		list = append(list, Event{"name": s.Name, "when": s.When, "reads": s.Reads, "delegated": s.Delegated, "phases": phases})
 	}
-	remote, _ := panelVerify(root, Event{"action": "status"})
+	remote, _ := Verify(root, Event{"action": "status"})
 	return Event{"now": now, "access": grants, "audit": audit, "capabilities": caps, "reminders": reminders, "watches": watches, "specialists": list, "specialist_problems": problems, "password_ready": remote["approval_verification"] == true}, nil
 }
 
@@ -205,7 +214,7 @@ func slackLink(channel, ts string) string {
 		return ""
 	}
 	out := "https://slack.com/archives/" + channel
-	if messageTS.MatchString(ts) {
+	if slack.MessageTS.MatchString(ts) {
 		out += "/p" + strings.ReplaceAll(ts, ".", "")
 	}
 	return out
@@ -215,14 +224,14 @@ func slackLink(channel, ts string) string {
 func panelPost(ctx context.Context, root, text string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	r, err := panelSlack(root)(ctx, "bot_token", "chat.postMessage", Event{"channel": event.BotDM, "text": text, "unfurl_links": false})
-	if ts := r.Str("ts"); err == nil && messageTS.MatchString(ts) {
+	r, err := Slack(root)(ctx, "bot_token", "chat.postMessage", Event{"channel": event.BotDM, "text": text, "unfurl_links": false})
+	if ts := r.Str("ts"); err == nil && slack.MessageTS.MatchString(ts) {
 		return ts, nil
 	}
 	return "", approval.Refused("Não consegui abrir a conversa no Slack. Nada foi criado.")
 }
 
-func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, error) {
+func panelChange(ctx context.Context, h Program, db *sql.DB, root string, p Event) (Event, error) {
 	message := ""
 	var err error
 	switch p.Str("section") + " " + p.Str("action") {
@@ -245,7 +254,7 @@ func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, 
 	case "reminder cancel":
 		message, err = reminder.Drop(db, fmt.Sprint(store.Int(p["id"])))
 	case "watch create":
-		message, err = createWatch(ctx, db, root, p)
+		message, err = createWatch(ctx, h, db, root, p)
 	case "watch renew", "watch stop":
 		message, err = changeWatch(db, p)
 	default:
@@ -378,12 +387,12 @@ func updateReminder(db *sql.DB, root string, p Event) (string, error) {
 	})
 }
 
-func createWatch(ctx context.Context, db *sql.DB, root string, p Event) (string, error) {
+func createWatch(ctx context.Context, h Program, db *sql.DB, root string, p Event) (string, error) {
 	link := strings.TrimSpace(p.Str("link"))
-	m := watchPR.FindStringSubmatch("acompanhar pr " + link)
+	pull := h.PullWatch(link)
 	ch, thread := "", ""
-	if m == nil {
-		ch, thread = watchTarget(Event{}, map[bool]string{true: "dm", false: "thread"}[p["whole_dm"] == true], link)
+	if pull == "" {
+		ch, thread = h.TalkWatch(link, p["whole_dm"] == true)
 		if ch == "" {
 			return "", approval.Refused("Cole o link de uma PR do GitHub ou de uma mensagem do Slack.")
 		}
@@ -404,11 +413,11 @@ func createWatch(ctx context.Context, db *sql.DB, root string, p Event) (string,
 		if err != nil {
 			return err
 		}
-		if m != nil {
-			_, err = tx.Exec("INSERT INTO agent_watches(job,url,thread,next,expires) VALUES(?,?,?,?,?)", id, m[1], ts, now, now+86400)
+		if pull != "" {
+			_, err = tx.Exec("INSERT INTO agent_watches(job,url,thread,next,expires) VALUES(?,?,?,?,?)", id, pull, ts, now, now+86400)
 			return err
 		}
-		reply, err := registerConversation(tx, id, e, ch, thread)
+		reply, err := h.Follow(tx, id, e, ch, thread)
 		if err == nil && !strings.HasPrefix(reply, "Acompanhamento #") {
 			return approval.Refused("Essa conversa já tem um acompanhamento ativo.")
 		}

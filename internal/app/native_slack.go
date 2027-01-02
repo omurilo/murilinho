@@ -9,6 +9,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/review"
 	"murilinho/internal/store"
 )
 
@@ -69,7 +70,7 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 		}
 		source = approval.TalkSource
 	}
-	if _, err = decideGrantAs(tx, user, job, aid, action, source, "button:"+v+":"+ts); err != nil || tx.Commit() != nil {
+	if _, err = review.Decide(tx, user, job, aid, action, source, "button:"+v+":"+ts); err != nil || tx.Commit() != nil {
 		return nil
 	}
 	state := map[string]string{"grant": "granted", "deny": "denied"}[action]

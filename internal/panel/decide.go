@@ -1,4 +1,4 @@
-package app
+package panel
 
 import (
 	"context"
@@ -7,13 +7,14 @@ import (
 
 	"murilinho/internal/approval"
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/review"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
 
-func panelValidate(ctx context.Context, db *sql.DB, root string, id int64, p Event) (Event, error) {
+func panelValidate(ctx context.Context, h Program, db *sql.DB, root string, id int64, p Event) (Event, error) {
 	var raw, status, code string
 	if err := db.QueryRow("SELECT event,status,coalesce(error,'') FROM jobs WHERE id=?", id).Scan(&raw, &status, &code); err != nil {
 		return nil, err
@@ -26,8 +27,7 @@ func panelValidate(ctx context.Context, db *sql.DB, root string, id int64, p Eve
 		return nil, approval.Refused("Evento inválido.")
 	}
 	e["_review_resume"] = true
-	s := slack.Client{Root: root}
-	msgs, err := history(ctx, s, e, "")
+	msgs, err := h.History(ctx, e)
 	if err != nil {
 		return nil, approval.Refused("Falha ao validar contexto no Slack.")
 	}
@@ -43,7 +43,8 @@ func panelValidate(ctx context.Context, db *sql.DB, root string, id int64, p Eve
 	return Event{"context_preview": preview, "access": e.Str("_context_access"), "event": raw}, nil
 }
 
-func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event) (Event, error) {
+// Mutate applies a decision about one request and returns it updated.
+func Mutate(ctx context.Context, h Program, db *sql.DB, root string, id int64, p Event) (Event, error) {
 	action := p.Str("action")
 	var err error
 	var preview Event
@@ -53,7 +54,7 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 		}
 	}
 	if action == "validate_context" {
-		preview, err = panelValidate(ctx, db, root, id, p)
+		preview, err = panelValidate(ctx, h, db, root, id, p)
 		if err != nil {
 			return nil, err
 		}
@@ -87,7 +88,7 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 		if action == "authorization_propose" {
 			_, err = approval.Propose(tx, id, p.Str("proposal"), store.Int(p["ttl_minutes"]), 0, "")
 		} else {
-			msg, err = decideGrant(tx, id, store.Int(p["authorization_id"]), strings.TrimPrefix(action, "authorization_"), "panel", "")
+			msg, err = review.Decide(tx, event.Owner, id, store.Int(p["authorization_id"]), strings.TrimPrefix(action, "authorization_"), "panel", "")
 		}
 	} else {
 		err = review.Change(tx, job, p, preview)
@@ -98,7 +99,7 @@ func panelMutate(ctx context.Context, db *sql.DB, root string, id int64, p Event
 	if err = tx.Commit(); err != nil {
 		return nil, err
 	}
-	out, err := panelDetails(db, root, id)
+	out, err := Details(db, root, id)
 	if err != nil {
 		return nil, err
 	}

@@ -1,4 +1,4 @@
-package app
+package panel
 
 import (
 	"context"
@@ -15,25 +15,25 @@ import (
 // The panel shows works, not only messages: what waits for the owner comes
 // first, then what moves, what waits for others and what stopped by itself.
 const (
-	groupOwner = "owner"
-	groupGoing = "going"
-	groupOther = "other"
-	groupIdle  = "idle"
-	groupEnded = "ended"
+	GroupOwner = "owner"
+	GroupGoing = "going"
+	GroupOther = "other"
+	GroupIdle  = "idle"
+	GroupEnded = "ended"
 )
 
 func workGroup(w *works.Work, running, approval, review bool) string {
 	switch {
 	case w.Status == works.Done || w.Status == works.Stopped:
-		return groupEnded
+		return GroupEnded
 	case approval || review || w.Status == works.WaitsOwner:
-		return groupOwner
+		return GroupOwner
 	case running:
-		return groupGoing
+		return GroupGoing
 	case w.Status == works.WaitsOther:
-		return groupOther
+		return GroupOther
 	}
-	return groupIdle
+	return GroupIdle
 }
 
 func workView(tx *sql.Tx, w *works.Work) (Event, error) {
@@ -51,7 +51,7 @@ func workView(tx *sql.Tx, w *works.Work) (Event, error) {
 	group := workGroup(w, running, approval, review)
 	note := w.Note
 	switch {
-	case group == groupEnded:
+	case group == GroupEnded:
 	case approval:
 		note = "Uma ação espera a tua aprovação."
 	case review:
@@ -70,7 +70,7 @@ func workView(tx *sql.Tx, w *works.Work) (Event, error) {
 		title = "Trabalho sem título"
 	}
 	out := Event{"id": w.ID, "title": activity.Text(title, 200), "specialist": w.Name, "group": group, "status": w.Status, "note": activity.Text(note, 600), "parent": w.Parent, "job": job, "requester": w.Requester, "mine": w.Requester == event.Owner, "phases": phases, "done": done, "plan_state": w.PlanState, "created": w.Created, "updated": w.Updated}
-	if p := w.Active(); p != nil && group != groupEnded {
+	if p := w.Active(); p != nil && group != GroupEnded {
 		out["phase"] = p.Title
 	}
 	return out, nil
@@ -110,7 +110,7 @@ func panelWorks(ctx context.Context, db *sql.DB, root string) (Event, error) {
 	tx.Rollback()
 	for _, w := range list {
 		if w["mine"] != true {
-			w["requester"] = slackPeople.name(ctx, root, w.Str("requester"))
+			w["requester"] = People.name(ctx, root, w.Str("requester"))
 		}
 	}
 	return Event{"now": store.Now(), "works": list}, nil
@@ -169,7 +169,7 @@ func panelWork(ctx context.Context, db *sql.DB, root string, id int64) (Event, e
 	out["jobs"] = jobs
 	tx.Rollback()
 	if w.Requester != event.Owner {
-		out["requester"] = slackPeople.name(ctx, root, w.Requester)
+		out["requester"] = People.name(ctx, root, w.Requester)
 	}
 	return out, nil
 }

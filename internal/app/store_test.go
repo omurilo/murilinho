@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/panel"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -271,7 +272,7 @@ func TestWorkerSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(32)
-	if _, err := panelWorkers(db, Event{"expected_workers": 32, "workers": 3}); err != nil {
+	if _, err := panel.SetWorkers(db, Event{"expected_workers": 32, "workers": 3}); err != nil {
 		t.Fatal(err)
 	}
 	if err := initDB(db); err != nil {
@@ -301,7 +302,7 @@ func TestReduceLiveLimit(t *testing.T) {
 		claimNext(id)
 	}
 	claimNext(0)
-	if _, err := panelWorkers(db, Event{"expected_workers": 8, "workers": 2}); err != nil {
+	if _, err := panel.SetWorkers(db, Event{"expected_workers": 8, "workers": 2}); err != nil {
 		t.Fatal(err)
 	}
 	for id := 1; id <= 7; id++ {
@@ -316,7 +317,7 @@ func TestReduceLiveLimit(t *testing.T) {
 	}
 	claimNext(9)
 	claimNext(0)
-	if _, err := panelWorkers(db, Event{"expected_workers": 2, "workers": 16}); err != nil {
+	if _, err := panel.SetWorkers(db, Event{"expected_workers": 2, "workers": 16}); err != nil {
 		t.Fatal(err)
 	}
 	claimNext(10)

@@ -210,9 +210,9 @@ Uma página só (`monitor.html`), sem dependência externa, servida em `127.0.0.
 | Rota | O que traz |
 | --- | --- |
 | `GET /api/state` | Fila, pedidos recentes, aprovações pendentes e saúde. A página consulta a cada 2 s |
-| `GET /api/works`, `/api/works/N` | Trabalhos por situação e o detalhe de um, com fases, plano e pedidos (`panel_work.go`) |
-| `GET /api/metrics?days=7\|14\|30\|90` | Métricas do período, guardadas por 1 minuto (`panel_metrics.go`) |
-| `GET /api/admin`, `/api/people?q=` | Acessos, lembretes, acompanhamentos e especialistas (`panel_admin.go`) |
+| `GET /api/works`, `/api/works/N` | Trabalhos por situação e o detalhe de um, com fases, plano e pedidos (`works.go`) |
+| `GET /api/metrics?days=7\|14\|30\|90` | Métricas do período, guardadas por 1 minuto (`metrics.go`) |
+| `GET /api/admin`, `/api/people?q=` | Acessos, lembretes, acompanhamentos e especialistas (`admin.go`) |
 | `POST /api/admin` | Muda um deles, com as mesmas regras dos comandos do Slack |
 
 As leituras maiores usam uma conexão só de leitura, para não segurar a trava de escrita da fila.

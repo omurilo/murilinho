@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/panel"
 	"murilinho/internal/review"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
@@ -44,7 +45,7 @@ func panelDo(t *testing.T, db *sql.DB, fn func(tx *sql.Tx) error) {
 }
 func TestPanelAuthorizedResume(t *testing.T) {
 	db, dir, e := panelFixture(t)
-	d, err := panelMutate(context.Background(), db, dir, 1, Event{"action": "authorization_propose", "authorization_version": 0, "proposal": "Atualizar a regra local de contexto.", "ttl_minutes": 15})
+	d, err := panel.Mutate(context.Background(), panelProgram(dir), db, dir, 1, Event{"action": "authorization_propose", "authorization_version": 0, "proposal": "Atualizar a regra local de contexto.", "ttl_minutes": 15})
 	if err != nil || d["authorization_version"] != int64(1) {
 		t.Fatal(err)
 	}
@@ -71,7 +72,7 @@ func TestPanelAuthorizedResume(t *testing.T) {
 		}
 		return nil
 	})
-	d, err = panelDetails(db, dir, 1)
+	d, err = panel.Details(db, dir, 1)
 	if err != nil || d["status"] != "pending" || d["history_reviewed"] != true {
 		t.Fatal(err, d["status"])
 	}
@@ -105,12 +106,12 @@ func TestPanelBlockedResume(t *testing.T) {
 		}
 		return nil
 	})
-	d, err := panelDetails(db, dir, 1)
+	d, err := panel.Details(db, dir, 1)
 	if err != nil || d["status"] != "needs_review" || d["history_reviewed"] != false {
 		t.Fatal(err)
 	}
 	panelDo(t, db, func(tx *sql.Tx) error { return review.Record(tx, 1, 1, "provider:unavailable") })
-	d, err = panelMutate(context.Background(), db, dir, 1, Event{"action": "resume", "version": 0, "reviewed": true})
+	d, err = panel.Mutate(context.Background(), panelProgram(dir), db, dir, 1, Event{"action": "resume", "version": 0, "reviewed": true})
 	if err != nil || d["status"] != "pending" {
 		t.Fatal(err)
 	}
@@ -120,20 +121,20 @@ func TestPanelBlockedResume(t *testing.T) {
 		}
 		return review.Record(tx, 1, 2, "provider:unavailable")
 	})
-	if _, err = panelMutate(context.Background(), db, dir, 1, Event{"action": "resume", "version": 1, "reviewed": true}); err == nil {
+	if _, err = panel.Mutate(context.Background(), panelProgram(dir), db, dir, 1, Event{"action": "resume", "version": 1, "reviewed": true}); err == nil {
 		t.Fatal("falha repetida foi aceita")
 	}
-	d, err = panelMutate(context.Background(), db, dir, 1, Event{"action": "record_resolution", "version": 1, "resolution_evidence": map[string]any{"change": "O serviço foi restaurado", "observed": "Conexão confirmada pelo painel"}})
+	d, err = panel.Mutate(context.Background(), panelProgram(dir), db, dir, 1, Event{"action": "record_resolution", "version": 1, "resolution_evidence": map[string]any{"change": "O serviço foi restaurado", "observed": "Conexão confirmada pelo painel"}})
 	if err != nil || d["can_resume"] != true || d["status"] != "needs_review" {
 		t.Fatal(err)
 	}
-	if _, err = panelMutate(context.Background(), db, dir, 1, Event{"action": "resume", "version": 1, "reviewed": true}); err == nil {
+	if _, err = panel.Mutate(context.Background(), panelProgram(dir), db, dir, 1, Event{"action": "resume", "version": 1, "reviewed": true}); err == nil {
 		t.Fatal("versão obsoleta")
 	}
 }
 func TestPanelSecurity(t *testing.T) {
 	db, root, _ := panelFixture(t)
-	h := panelHandler(root, db, 8765)
+	h := panel.Handler(panelProgram(root), root, db, 8765)
 	url := "http://127.0.0.1:8765"
 	var c *http.Cookie
 	for _, path := range []string{"/", "/api/state", "/api/jobs/1", "/api/jobs/1/review"} {
@@ -235,7 +236,7 @@ func TestPanelLegacyMPIM(t *testing.T) {
 	if err := review.VerifyOwner(context.Background(), db, 1, call); err != nil {
 		t.Fatal(err)
 	}
-	d, err := panelDetails(db, dir, 1)
+	d, err := panel.Details(db, dir, 1)
 	if err != nil || d["user_dm_access"] != true || d["authorization_can_propose"] != true {
 		t.Fatal("MPIM não reconhecida", err)
 	}
@@ -243,7 +244,7 @@ func TestPanelLegacyMPIM(t *testing.T) {
 
 func TestPanelMissingJob(t *testing.T) {
 	db, dir, _ := panelFixture(t)
-	h := panelHandler(dir, db, 8765)
+	h := panel.Handler(panelProgram(dir), dir, db, 8765)
 	for _, suffix := range []string{"", "/review"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost:8765/api/jobs/999"+suffix, nil))
@@ -272,7 +273,7 @@ func TestConfigNotice(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			_, err := panelMutate(ctx, db, dir, 1, Event{"action": "authorization_propose", "authorization_version": 0, "proposal": proposal, "ttl_minutes": 15})
+			_, err := panel.Mutate(ctx, panelProgram(dir), db, dir, 1, Event{"action": "authorization_propose", "authorization_version": 0, "proposal": proposal, "ttl_minutes": 15})
 			if mode == "rollback" {
 				var count int
 				if err == nil || db.QueryRow("SELECT count(*) FROM task_authorizations").Scan(&count) != nil || count != 0 {
@@ -288,10 +289,10 @@ func TestConfigNotice(t *testing.T) {
 			case "expired":
 				_, err = db.Exec("UPDATE task_authorizations SET expires_at=1")
 			case "denied":
-				_, err = panelMutate(ctx, db, dir, 1, Event{"action": "authorization_deny", "authorization_id": 1, "authorization_version": 1})
+				_, err = panel.Mutate(ctx, panelProgram(dir), db, dir, 1, Event{"action": "authorization_deny", "authorization_id": 1, "authorization_version": 1})
 			case "superseded":
 				aid = 2
-				_, err = panelMutate(ctx, db, dir, 1, Event{"action": "authorization_propose", "authorization_version": 1, "proposal": proposal, "ttl_minutes": 5})
+				_, err = panel.Mutate(ctx, panelProgram(dir), db, dir, 1, Event{"action": "authorization_propose", "authorization_version": 1, "proposal": proposal, "ttl_minutes": 5})
 			}
 			if err != nil {
 				t.Fatal(err)

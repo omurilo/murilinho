@@ -14,11 +14,10 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/panel"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
-
-const maxWorkers = 1<<31 - 1
 
 var parallelCmd = regexp.MustCompile("^paralelo +[+-]?[0-9]+$")
 var steerCmd = regexp.MustCompile("^steering( (status|on|off|[0-9]{1,3}))?$")
@@ -112,7 +111,7 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 	}
 	if keyType == "parallel" {
 		v, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(text, "paralelo ")))
-		if err != nil || v < 1 || v > maxWorkers {
+		if err != nil || v < 1 || v > panel.MaxWorkers {
 			return "Use um número inteiro positivo, como paralelo 8.", nil
 		}
 		_, err = tx.Exec("INSERT OR REPLACE INTO config VALUES('workers',?)", v)

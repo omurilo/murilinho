@@ -22,6 +22,7 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
 	"murilinho/internal/event"
+	"murilinho/internal/panel"
 	"murilinho/internal/reminder"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -212,19 +213,19 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 	if _, err := keepCredentials(r.Root); err != nil {
 		fmt.Fprintf(os.Stderr, "%s pasta de credenciais: %s\n", time.Now().Format(time.RFC3339), base.SafeText(err.Error(), 200))
 	}
-	panel := l
+	door := l
 	routine("painel", time.Second, func() error {
-		if panel == nil {
+		if door == nil {
 			again, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
 			if err != nil {
 				return err
 			}
-			panel = again
+			door = again
 		}
-		on := panel
-		panel = nil
+		on := door
+		door = nil
 		defer on.Close()
-		return servePanel(front, r.Root, r.DB, on)
+		return panel.Serve(front, panelProgram(r.Root), r.Root, r.DB, on)
 	})
 	routine("fila", 500*time.Millisecond, r.intake)
 	routine("lembretes", 5*time.Second, func() error { return reminder.Fire(front, r.DB, time.Now(), topicModel) })

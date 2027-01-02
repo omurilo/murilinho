@@ -23,7 +23,7 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 | --- | --- |
 | `cmd/murilinho` | O começo do programa, só uma chamada |
 | `internal/app` | O controlador em Go, com os testes ao lado de cada arquivo |
-| `internal/app/web` | A tela do painel |
+| `internal/panel` | O painel: a página (`web/monitor.html`), a API dela e as regras de cada mudança feita por ali |
 | `internal/app/assets` | A persona que vai dentro do executável |
 | `internal/escuta` | O Escuta: gravação, sessões cifradas, Google Drive e a tela do Linux |
 | `internal/engine` | Os motores: protocolo do Codex e do Claude Code, subagentes, cota e lista de modelos. Não conhece Slack, fila nem banco |
@@ -63,7 +63,7 @@ Cada área vai para um pacote próprio em `internal`, uma por vez. `internal/app
 | Revisão e retomada | `internal/review`: `review.go` (conferências e decisões do painel), `renew.go` (aprovação vencida), `timelimit.go` (tempo esgotado). No programa: `renew.go`, `observe.go` (avisos) |
 | Mensagens e arquivos | `message.go`, `files.go`, `work.go` |
 | Trabalhos e especialistas | `internal/works`: `specialist.go` (definições), `prompt.go` (instruções), `work.go` (estado no banco), `desk.go` (ferramentas e provas), `line.go`, `command.go`. No programa: `specialist_run.go`, `panel_work.go` |
-| Painel e acesso remoto | `panel.go`, `panel_work.go`, `panel_metrics.go`, `panel_admin.go`, `panel_review.go`, `web/monitor.html`, `observe.go`, `report.go`. Atividade: `internal/activity`, com `record.go` (gravação), `page.go` (consulta), `activity.go` (máscara e títulos) e `label.go` (nomes para o Slack). Acesso remoto: `internal/remote`, com `remote.go` (túnel e comandos) e `gate.go` (senha e endereços liberados), e `tunnel.go` no programa |
+| Painel e acesso remoto | `internal/panel`: `panel.go` (rotas, estado e detalhes), `works.go`, `metrics.go`, `admin.go`, `decide.go` e `web/monitor.html`. No programa: `panel.go`, `observe.go`, `report.go`. Atividade: `internal/activity`, com `record.go` (gravação), `page.go` (consulta), `activity.go` (máscara e títulos) e `label.go` (nomes para o Slack). Acesso remoto: `internal/remote`, com `remote.go` (túnel e comandos) e `gate.go` (senha e endereços liberados), e `tunnel.go` no programa |
 | Escuta | `internal/escuta`: `cli.go` (comandos), `record.go` (gravação), `store.go` (sessões e chaves), `drive.go`, `window.go` e `web/window.html` (app do Linux), `listener.go` (instalação no Linux), `install.go` (instalação no Mac). `escuta/`: app do Mac, transcritor e janela do Linux |
 | Atualização e release | `internal/upgrade`: `updates.go` (canal, busca e pedido), `install.go` (troca do executável e volta). `internal/release`. No programa: `upgrade.go`, `handover.go`. Fora do Go: `install/`, `scripts/` |
 

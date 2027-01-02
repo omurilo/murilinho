@@ -1,10 +1,14 @@
 package app
 
-import "testing"
+import (
+	"testing"
+
+	"murilinho/internal/panel"
+)
 
 // Recordings stay out of the panel.
 func TestRecordingPanel(t *testing.T) {
-	if panelRead.MatchString("/api/escuta") {
+	if panel.Reads.MatchString("/api/escuta") {
 		t.Error("the panel serves the sessions")
 	}
 }
