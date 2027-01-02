@@ -1,4 +1,4 @@
-package app
+package listen
 
 import (
 	"context"
@@ -12,14 +12,15 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/history"
 	"murilinho/internal/slack"
 )
 
 // Never advance a watermark past an unread page, even when a response is newest-first.
-func (w *slackWatcher) pages(ctx context.Context, identity, method, key string, p Event, limit int) ([]Event, error) {
+func (w *Watcher) pages(ctx context.Context, identity, method, key string, p Event, limit int) ([]Event, error) {
 	var rows []Event
 	for i := 0; i < limit; i++ {
-		r, err := w.api(ctx, identity, method, p)
+		r, err := w.API(ctx, identity, method, p)
 		if err != nil {
 			return nil, err
 		}
@@ -33,7 +34,7 @@ func (w *slackWatcher) pages(ctx context.Context, identity, method, key string, 
 			if len(page) == 0 {
 				break
 			}
-			slackSort(page)
+			history.Sort(page)
 			if method == "conversations.replies" {
 				latest := page[len(page)-1].Str("ts")
 				if slack.Time(latest) <= slack.Time(p["oldest"]) {
@@ -57,7 +58,7 @@ func (w *slackWatcher) pages(ctx context.Context, identity, method, key string, 
 	}
 	return nil, &slack.Problem{Code: "incomplete_history"}
 }
-func (w *slackWatcher) messages(ctx context.Context, identity, ch, thread, since string) ([]Event, error) {
+func (w *Watcher) messages(ctx context.Context, identity, ch, thread, since string) ([]Event, error) {
 	p := Event{"channel": ch, "oldest": since, "inclusive": false, "limit": 100}
 	method := "conversations.history"
 	if thread != "" {
@@ -68,7 +69,7 @@ func (w *slackWatcher) messages(ctx context.Context, identity, ch, thread, since
 	if err != nil {
 		return nil, err
 	}
-	slackSort(rows)
+	history.Sort(rows)
 	return slices.DeleteFunc(rows, func(m Event) bool { return m.Str("ts") == thread || slack.Time(m["ts"]) <= slack.Time(since) }), nil
 }
 func watchTransient(err error) error {
@@ -78,7 +79,7 @@ func watchTransient(err error) error {
 	}
 	return nil
 }
-func (w *slackWatcher) direct(ctx context.Context, identity, ch string, last *string) error {
+func (w *Watcher) direct(ctx context.Context, identity, ch string, last *string) error {
 	if ch == "" {
 		return nil
 	}
@@ -87,19 +88,19 @@ func (w *slackWatcher) direct(ctx context.Context, identity, ch string, last *st
 		return watchTransient(err)
 	}
 	for _, m := range rows {
-		if err = w.emit(watchEvent(m, ch, "", "request")); err != nil {
+		if err = w.Emit(watchEvent(m, ch, "", "request")); err != nil {
 			return err
 		}
 		*last = m.Str("ts")
 	}
 	return nil
 }
-func (w *slackWatcher) parents(ctx context.Context, ch string, deep bool) ([]Event, error) {
+func (w *Watcher) parents(ctx context.Context, ch string, deep bool) ([]Event, error) {
 	p := Event{"channel": ch, "limit": 100}
 	var rows []Event
 	cutoff := float64(time.Now().Add(-48 * time.Hour).Unix())
 	for page := 0; page < 10; page++ {
-		r, err := w.api(ctx, "bot_token", "conversations.history", p)
+		r, err := w.API(ctx, "bot_token", "conversations.history", p)
 		if err != nil {
 			return nil, err
 		}
@@ -113,7 +114,7 @@ func (w *slackWatcher) parents(ctx context.Context, ch string, deep bool) ([]Eve
 	}
 	return rows, nil
 }
-func (w *slackWatcher) replies(ctx context.Context, ch string, deep bool, since string, bt Event) error {
+func (w *Watcher) replies(ctx context.Context, ch string, deep bool, since string, bt Event) error {
 	parents, err := w.parents(ctx, ch, deep)
 	if err != nil {
 		return err
@@ -143,7 +144,7 @@ func (w *slackWatcher) replies(ctx context.Context, ch string, deep bool, since 
 			continue
 		}
 		for _, m := range msgs {
-			if err = w.emit(watchEvent(m, ch, ts, "request")); err != nil {
+			if err = w.Emit(watchEvent(m, ch, ts, "request")); err != nil {
 				return err
 			}
 			bt[ts] = m.Str("ts")
@@ -156,7 +157,7 @@ func (w *slackWatcher) replies(ctx context.Context, ch string, deep bool, since 
 	}
 	return nil
 }
-func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
+func (w *Watcher) threads(ctx context.Context, deep bool) error {
 	if err := watchTransient(w.replies(ctx, event.BotDM, deep, w.baseline, base.Map(w.state["bt"]))); err != nil {
 		return err
 	}
@@ -190,7 +191,7 @@ func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
 			e := watchEvent(m, ch, ts, "request")
 			if e != nil && !event.Mention.MatchString(m.Str("text")) {
 				e["via"] = "bot_thread"
-				if err = w.emit(e); err != nil {
+				if err = w.Emit(e); err != nil {
 					return err
 				}
 			}
@@ -200,7 +201,7 @@ func (w *slackWatcher) threads(ctx context.Context, deep bool) error {
 	}
 	return nil
 }
-func (w *slackWatcher) search(ctx context.Context, target string) error {
+func (w *Watcher) search(ctx context.Context, target string) error {
 	var seen []string
 	switch data := w.state["mseen"].(type) {
 	case []string:
@@ -215,7 +216,7 @@ func (w *slackWatcher) search(ctx context.Context, target string) error {
 	mt := base.Map(w.state["mt"])
 	var matches []Event
 	for page := 1; page <= 20; page++ {
-		r, err := w.api(ctx, "token", "search.messages", Event{"query": "<@" + target + ">", "sort": "timestamp", "sort_dir": "desc", "count": 50, "page": page})
+		r, err := w.API(ctx, "token", "search.messages", Event{"query": "<@" + target + ">", "sort": "timestamp", "sort_dir": "desc", "count": 50, "page": page})
 		if err != nil {
 			return watchTransient(err)
 		}
@@ -238,7 +239,7 @@ func (w *slackWatcher) search(ctx context.Context, target string) error {
 			break
 		}
 	}
-	slackSort(matches)
+	history.Sort(matches)
 	for _, m := range matches {
 		c := base.Map(m["channel"])
 		ch := c.Str("id")
@@ -248,7 +249,7 @@ func (w *slackWatcher) search(ctx context.Context, target string) error {
 		if target == event.BotUser {
 			key = "bot:" + key
 			if m.Str("user") == event.Owner || slack.Time(m["ts"]) > slack.Time(w.state["bm_since"]) {
-				e = watchMention(m, ch, personal)
+				e = Mention(m, ch, personal)
 			}
 			if e != nil && e.Str("kind") == "request" && mt[event.Conversation(e)] == nil {
 				mt[event.Conversation(e)] = Event{"last": m.Str("ts"), "act": slack.Time(m["ts"])}
@@ -258,7 +259,7 @@ func (w *slackWatcher) search(ctx context.Context, target string) error {
 		}
 		if e != nil {
 			e["channel_name"] = c.Str("name")
-			if err := w.emit(e); err != nil {
+			if err := w.Emit(e); err != nil {
 				return err
 			}
 		}
@@ -271,8 +272,8 @@ func (w *slackWatcher) search(ctx context.Context, target string) error {
 // missed finds the owner's replies in threads too old for the parent listing.
 // They reach the bot only by socket, so one sent while it was down was lost.
 // Search only points at the thread: the message itself is read from Slack.
-func (w *slackWatcher) missed(ctx context.Context) error {
-	if w.db == nil {
+func (w *Watcher) missed(ctx context.Context) error {
+	if w.DB == nil {
 		return nil
 	}
 	// Search indexes with some delay, hence the overlap. The queue tells what is known.
@@ -280,7 +281,7 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 	last := slack.Time(w.state["own"])
 	threads := map[string]float64{}
 	for page := 1; page <= 10; page++ {
-		r, err := w.api(ctx, "token", "search.messages", Event{"query": "from:<@" + event.Owner + ">", "sort": "timestamp", "sort_dir": "desc", "count": 100, "page": page})
+		r, err := w.API(ctx, "token", "search.messages", Event{"query": "from:<@" + event.Owner + ">", "sort": "timestamp", "sort_dir": "desc", "count": 100, "page": page})
 		if err != nil {
 			return err
 		}
@@ -337,9 +338,9 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 			}
 		}
 	}
-	slackSort(found)
+	history.Sort(found)
 	for _, e := range found {
-		if err := w.emit(e); err != nil {
+		if err := w.Emit(e); err != nil {
 			return err
 		}
 	}
@@ -347,12 +348,12 @@ func (w *slackWatcher) missed(ctx context.Context) error {
 	return nil
 }
 
-func (w *slackWatcher) known(e Event) (bool, error) {
+func (w *Watcher) known(e Event) (bool, error) {
 	var n int
-	err := w.db.QueryRow("SELECT count(*) FROM jobs WHERE event_key=?", event.Key(e)).Scan(&n)
+	err := w.DB.QueryRow("SELECT count(*) FROM jobs WHERE event_key=?", event.Key(e)).Scan(&n)
 	return n > 0, err
 }
-func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
+func (w *Watcher) otherDM(ctx context.Context, refresh bool) error {
 	if refresh || len(w.ids) == 0 {
 		list, err := w.pages(ctx, "token", "conversations.list", "channels", Event{"types": "im,mpim", "limit": 200, "exclude_archived": true}, 20)
 		if err != nil && watchTransient(err) != nil {
@@ -365,7 +366,7 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 					ids = append(ids, c.Str("id"))
 				}
 			}
-			if err = base.Save(filepath.Join(w.root, "dm_ids.txt"), strings.Join(ids, " ")); err != nil {
+			if err = base.Save(filepath.Join(w.Root, "dm_ids.txt"), strings.Join(ids, " ")); err != nil {
 				return err
 			}
 			w.ids = ids
@@ -414,7 +415,7 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 		for _, m := range msgs {
 			var e Event
 			if m.Str("user") == event.Owner {
-				e = watchMention(m, cid, true)
+				e = Mention(m, cid, true)
 			} else if event.Mention.MatchString(m.Str("text")) {
 				// The owner is in this DM and sees the mention, so the bot acts on it.
 				if e = watchEvent(m, cid, event.Thread(m), "bot_mention"); e != nil {
@@ -424,7 +425,7 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 			} else {
 				e = watchEvent(m, cid, "", "incoming")
 			}
-			if err = w.emit(e); err != nil {
+			if err = w.Emit(e); err != nil {
 				return err
 			}
 			item["last"] = m.Str("ts")
@@ -433,7 +434,7 @@ func (w *slackWatcher) otherDM(ctx context.Context, refresh bool) error {
 	}
 	return nil
 }
-func (w *slackWatcher) poll(ctx context.Context, cycle int) error {
+func (w *Watcher) poll(ctx context.Context, cycle int) error {
 	if err := w.direct(ctx, "bot_token", event.BotDM, &w.botLast); err != nil {
 		return err
 	}

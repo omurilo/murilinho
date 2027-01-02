@@ -1,4 +1,4 @@
-package app
+package history
 
 import (
 	"context"
@@ -46,48 +46,9 @@ func TestSlackPersonalDM(t *testing.T) {
 		return nil, nil
 	}
 	e := Event{"kind": "request", "user": event.Owner, "channel": "DPERSONAL", "ts": "10.1"}
-	rows, err := slackHistory(context.Background(), api, e, "")
+	rows, err := Around(context.Background(), api, e, "")
 	if err != nil || len(rows) != 2 || rows[0].Str("text") != "antes" || e.Str("_context_access") != "user" || e.Str("_context_last_ts") != "10.1" || !e.Has("attachments") || base.Map(e["_dm_context_next"]).Str("cursor") != "proxima" {
 		t.Fatal(rows, e, err)
-	}
-}
-func TestSlackGroupDMThread(t *testing.T) {
-	msg := Event{"user": event.Owner, "text": "<@" + event.BotUser + "> contexto", "ts": "31.1", "thread_ts": "2.0"}
-	e := watchMention(msg, "GGROUP", true)
-	if !event.Personal(e) {
-		t.Fatal(e)
-	}
-	calls := 0
-	api := func(ctx context.Context, who, method string, p map[string]any) (Event, error) {
-		calls++
-		switch calls {
-		case 1:
-			if who != "bot_token" || method != "conversations.replies" || p["ts"] != "2.0" || p["oldest"] != "31.1" {
-				t.Fatal(method, p)
-			}
-			return Event{"error": "channel_not_found"}, errors.New("sem acesso")
-		case 2:
-			return Event{"channel": Event{"id": "GGROUP", "is_mpim": true}}, nil
-		case 3:
-			return Event{"members": []any{event.Owner}}, nil
-		case 4:
-			if who != "token" || p["limit"] != 2 {
-				t.Fatal(who, p)
-			}
-			return Event{"messages": []Event{{"ts": "2.0"}, msg}}, nil
-		case 5:
-			if who != "token" || p["limit"] != 6 {
-				t.Fatal(who, p)
-			}
-			return Event{"messages": []Event{{"ts": "28.0", "text": "recente"}}, "has_more": true}, nil
-		default:
-			t.Fatal("leitura extra")
-		}
-		return nil, nil
-	}
-	rows, err := slackHistory(context.Background(), api, e, "")
-	if err != nil || len(rows) != 1 || calls != 5 || !e.Has("_dm_context_next") {
-		t.Fatal(err, calls, e)
 	}
 }
 func TestSlackUnverifiedDM(t *testing.T) {
@@ -110,7 +71,7 @@ func TestSlackUnverifiedDM(t *testing.T) {
 				return Event{"error": "not_in_channel"}, errors.New("sem acesso")
 			}
 		}
-		_, err := slackHistory(context.Background(), api, Event{"kind": tc.kind, "user": tc.user, "channel": "DPERSONAL", "ts": "12.0"}, "")
+		_, err := Around(context.Background(), api, Event{"kind": tc.kind, "user": tc.user, "channel": "DPERSONAL", "ts": "12.0"}, "")
 		if err == nil || calls != tc.expected {
 			t.Fatal(tc, calls, err)
 		}
@@ -132,7 +93,7 @@ func TestSlackBoundedThread(t *testing.T) {
 		return Event{"messages": []Event{{"user": event.Owner, "ts": "4", "files": []any{Event{"title": "documento"}}}}}, nil
 	}
 	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "4", "thread_ts": "1"}
-	rows, err := slackHistory(context.Background(), api, e, "2")
+	rows, err := Around(context.Background(), api, e, "2")
 	if err != nil || called != 2 || len(rows) != 1 || len([]rune(rows[0].Str("text"))) != 4000 || !e.Has("files") {
 		t.Fatal(err, called, len(rows))
 	}
@@ -158,7 +119,7 @@ func TestSlackGuestDMContext(t *testing.T) {
 		return Event{"messages": []Event{{"user": "UOTHER", "ts": "1000299.0", "text": "Fala"}, {"user": "UOTHER", "ts": "1000300.0", "text": "Safe, valeu"}}}, nil
 	}
 	e := Event{"kind": "bot_dm", "user": "UOTHER", "channel": "DOTHER", "ts": "1000300.0", "thread_ts": "1000299.0"}
-	rows, err := slackHistory(context.Background(), api, e, "")
+	rows, err := Around(context.Background(), api, e, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +131,7 @@ func TestSlackGuestDMContext(t *testing.T) {
 		t.Fatal(got)
 	}
 	fail = true
-	rows, err = slackHistory(context.Background(), api, e, "")
+	rows, err = Around(context.Background(), api, e, "")
 	if err != nil || len(rows) != 2 || !rows[0].Has("note") {
 		t.Fatal(rows, err)
 	}
@@ -184,7 +145,7 @@ func TestSlackGuestMentionStaysInThread(t *testing.T) {
 		}
 		return Event{"messages": []Event{{"user": event.BotUser, "ts": "1.0", "text": "aviso"}, {"user": "UOTHER", "ts": "2.0"}}}, nil
 	}
-	rows, err := slackHistory(context.Background(), api, Event{"kind": "bot_mention", "user": "UOTHER", "channel": "C1", "ts": "2.0", "thread_ts": "1.0"}, "")
+	rows, err := Around(context.Background(), api, Event{"kind": "bot_mention", "user": "UOTHER", "channel": "C1", "ts": "2.0", "thread_ts": "1.0"}, "")
 	if err != nil || len(rows) != 1 || rows[0].Str("author") != "você" {
 		t.Fatal(rows, err)
 	}

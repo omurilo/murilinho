@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"runtime/debug"
 	"time"
 
 	"murilinho/internal/base"
@@ -24,21 +23,6 @@ const (
 
 // errRoutineDone ends a routine that runs only once.
 var errRoutineDone = errors.New("rotina concluída")
-
-// guarded turns a panic into an error. The stack goes to the private log, and
-// it holds only code addresses.
-func guarded(fn func() error) (err error) {
-	defer func() {
-		if p := recover(); p != nil {
-			err = fmt.Errorf("pânico %T", p)
-			if re, ok := p.(interface{ RuntimeError() }); ok {
-				err = fmt.Errorf("pânico: %v", re)
-			}
-			fmt.Fprintf(os.Stderr, "%s %v\n%s\n", time.Now().Format(time.RFC3339), err, debug.Stack())
-		}
-	}()
-	return fn()
-}
 
 func routineLog(name, msg string) {
 	fmt.Fprintf(os.Stderr, "%s rotina %s: %s\n", time.Now().Format(time.RFC3339), name, base.SafeText(msg, 300))
@@ -58,7 +42,7 @@ func (r Runtime) keep(ctx context.Context, name string, delay time.Duration, fn 
 	fails := 0
 	for ctx.Err() == nil {
 		began := time.Now()
-		err := guarded(fn)
+		err := base.Guarded(fn)
 		if time.Since(began) > 10*time.Minute {
 			fails = 0 // it worked for a while, so this is a new failure
 		}
@@ -73,7 +57,7 @@ func (r Runtime) keep(ctx context.Context, name string, delay time.Duration, fn 
 				routineLog(name, fmt.Sprintf("falha %d seguida: %v", fails, err))
 			}
 			if fails == routineAlarm {
-				if err := guarded(func() error { return routineAlert(r.DB, name) }); err != nil {
+				if err := base.Guarded(func() error { return routineAlert(r.DB, name) }); err != nil {
 					routineLog(name, "aviso não registrado")
 				}
 			}
@@ -122,7 +106,7 @@ func within(tx *sql.Tx, fn func() error) error {
 	if _, err := tx.Exec("SAVEPOINT item"); err != nil {
 		return err
 	}
-	err := guarded(fn)
+	err := base.Guarded(fn)
 	if err != nil {
 		if _, e := tx.Exec("ROLLBACK TO item"); e != nil {
 			return errors.Join(errItemLost, err, e)

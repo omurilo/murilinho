@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/history"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -52,7 +53,7 @@ func watchTarget(e Event, kind, raw string) (string, string) {
 	if kind == "dm" {
 		return ch, ""
 	}
-	if !menuStamp.MatchString(root) {
+	if !slack.FullTS.MatchString(root) {
 		return "", ""
 	}
 	return ch, root
@@ -100,7 +101,7 @@ func conversationCommand(tx *sql.Tx, id int64, e Event, text string) (string, er
 }
 
 func registerConversation(tx *sql.Tx, id int64, e Event, ch, root string) (string, error) {
-	if !menuStamp.MatchString(event.Thread(e)) || !menuStamp.MatchString(e.Str("ts")) {
+	if !slack.FullTS.MatchString(event.Thread(e)) || !slack.FullTS.MatchString(e.Str("ts")) {
 		return "Envie o pedido na DM do bot.", nil
 	}
 	now := store.Now()
@@ -123,7 +124,7 @@ func registerConversation(tx *sql.Tx, id int64, e Event, ch, root string) (strin
 // Read an entire interval before advancing the cursor. History is newest
 // first and replies oldest first. Keep only timestamps, never message text.
 func conversationBatch(ctx context.Context, api slack.Request, ch, root, seen string) (string, string, int, string) {
-	reader := slackReader{api: api}
+	reader := history.Reader{API: api}
 	e := Event{"channel": ch, "user": event.Owner, "kind": "request"}
 	// An MPIM can have a C or G ID. User access still requires the
 	// conversation type and membership checks in slackReader.read.
@@ -139,20 +140,20 @@ func conversationBatch(ctx context.Context, api slack.Request, ch, root, seen st
 			verifyErr = err
 			return page, err
 		}
-		if !slackVerifyDM(ctx, verify, ch) {
+		if !history.VerifyDM(ctx, verify, ch) {
 			if verifyErr != nil && (slack.Unanswered(verifyErr) || errors.Is(verifyErr, slack.ErrOffline)) {
 				return seen, "", 0, "unavailable"
 			}
 			return seen, "", 0, "unverified_dm"
 		}
-		reader.asUser = true
+		reader.AsUser = true
 		method = "conversations.history"
 		delete(p, "ts")
 	}
 	newest, first := seen, ""
 	unique := map[string]bool{}
 	for i := 0; i < 20; i++ {
-		page, err := reader.read(ctx, e, method, p)
+		page, err := reader.Read(ctx, e, method, p)
 		if err != nil {
 			code := page.Str("error")
 			if code == "" {
@@ -162,7 +163,7 @@ func conversationBatch(ctx context.Context, api slack.Request, ch, root, seen st
 		}
 		for _, msg := range base.Items(page["messages"]) {
 			ts := msg.Str("ts")
-			if !menuStamp.MatchString(ts) || ts <= seen || ts == root {
+			if !slack.FullTS.MatchString(ts) || ts <= seen || ts == root {
 				continue
 			}
 			if ts > newest {
@@ -183,7 +184,7 @@ func conversationBatch(ctx context.Context, api slack.Request, ch, root, seen st
 		if cursor == "" && page["has_more"] == true && len(base.Items(page["messages"])) > 0 {
 			rows := base.Items(page["messages"])
 			boundary := rows[len(rows)-1].Str("ts")
-			if !menuStamp.MatchString(boundary) {
+			if !slack.FullTS.MatchString(boundary) {
 				break
 			}
 			field := "oldest"

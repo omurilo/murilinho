@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/listen"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -184,13 +185,12 @@ func TestDMMenuClick(t *testing.T) {
 			t.Fatal("tampered", key)
 		}
 	}
-	w := slackWatcher{root: dir}
 	if _, err = db.Exec("INSERT OR REPLACE INTO config VALUES('offset','0')"); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		w.recent = nil
-		if err = w.emit(menuClick(ctx, db, picked)); err != nil {
+		// A new listener does not remember the click: the queue has to.
+		if err = (&listen.Watcher{Root: dir}).Emit(menuClick(ctx, db, picked)); err != nil {
 			t.Fatal(err)
 		}
 	}

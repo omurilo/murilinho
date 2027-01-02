@@ -20,6 +20,7 @@ import (
 	"murilinho/internal/escuta"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/history"
 	"murilinho/internal/panel"
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
@@ -348,7 +349,7 @@ func cli(args []string) error {
 		if err = validateIdentity(ctx, root, db); err != nil {
 			return err
 		}
-		r := Runtime{Root: root, DB: db, History: readHistory(s), Execute: engine.Run, Reset: engine.CodexReset}
+		r := Runtime{Root: root, DB: db, History: history.Loader(s), Execute: engine.Run, Reset: engine.CodexReset}
 		err := r.serve(ctx, true)
 		var u *upgrade.Replacement
 		if errors.As(err, &u) {

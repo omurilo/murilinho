@@ -1,4 +1,4 @@
-package app
+package listen
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 // reconnect at once and slow down only when it keeps failing.
 const socketRetry = time.Second
 
-func (w *slackWatcher) sockets(ctx context.Context, failures chan<- error) {
+func (w *Watcher) sockets(ctx context.Context, failures chan<- error) {
 	if event.Team == "" || event.AppID == "" {
 		return
 	}
@@ -25,7 +25,7 @@ func (w *slackWatcher) sockets(ctx context.Context, failures chan<- error) {
 	floor := max(slack.Time(w.baseline), float64(started.Unix()))
 	wait := socketRetry
 	for ctx.Err() == nil {
-		r, err := w.api(ctx, "app_token", "apps.connections.open", nil)
+		r, err := w.API(ctx, "app_token", "apps.connections.open", nil)
 		if err == nil {
 			u, err := url.Parse(r.Str("url"))
 			if err == nil && u.Scheme == "wss" && u.User == nil && (strings.HasSuffix(u.Hostname(), ".slack.com") || strings.HasSuffix(u.Hostname(), ".slack-msgs.com")) {
@@ -56,7 +56,7 @@ func (w *slackWatcher) sockets(ctx context.Context, failures chan<- error) {
 		wait = min(2*wait, time.Minute)
 	}
 }
-func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor float64) error {
+func (w *Watcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor float64) error {
 	defer ws.Close()
 	stop := context.AfterFunc(ctx, func() { _ = ws.Close() })
 	defer stop()
@@ -83,25 +83,15 @@ func (w *slackWatcher) socketLoop(ctx context.Context, ws *websocket.Conn, floor
 			continue
 		}
 		if envelope.Str("type") == "interactive" {
-			payload := base.Map(envelope["payload"])
-			if payload.Str("type") == "message_action" {
-				w.messageShortcut(ctx, payload, socketApp)
-			} else if decisionButton(payload) {
-				w.decide(ctx, payload)
-			} else if w.agentAction(ctx, payload) { /* already handled */
-			} else if e := menuClick(ctx, w.db, payload); e != nil {
-				if err := w.emit(e); err != nil {
-					return err
-				}
-			} else if ok, link := parallelClick(ctx, w.db, payload); ok {
-				go dismissQuestion(ctx, link)
+			if err := w.Program.Interactive(ctx, base.Map(envelope["payload"]), socketApp, w.Emit); err != nil {
+				return err
 			}
 		}
 		if envelope.Str("type") == "events_api" {
-			w.agentEvent(ctx, base.Map(envelope["payload"]))
-			e := watchSocketEvent(base.Map(envelope["payload"]))
+			w.Program.AppEvent(ctx, base.Map(envelope["payload"]))
+			e := SocketEvent(base.Map(envelope["payload"]), w.Program.Enrich)
 			if e != nil && slack.Time(e["ts"]) >= floor {
-				if err := w.emit(e); err != nil {
+				if err := w.Emit(e); err != nil {
 					return err
 				}
 			}

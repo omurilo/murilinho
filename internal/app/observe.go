@@ -16,6 +16,7 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/listen"
 	"murilinho/internal/remote"
 	"murilinho/internal/review"
 	"murilinho/internal/rules"
@@ -283,6 +284,6 @@ func (r Runtime) mark(ctx context.Context, s slack.Client, e Event, warning bool
 			_, _ = s.Call(ctx, "reactions.remove", Event{"channel": e.Str("channel"), "timestamp": e.Str("ts"), "name": prev})
 		}
 	}
-	_ = slackReaction(ctx, s.Do, e, name)
+	_ = listen.React(ctx, s.Do, e, name)
 	_, _ = s.Call(ctx, "assistant.threads.setStatus", Event{"channel_id": e.Str("channel"), "thread_ts": event.Thread(e), "status": ""})
 }

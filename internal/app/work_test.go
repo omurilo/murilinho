@@ -1,15 +1,13 @@
 package app
 
 import (
-	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
-	"murilinho/internal/slack"
+	"murilinho/internal/listen"
 )
 
 const workTest = "C0TRABALHO1"
@@ -43,15 +41,15 @@ func TestWorkChannelDecisions(t *testing.T) {
 	defer func() { event.Team, event.AppID = oldTeam, oldApp }()
 	event.Team, event.AppID = "T1", "A1"
 	payload := Event{"team_id": "T1", "api_app_id": "A1", "event": m}
-	if e := watchSocketEvent(payload); e.Str("kind") != "request" {
+	if e := listen.SocketEvent(payload, nil); e.Str("kind") != "request" {
 		t.Fatal(e)
 	}
 	m["user"] = "UOUTRO"
-	if watchSocketEvent(payload) != nil {
+	if listen.SocketEvent(payload, nil) != nil {
 		t.Fatal("another member became the owner")
 	}
 	m["user"], m["channel"] = event.Owner, "C0OUTRO0001"
-	if watchSocketEvent(payload) != nil {
+	if listen.SocketEvent(payload, nil) != nil {
 		t.Fatal("wrong channel")
 	}
 }
@@ -96,46 +94,6 @@ func TestWorkCommand(t *testing.T) {
 	}
 	if send(said(event.BotDM, "canal <#C0TRABALHO1|trabalho>")); event.WorkChannel() != workTest {
 		t.Fatal("channel reference")
-	}
-}
-
-func TestWorkPolling(t *testing.T) {
-	useWork(t, "")
-	db, root, _ := panelFixture(t)
-	reply := slack.Stamp(time.Now().Add(3 * time.Second))
-	msg := slack.Stamp(time.Now().Add(2 * time.Second))
-	old := slack.Stamp(time.Now().Add(-time.Hour))
-	api := func(_ context.Context, who, method string, p map[string]any) (Event, error) {
-		if p["channel"] != workTest || who != "bot_token" {
-			t.Fatal(who, p)
-		}
-		if method == "conversations.replies" {
-			return Event{"messages": []Event{{"ts": reply, "thread_ts": old, "user": event.Owner, "text": "na thread"}, {"ts": reply + "1", "user": "UOUTRO", "text": "intruso"}}}, nil
-		}
-		return Event{"messages": []Event{{"ts": old, "user": event.Owner, "text": "antes da escolha", "latest_reply": reply}, {"ts": msg, "user": event.Owner, "text": "agora"}, {"ts": msg + "1", "user": "UOUTRO", "text": "intruso"}}}, nil
-	}
-	w, err := newSlackWatcher(root, api, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.db = db
-	if err = w.work(context.Background(), false); err != nil || len(w.recent) != 0 {
-		t.Fatal("read without a channel", err)
-	}
-	if _, err = db.Exec("INSERT INTO config VALUES('work_channel',?)", workTest); err != nil {
-		t.Fatal(err)
-	}
-	for range 2 {
-		if err = w.work(context.Background(), false); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := strings.Join(w.recent, " "); len(w.recent) != 2 || !strings.Contains(got, msg) || !strings.Contains(got, reply) {
-		t.Fatal(got)
-	}
-	var state string
-	if db.QueryRow("SELECT value FROM config WHERE key='work_channel_state'").Scan(&state) != nil || state != "ok" {
-		t.Fatal(state)
 	}
 }
 

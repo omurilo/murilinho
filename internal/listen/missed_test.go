@@ -1,4 +1,4 @@
-package app
+package listen
 
 import (
 	"context"
@@ -21,7 +21,7 @@ func TestMissedReplyInOldThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = initDB(db); err != nil {
+	if err = store.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
 	useWork(t, "")
@@ -60,11 +60,11 @@ func TestMissedReplyInOldThread(t *testing.T) {
 		t.Fatal(method)
 		return nil, nil
 	}
-	w, err := newSlackWatcher(root, api, time.Unix(500100, 0))
+	w, err := New(root, api, time.Unix(500100, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.db = db
+	w.DB = db
 	if _, err = db.Exec("INSERT INTO jobs(event_key,event,created,updated) VALUES(?,'{}',1,1)", "request:"+event.BotDM+":500110.000000"); err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestMissedKeepsCursorOnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if err = initDB(db); err != nil {
+	if err = store.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
 	api := func(ctx context.Context, who, method string, p map[string]any) (Event, error) {
@@ -103,11 +103,11 @@ func TestMissedKeepsCursorOnFailure(t *testing.T) {
 		}
 		return nil, &slack.Problem{Code: "internal_error"}
 	}
-	w, err := newSlackWatcher(root, api, time.Unix(500100, 0))
+	w, err := New(root, api, time.Unix(500100, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.db = db
+	w.DB = db
 	before := w.state.Str("own")
 	if err = w.missed(context.Background()); err == nil || w.state.Str("own") != before {
 		t.Fatal(err, w.state["own"])

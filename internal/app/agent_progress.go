@@ -12,10 +12,10 @@ import (
 	"murilinho/internal/works"
 )
 
-func (w *slackWatcher) stopAgent(m Event) {
+func (w *slackApp) stopAgent(m Event) {
 	ts := m.Str("thread_ts")
 	stamp := slack.Time(m["event_ts"])
-	if !menuStamp.MatchString(ts) || stamp < store.Now()-120 || stamp > store.Now()+30 {
+	if !slack.FullTS.MatchString(ts) || stamp < store.Now()-120 || stamp > store.Now()+30 {
 		return
 	}
 	_, _ = w.db.Exec(`INSERT OR IGNORE INTO agent_stops SELECT r.id,? FROM job_runs r JOIN jobs j ON j.id=r.job_id
@@ -67,7 +67,7 @@ func (r Runtime) agentCard(id, run int64, steps int, conversation, stage string)
 // One session per foreground DM thread. The durable stop request follows a
 // running worker across controller handover, even while it awaits approval.
 func (r Runtime) trackAgent(ctx context.Context, j Job, run int64, e Event, cancel context.CancelFunc) func() {
-	if !event.FromOwner(e) || e.Str("channel") != event.BotDM || j.Background || j.Parallel || !menuStamp.MatchString(event.Thread(e)) || event.AppID == "" {
+	if !event.FromOwner(e) || e.Str("channel") != event.BotDM || j.Background || j.Parallel || !slack.FullTS.MatchString(event.Thread(e)) || event.AppID == "" {
 		return func() {}
 	}
 	session := Event{"channel_id": event.BotDM, "thread_ts": event.Thread(e)}

@@ -135,7 +135,7 @@ func (r Runtime) checkPR(ctx context.Context, read func(context.Context, string)
 // notification commit together. Do not call a provider to poll Slack.
 func watchSelected(tx *sql.Tx, id int64, e Event) (string, error) {
 	source := obj(e["_selected"])
-	if !event.FromOwner(e) || e.Str("channel") != event.BotDM || !event.SlackID.MatchString(source.Str("channel")) || !menuStamp.MatchString(source.Str("thread_ts")) || !menuStamp.MatchString(event.Thread(e)) {
+	if !event.FromOwner(e) || e.Str("channel") != event.BotDM || !event.SlackID.MatchString(source.Str("channel")) || !slack.FullTS.MatchString(source.Str("thread_ts")) || !slack.FullTS.MatchString(event.Thread(e)) {
 		return "Selecione uma mensagem na conversa que deseja acompanhar.", nil
 	}
 	return registerConversation(tx, id, e, source.Str("channel"), source.Str("thread_ts"))
