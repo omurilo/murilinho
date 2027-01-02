@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -53,14 +54,14 @@ func TestAccessCommand(t *testing.T) {
 	self := guest(reader, "acesso dar <@ureader> leitura")
 	for _, e := range []Event{elsewhere, edited, other, self, ownerSays("acesso dar <@uowner> leitura"), ownerSays("acesso dar <@ureader> admin")} {
 		accessSend(t, db, e)
-		if holds(db, reader, capRead) || holds(db, event.Owner, capRead) {
+		if access.Holds(db, reader, access.Read) || access.Holds(db, event.Owner, access.Read) {
 			t.Fatal("granted", e)
 		}
 	}
-	if out := accessSend(t, db, ownerSays("acesso dar <@ureader|ana> leitura 2h")); !strings.Contains(out, "<@"+reader+">") || !holds(db, reader, capRead) || holds(db, stranger, capRead) || holds(db, reader, "fila") {
+	if out := accessSend(t, db, ownerSays("acesso dar <@ureader|ana> leitura 2h")); !strings.Contains(out, "<@"+reader+">") || !access.Holds(db, reader, access.Read) || access.Holds(db, stranger, access.Read) || access.Holds(db, reader, "fila") {
 		t.Fatal("grant", out)
 	}
-	if !delegated(db, guest(reader, "olha os pods")) || delegated(db, guest(stranger, "olha os pods")) || delegated(db, Event{"kind": "incoming", "user": reader}) || delegated(db, Event{"kind": "bot_mention", "user": reader, "bot_id": "B1"}) {
+	if !access.Delegated(db, guest(reader, "olha os pods")) || access.Delegated(db, guest(stranger, "olha os pods")) || access.Delegated(db, Event{"kind": "incoming", "user": reader}) || access.Delegated(db, Event{"kind": "bot_mention", "user": reader, "bot_id": "B1"}) {
 		t.Fatal("delegation scope")
 	}
 	// A delegated local command runs only for its holder.
@@ -78,43 +79,16 @@ func TestAccessCommand(t *testing.T) {
 		t.Fatal("status", out)
 	}
 	// Expiry and revocation take effect at once.
-	if _, err := db.Exec("UPDATE access_grants SET expires_at=1 WHERE capability=?", capRead); err != nil || holds(db, reader, capRead) {
+	if _, err := db.Exec("UPDATE access_grants SET expires_at=1 WHERE capability=?", access.Read); err != nil || access.Holds(db, reader, access.Read) {
 		t.Fatal("expired access still valid", err)
 	}
 	accessSend(t, db, ownerSays("acesso tirar <@ureader> tudo"))
-	if holds(db, reader, "fila") || accessSend(t, db, guest(reader, "fila status")) != "" {
+	if access.Holds(db, reader, "fila") || accessSend(t, db, guest(reader, "fila status")) != "" {
 		t.Fatal("revoked access still valid")
 	}
 	var n int
 	if db.QueryRow("SELECT count(*) FROM access_audit WHERE action IN ('grant','use','revoke')").Scan(&n) != nil || n != 5 {
 		t.Fatal("audit", n)
-	}
-}
-
-func TestReaderMayApprove(t *testing.T) {
-	bash := func(cmd string) Event { return Event{"tool_name": "Bash", "input": Event{"command": cmd}} }
-	for cmd, want := range map[string]bool{
-		"kubectl --context prod get pods -n pay":      true,
-		"kubectl logs deploy/api -n pay --tail=50":    true,
-		"aws ec2 describe-instances":                  true,
-		"kubectl get secret api -o yaml":              false,
-		"kubectl delete pod api-1":                    false,
-		"kubectl get pods | xargs kubectl delete pod": false,
-		"kubectl get pods > /tmp/x":                   false,
-		"kubectl exec -it api-1 -- sh":                false,
-		"kubectl port-forward svc/api 8080":           false,
-		"echo $(kubectl delete pod x)":                false,
-		"cat .env":                                    false,
-		"curl https://example.com":                    false,
-		"git push":                                    false,
-		"":                                            false,
-	} {
-		if readerMayApprove(engine.ClaudeTool, bash(cmd)) != want || readerMayApprove(engine.CodexCommand, Event{"command": cmd}) != want {
-			t.Fatal(cmd)
-		}
-	}
-	if readerMayApprove(engine.ClaudeTool, Event{"tool_name": "Write", "input": Event{"file_path": "x"}}) || readerMayApprove(engine.ClaudeTool, Event{"tool_name": "mcp__slack__read_channel", "input": Event{}}) || readerMayApprove(engine.CodexFile, Event{}) || readerMayApprove(engine.CodexCommand, Event{"command": "ls", "additionalPermissions": Event{}}) || readerMayApprove(engine.ClaudeTool, Event{"tool_name": "Bash", "input": Event{"command": "ls", "dangerouslyDisableSandbox": true}}) {
-		t.Fatal("only plain shell consults are the reader's to approve")
 	}
 }
 

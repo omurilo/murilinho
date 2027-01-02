@@ -21,6 +21,7 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
 	"murilinho/internal/event"
+	"murilinho/internal/reminder"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 	"murilinho/internal/upgrade"
@@ -225,7 +226,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 		return servePanel(front, r.Root, r.DB, on)
 	})
 	routine("fila", 500*time.Millisecond, r.intake)
-	routine("lembretes", 5*time.Second, func() error { return r.fireReminders(front, time.Now()) })
+	routine("lembretes", 5*time.Second, func() error { return reminder.Fire(front, r.DB, time.Now(), topicModel) })
 	routine("tunel", 400*time.Millisecond, func() error { return r.handleTunnel(ctx, controlTunnel) })
 	routine("cota", time.Second, func() error { return r.completeQuota(ctx, engine.ReadLimits) })
 	routine("modelos", time.Second, func() error { return r.completeModels(ctx, engine.ListModels) })

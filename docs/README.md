@@ -28,6 +28,8 @@ O Murilinho é um controlador em Go, de um único processo. Ele escuta o Slack, 
 | `internal/escuta` | O Escuta: gravação, sessões cifradas, Google Drive e a tela do Linux |
 | `internal/engine` | Os motores: protocolo do Codex e do Claude Code, subagentes, cota e lista de modelos. Não conhece Slack, fila nem banco |
 | `internal/rules` | As regras sobre uma ação: se só lê, se abre credencial, se muda cluster ou mexe no perfil, e a máscara de credenciais. Não conhece conversa, pedido nem banco, e não aprova nada sozinho |
+| `internal/access` | Os acessos que o dono deu a outras pessoas e o registro do uso |
+| `internal/reminder` | Os pedidos do dono que voltam em uma hora marcada |
 | `internal/gate` | O que roda sem perguntar: modo de permissão, conversa liberada, sites da lista e o modelo pequeno que avalia comandos. Na dúvida, quem decide é o dono |
 | `internal/slack` | A API do Slack: chamadas, mensagens, arquivos e o app com o manifesto. Não decide o que uma mensagem significa |
 | `internal/store` | O banco SQLite: abertura, esquema, migrações, cópias e leitura de linhas |

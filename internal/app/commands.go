@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
@@ -83,7 +84,7 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		if !event.FromOwner(e) || !event.OwnerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
-		return accessCommand(tx, m, event.Key(e))
+		return access.Command(tx, m, event.Key(e))
 	case "work":
 		return workCommand(tx, e, m)
 	case "tunnel":

@@ -8,6 +8,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/reminder"
 )
 
 var saveAgentNote = regexp.MustCompile(`(?is)^(memória|rotina|preferência) ([a-z0-9_.-]{1,48})\s*=\s*(.+)$`)
@@ -31,7 +32,7 @@ func agentCommand(tx *sql.Tx, id int64, e Event) (string, error) {
 		_, err := tx.Exec("UPDATE jobs SET motor=?,event=? WHERE id=?", strings.ToLower(m[1]), base.JSON(e), id)
 		return "", err
 	}
-	if reply, err := reminderCommand(tx, text); err != nil || reply != "" {
+	if reply, err := reminder.Command(tx, text); err != nil || reply != "" {
 		return reply, err
 	}
 	if reply, err := watchCommand(tx, id, e, text); err != nil || reply != "" {

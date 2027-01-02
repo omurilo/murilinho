@@ -18,6 +18,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/reminder"
 	"murilinho/internal/slack"
 )
 
@@ -451,7 +452,7 @@ func TestToolServerProcess(t *testing.T) {
 		}
 		tools := base.Items(obj(base.Parse(string(out))["result"])["tools"])
 		names := base.JSON(tools)
-		if len(tools) != want || strings.Contains(names, `"`+messageSend+`"`) == only || strings.Contains(names, `"`+reminderSet+`"`) == only {
+		if len(tools) != want || strings.Contains(names, `"`+messageSend+`"`) == only || strings.Contains(names, `"`+reminder.Set+`"`) == only {
 			t.Fatal(only, len(tools), names)
 		}
 	}

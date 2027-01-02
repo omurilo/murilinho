@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/release"
@@ -201,7 +202,7 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 	for _, g := range []struct {
 		user, capability string
 		days             float64
-	}{{"UANA0001", capBuild, 21}, {"UCAIO001", capRead, 6}, {"ULIA0001", capRead, 0}} {
+	}{{"UANA0001", access.Build, 21}, {"UCAIO001", access.Read, 6}, {"ULIA0001", access.Read, 0}} {
 		until := 0.0
 		if g.days > 0 {
 			until = now + g.days*86400

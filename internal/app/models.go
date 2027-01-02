@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -325,7 +326,7 @@ func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engine.Mode
 	always := modelScope(e, m[3])
 	if !event.FromOwner(e) {
 		// A delegated person changes only their own conversation.
-		if key != "model" || !holds(tx, e.Str("user"), "modelo") {
+		if key != "model" || !access.Holds(tx, e.Str("user"), "modelo") {
 			return "Só o proprietário escolhe o modelo.", nil, nil
 		}
 		always = false

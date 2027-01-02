@@ -7,9 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/reminder"
 	"murilinho/internal/works"
 )
 
@@ -189,9 +191,9 @@ func TestWorkCard(t *testing.T) {
 func TestWorksOnlyTools(t *testing.T) {
 	c := deskFixture(t)
 	k := c.desk()
-	k.Access = capRead
+	k.Access = access.Read
 	m := messenger{db: c.db, works: k, onlyWork: true}
-	for _, tool := range []string{messageSend, messageFind, messageDelete, reminderSet, reminderList} {
+	for _, tool := range []string{messageSend, messageFind, messageDelete, reminder.Set, reminder.List} {
 		if _, err := m.handle(context.Background(), 1, Event{"tool": tool, "input": Event{}}); err == nil || !strings.Contains(err.Error(), "indisponível") {
 			t.Fatal(tool, err)
 		}
