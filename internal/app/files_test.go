@@ -14,6 +14,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
@@ -218,7 +219,7 @@ func TestSendFiles(t *testing.T) {
 		case "files.getUploadURLExternal":
 			return Event{"upload_url": site + "/up", "file_id": "F9"}, nil
 		case "files.completeUploadExternal":
-			if p["channel_id"] != botDM || p["thread_ts"] != "5.1" || base.Items(p["files"])[0].Str("id") != "F9" {
+			if p["channel_id"] != event.BotDM || p["thread_ts"] != "5.1" || base.Items(p["files"])[0].Str("id") != "F9" {
 				t.Error(p)
 			}
 			return Event{}, complete

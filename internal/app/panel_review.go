@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -245,15 +246,15 @@ func verifyPanelOwner(ctx context.Context, db *sql.DB, id int64, call func(conte
 		return panelError("Autoria não confirmada.")
 	}
 	ts := e.Str("ts")
-	reply, err := call(ctx, "conversations.replies", map[string]any{"channel": e.Str("channel"), "ts": eventThread(e), "latest": ts, "oldest": ts, "limit": 1, "inclusive": true})
+	reply, err := call(ctx, "conversations.replies", map[string]any{"channel": e.Str("channel"), "ts": event.Thread(e), "latest": ts, "oldest": ts, "limit": 1, "inclusive": true})
 	if err != nil || reply["ok"] != true {
 		return panelError("Não foi possível verificar a autoria no Slack.")
 	}
 	for _, m := range base.Items(reply["messages"]) {
-		if m.Str("ts") != ts || m.Str("user") != owner || m.Has("bot_id") || m.Has("bot") || !base.In(m.Str("subtype"), "", "file_share", "thread_broadcast") {
+		if m.Str("ts") != ts || m.Str("user") != event.Owner || m.Has("bot_id") || m.Has("bot") || !base.In(m.Str("subtype"), "", "file_share", "thread_broadcast") {
 			continue
 		}
-		e["user"] = owner
+		e["user"] = event.Owner
 		e["_authorization_identity_verified_at"] = store.Now()
 		return store.Tx(db, func(tx *sql.Tx) error {
 			result, err := tx.Exec("UPDATE jobs SET event=? WHERE id=? AND event=?", base.JSON(e), id, raw)

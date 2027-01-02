@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/store"
 )
 
@@ -109,15 +110,15 @@ func audit(tx *sql.Tx, s Summary) (Report, error) {
 			r.Decisions["notice"]++
 			continue
 		}
-		e, ok := parseEvent(raw)
+		e, ok := event.Parse(raw)
 		if !ok {
 			r.InvalidEvents++
 			continue
 		}
-		if key != eventKey(e) {
+		if key != event.Key(e) {
 			r.KeyMismatch++
 		}
-		if conv.String != eventConversation(e) {
+		if conv.String != event.Conversation(e) {
 			r.ConversationMismatch++
 		}
 		action, _ := eventDecision(e)
@@ -136,7 +137,7 @@ func run() error {
 }
 func inspect(action, path string) error {
 	if base.Exists(filepath.Join(filepath.Dir(path), "identity.json")) {
-		if err := loadIdentity(filepath.Dir(path)); err != nil {
+		if err := event.Load(filepath.Dir(path)); err != nil {
 			return err
 		}
 	}
@@ -168,7 +169,7 @@ func inspect(action, path string) error {
 		if err != nil {
 			return err
 		}
-		if slackTeam == "" {
+		if event.Team == "" {
 			r.Decisions = nil
 		}
 		if err = json.NewEncoder(os.Stdout).Encode(r); err != nil {

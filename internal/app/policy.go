@@ -8,6 +8,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/works"
@@ -29,11 +30,11 @@ type role struct {
 func (w role) files() bool { return !w.readOnly && (!w.reader || w.build) }
 
 func peerEvent(e Event) bool {
-	return slackOwnerRequest(e) && e.Str("channel") == botDM && e.Has("_peer")
+	return event.FromOwner(e) && e.Str("channel") == event.BotDM && e.Has("_peer")
 }
 
 func (r Runtime) roleOf(j Job, e Event, mode string) role {
-	w := role{guest: !slackOwnerRequest(e) && !ownerPresent(e), peer: peerEvent(e)}
+	w := role{guest: !event.FromOwner(e) && !event.OwnerPresent(e), peer: peerEvent(e)}
 	w.reader = w.guest && !j.Background && mode != "reconcile" && j.Reason == "" && delegated(r.DB, e)
 	w.build = w.reader && builds(r.DB, e)
 	w.isolated = w.peer || j.Background || w.guest && !w.reader
@@ -133,7 +134,7 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 	r, j := a.r, a.j
 	mode := permissionMode(r.DB)
-	other := ownerPresent(a.e)
+	other := event.OwnerPresent(a.e)
 	if (j.Consult || other) && mode == modeAdmin {
 		// A wrong reading of the message must not change anything: neither the
 		// admin mode nor a released conversation counts. The same goes for the
@@ -165,7 +166,7 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, req *engine.Request) func() {
 	r, j := a.r, a.j
 	req.Permission = permissionMode(r.DB)
-	if ownerPresent(a.e) && req.Permission == modeAdmin {
+	if event.OwnerPresent(a.e) && req.Permission == modeAdmin {
 		// In the admin mode Codex does not send every action to the controller.
 		req.Permission = modeRisk
 	}
@@ -198,7 +199,7 @@ func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, 
 	req.Ack = func(id, state string) error { return a.ack(id, state) }
 	pause := &held{}
 	req.Held = pause.sum
-	m := messenger{stop: stopTurn, consult: j.Consult || ownerPresent(a.e)}
+	m := messenger{stop: stopTurn, consult: j.Consult || event.OwnerPresent(a.e)}
 	return a.serveTools(ctx, req, m, func(ctx context.Context, p Event) bool {
 		return pause.while(func() bool { return ask(ctx, messageMethod, p) })
 	})

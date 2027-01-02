@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 )
 
 func TestExclusiveConsumer(t *testing.T) {
@@ -77,7 +78,7 @@ func TestOldMarkers(t *testing.T) {
 }
 
 func TestCrashDuringDelivery(t *testing.T) {
-	db := deliveryDB(t, botDM)
+	db := deliveryDB(t, event.BotDM)
 	if _, err := db.Exec("UPDATE jobs SET status='sending'"); err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"murilinho/internal/event"
 )
 
 // open sets the mode whatever the umask: the release is built with a closed one.
@@ -77,7 +79,7 @@ func TestCredentialsReach(t *testing.T) {
 	if _, err := keepCredentials(root); err != nil {
 		t.Fatal(err)
 	}
-	mine := Event{"kind": "request", "user": owner, "channel": botDM, "text": "x", "ts": "1"}
+	mine := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": "x", "ts": "1"}
 	guest := Event{"kind": "bot_dm", "user": "UANA0001", "channel": "DANA", "text": "x", "ts": "1"}
 	watched := Event{"kind": "bot_mention", "user": "UANA0001", "channel": "DANA", "text": "x", "ts": "1", "_owner_dm": true}
 	for _, tc := range []struct {

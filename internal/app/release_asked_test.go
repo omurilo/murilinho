@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 )
 
@@ -58,7 +59,7 @@ func TestDecideReleased(t *testing.T) {
 			}
 			return c.asked, nil
 		}
-		j := Job{ID: 1, Conversation: "DBOTDM:1", Events: []Event{{"channel": botDM, "kind": "request", "user": owner, "ts": "1", "text": "pode mergear a 52", "attachments": []any{Event{"text": "de terceiro"}}}}}
+		j := Job{ID: 1, Conversation: "DBOTDM:1", Events: []Event{{"channel": event.BotDM, "kind": "request", "user": event.Owner, "ts": "1", "text": "pode mergear a 52", "attachments": []any{Event{"text": "de terceiro"}}}}}
 		if got := g.decideReleased(context.Background(), j, engine.ClaudeTool, gateAction("python3 -c 'print(1)'"), c.held, c.released); got != c.want || judged != c.judged {
 			t.Error(c.name, got, judged)
 		}
@@ -74,7 +75,7 @@ func TestDecideReleasedNeedsOwner(t *testing.T) {
 		return true, nil
 	}
 	g, _ := gateFixture(t, gateSerious, nil)
-	j := Job{ID: 1, Conversation: "DBOTDM:1", Events: []Event{{"channel": botDM, "kind": "request", "user": "UOTHER", "ts": "1", "text": "pode mergear"}}}
+	j := Job{ID: 1, Conversation: "DBOTDM:1", Events: []Event{{"channel": event.BotDM, "kind": "request", "user": "UOTHER", "ts": "1", "text": "pode mergear"}}}
 	if g.decideReleased(context.Background(), j, engine.ClaudeTool, gateAction("python3 -c 'print(1)'"), nil, false) {
 		t.Fatal("pedido de outra pessoa")
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -27,8 +28,8 @@ func panelFixture(t *testing.T) (*sql.DB, string, Event) {
 	if err = initDB(db); err != nil {
 		t.Fatal(err)
 	}
-	e := Event{"kind": "request", "user": owner, "channel": botDM, "text": "ajustar regra", "ts": "1"}
-	if _, err = db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(1,?,?,'request',?,'needs_review','codex',?,?)", eventKey(e), base.JSON(e), eventConversation(e), store.Now(), store.Now()); err != nil {
+	e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": "ajustar regra", "ts": "1"}
+	if _, err = db.Exec("INSERT INTO jobs(id,event_key,event,kind,conversation,status,motor,created,updated) VALUES(1,?,?,'request',?,'needs_review','codex',?,?)", event.Key(e), base.JSON(e), event.Conversation(e), store.Now(), store.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return db, dir, e
@@ -213,7 +214,7 @@ func TestPanelLegacyMPIM(t *testing.T) {
 	if _, err := db.Exec("UPDATE jobs SET event=? WHERE id=1", base.JSON(e)); err != nil {
 		t.Fatal(err)
 	}
-	msg := Event{"user": owner, "ts": "0.1"}
+	msg := Event{"user": event.Owner, "ts": "0.1"}
 	call := func(_ context.Context, method string, p map[string]any) (Event, error) {
 		if method != "conversations.replies" || p["channel"] != "GPRIVATE" || p["oldest"] != "1" || p["latest"] != "1" || p["limit"] != 1 || p["ts"] != "0.1" || p["inclusive"] != true {
 			t.Fatal("consulta fora da mensagem autorizada")
@@ -297,7 +298,7 @@ func TestConfigNotice(t *testing.T) {
 			for i := 0; i < 3; i++ {
 				_, err = deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 					sent++
-					if p.Channel != botDM || p.Thread != "" || strings.Contains(base.JSON(p), proposal) || !strings.Contains(p.Text, "Válida até") || len(p.Blocks) != 3 {
+					if p.Channel != event.BotDM || p.Thread != "" || strings.Contains(base.JSON(p), proposal) || !strings.Contains(p.Text, "Válida até") || len(p.Blocks) != 3 {
 						t.Fatal("aviso inesperado")
 					}
 					for i, action := range []string{"autorizar", "negar"} {

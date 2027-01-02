@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -23,8 +23,8 @@ var monitorHTML string
 //go:embed assets/persona.md
 var defaultPersona string
 
-var botUser, botAppID, agentName = "UBOT", "", "Murilinho"
-var slackTeam string
+// Event is what Slack sent, with what the controller noted about it.
+type Event = base.Object
 
 func obj(v any) Event {
 	switch x := v.(type) {
@@ -44,36 +44,6 @@ func initDB(db *sql.DB) error {
 		return err
 	}
 	return initScheduler(db)
-}
-
-type identity struct{ Owner, Bot, DM, Self, Team, App, Name string }
-
-var slackID = regexp.MustCompile("^[A-Z][A-Z0-9]+$")
-
-func (i identity) install() error {
-	for _, v := range []string{i.Owner, i.Bot, i.DM, i.Team} {
-		if !slackID.MatchString(v) {
-			return errors.New("identidade Slack inválida")
-		}
-	}
-	if i.Owner == i.Bot || !strings.HasPrefix(i.DM, "D") {
-		return errors.New("identidade Slack inconsistente")
-	}
-	owner, botUser, botDM, selfDM, botAppID, agentName = i.Owner, i.Bot, i.DM, i.Self, i.App, i.Name
-	slackTeam = i.Team
-	mention = regexp.MustCompile("<@" + botUser + "([|][^>]+)?>")
-	return nil
-}
-func loadIdentity(root string) error {
-	data, err := os.ReadFile(filepath.Join(root, "identity.json"))
-	if err != nil {
-		return errors.New("execute setup neste perfil")
-	}
-	var id identity
-	if json.Unmarshal(data, &id) != nil {
-		return errors.New("perfil inválido")
-	}
-	return id.install()
 }
 
 type profileSlack interface {
@@ -98,7 +68,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	if err != nil {
 		return errors.New("falha ao identificar a DM do bot")
 	}
-	id := identity{Owner: user.Str("user_id"), Bot: bot.Str("user_id"), Team: bot.Str("team_id"), DM: obj(dm["channel"]).Str("id"), Name: bot.Str("user"), App: bot.Str("app_id")}
+	id := event.Identity{Owner: user.Str("user_id"), Bot: bot.Str("user_id"), Team: bot.Str("team_id"), DM: obj(dm["channel"]).Str("id"), Name: bot.Str("user"), App: bot.Str("app_id")}
 	if id.Name == "" {
 		id.Name = "Murilinho"
 	}
@@ -116,7 +86,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	}
 	path := filepath.Join(root, "identity.json")
 	if data, err := os.ReadFile(path); err == nil {
-		var old identity
+		var old event.Identity
 		if json.Unmarshal(data, &old) != nil || old.Team != id.Team || old.Owner != id.Owner || old.Bot != id.Bot || old.DM != id.DM {
 			return errors.New("perfil de outro usuário ou app. Use um diretório novo")
 		}
@@ -126,7 +96,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	if err = id.install(); err != nil {
+	if err = id.Install(); err != nil {
 		return err
 	}
 	fresh := !base.Exists(filepath.Join(root, "engine.sqlite3"))
@@ -195,7 +165,7 @@ func ownPostApp(recent Event, user, bot string) string {
 			continue
 		}
 		for _, app := range []string{m.Str("app_id"), obj(m["bot_profile"]).Str("app_id")} {
-			if strings.HasPrefix(app, "A") && slackID.MatchString(app) {
+			if strings.HasPrefix(app, "A") && event.SlackID.MatchString(app) {
 				return app
 			}
 		}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/store"
 )
 
@@ -93,7 +94,7 @@ func routineAlert(db *sql.DB, name string) error {
 	now := store.Now()
 	key := "routine:" + name + ":" + time.Now().Format("2006-01-02")
 	text := "⚠️ A rotina " + name + " está falhando. O serviço continua no ar e ela segue tentando. O motivo está no go-engine.log."
-	event := Event{"channel": botDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": ""}
+	event := Event{"channel": event.BotDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": ""}
 	return store.Tx(db, func(tx *sql.Tx) error {
 		return store.Exec(tx, "INSERT OR IGNORE INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(event), text, now, now, "system:"+key)
 	})

@@ -10,17 +10,18 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
 func TestWatcherIdentity(t *testing.T) {
-	oldTeam, oldApp := slackTeam, botAppID
-	t.Cleanup(func() { slackTeam, botAppID = oldTeam, oldApp })
-	slackTeam, botAppID = "TLOCAL", "ALOCAL"
-	payload := Event{"api_app_id": botAppID, "team_id": slackTeam}
-	m := Event{"type": "message", "channel_type": "im", "channel": botDM, "ts": "22.1", "user": owner, "text": "autorizar #1 #2"}
+	oldTeam, oldApp := event.Team, event.AppID
+	t.Cleanup(func() { event.Team, event.AppID = oldTeam, oldApp })
+	event.Team, event.AppID = "TLOCAL", "ALOCAL"
+	payload := Event{"api_app_id": event.AppID, "team_id": event.Team}
+	m := Event{"type": "message", "channel_type": "im", "channel": event.BotDM, "ts": "22.1", "user": event.Owner, "text": "autorizar #1 #2"}
 	payload["event"] = m
-	if e := watchSocketEvent(payload); e.Str("kind") != "request" || e.Str("user") != owner {
+	if e := watchSocketEvent(payload); e.Str("kind") != "request" || e.Str("user") != event.Owner {
 		t.Fatal(e)
 	}
 	for _, k := range []string{"api_app_id", "team_id"} {
@@ -45,7 +46,7 @@ func TestWatcherIdentity(t *testing.T) {
 	}
 	m["channel"] = "DOTHER"
 	m["type"] = "app_mention"
-	m["text"] = "<@" + botUser + "> olha isso"
+	m["text"] = "<@" + event.BotUser + "> olha isso"
 	if e := watchSocketEvent(payload); e.Str("kind") != "request" || e.Str("thread_ts") != "22.1" {
 		t.Fatal(e)
 	}
@@ -65,23 +66,23 @@ func TestWatcherCursorAndDedup(t *testing.T) {
 			if failed {
 				return nil, errors.New("network")
 			}
-			return Event{"messages": []Event{{"ts": "11.2", "text": "primeiro", "user": owner}}}, nil
+			return Event{"messages": []Event{{"ts": "11.2", "text": "primeiro", "user": event.Owner}}}, nil
 		}
-		return Event{"messages": []Event{{"ts": "13.7", "text": "segundo", "user": owner}}, "response_metadata": Event{"next_cursor": "mais"}}, nil
+		return Event{"messages": []Event{{"ts": "13.7", "text": "segundo", "user": event.Owner}}, "response_metadata": Event{"next_cursor": "mais"}}, nil
 	}
 	w, err := newSlackWatcher(root, api, time.Unix(10, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if err = w.direct(ctx, "bot_token", botDM, &w.botLast); err != nil || w.botLast != "10.000000" {
+	if err = w.direct(ctx, "bot_token", event.BotDM, &w.botLast); err != nil || w.botLast != "10.000000" {
 		t.Fatal(w.botLast, err)
 	}
 	failed = false
-	if err = w.direct(ctx, "bot_token", botDM, &w.botLast); err != nil {
+	if err = w.direct(ctx, "bot_token", event.BotDM, &w.botLast); err != nil {
 		t.Fatal(err)
 	}
-	if err = w.emit(Event{"kind": "request", "channel": botDM, "ts": "13.7", "via_socket": true}); err != nil {
+	if err = w.emit(Event{"kind": "request", "channel": event.BotDM, "ts": "13.7", "via_socket": true}); err != nil {
 		t.Fatal(err)
 	}
 	if err = w.save(); err != nil {
@@ -104,7 +105,7 @@ func TestWatcherMirrorUncertain(t *testing.T) {
 	root := t.TempDir()
 	sends := 0
 	api := func(ctx context.Context, who, method string, p map[string]any) (Event, error) {
-		if who != "bot_token" || method != "chat.postMessage" || p["channel"] != botDM || !strings.HasPrefix(p["text"].(string), "<@"+owner+"> ") {
+		if who != "bot_token" || method != "chat.postMessage" || p["channel"] != event.BotDM || !strings.HasPrefix(p["text"].(string), "<@"+event.Owner+"> ") {
 			t.Fatal(p)
 		}
 		sends++
@@ -130,12 +131,12 @@ func TestWatcherMirrorUncertain(t *testing.T) {
 	}
 }
 func TestWatcherOptionalScopeAndMissingSelf(t *testing.T) {
-	previous := selfDM
-	t.Cleanup(func() { selfDM = previous })
-	selfDM = ""
+	previous := event.SelfDM
+	t.Cleanup(func() { event.SelfDM = previous })
+	event.SelfDM = ""
 	var searched, discovered bool
 	api := func(ctx context.Context, who, method string, p map[string]any) (Event, error) {
-		if method == "conversations.history" && p["channel"] != botDM {
+		if method == "conversations.history" && p["channel"] != event.BotDM {
 			t.Fatal("consulta inesperada", p)
 		}
 		if who == "token" {
@@ -146,7 +147,7 @@ func TestWatcherOptionalScopeAndMissingSelf(t *testing.T) {
 		}
 		switch method {
 		case "conversations.history":
-			return Event{"messages": []Event{{"ts": "12.0", "user": owner, "text": "teste"}}}, nil
+			return Event{"messages": []Event{{"ts": "12.0", "user": event.Owner, "text": "teste"}}}, nil
 		case "users.conversations":
 			discovered = true
 		}

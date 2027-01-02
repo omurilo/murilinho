@@ -10,20 +10,21 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
 
 func TestNativeSlackButtons(t *testing.T) {
-	prevTeam, prevApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	defer func() { slackTeam, botAppID = prevTeam, prevApp }()
+	prevTeam, prevApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	defer func() { event.Team, event.AppID = prevTeam, prevApp }()
 	for _, name := range []string{"grant", "run", "talk", "cluster", "deny", "expired", "ended", "work-grant", "work-deny"} {
 		t.Run(name, func(t *testing.T) {
 			mode := strings.TrimPrefix(name, "work-")
 			db, _, e := panelFixture(t)
-			place := botDM
+			place := event.BotDM
 			if mode != name {
 				place = workTest
 				useWork(t, workTest)
@@ -40,7 +41,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			done := make(chan bool, 1)
 			asked := Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "action", "input": Event{"command": "echo private-action"}}
 			if mode == "cluster" {
-				panelDo(t, db, func(tx *sql.Tx) error { return releaseTalk(tx, eventConversation(e)) })
+				panelDo(t, db, func(tx *sql.Tx) error { return releaseTalk(tx, event.Conversation(e)) })
 				asked["_held"] = []string{rules.HeldCluster}
 			}
 			go func() {
@@ -56,7 +57,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			const ts = "1777000000.000001"
 			var button Event
 			ok, err := deliverOne(ctx, db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
-				if p.Channel != place || (place != botDM && p.Thread != "8.1") || len(p.Blocks) != 2 || p.Blocks[0].Str("type") != "rich_text" || len(p.Plain) != 2 || !strings.Contains(p.Text, "echo private-action") {
+				if p.Channel != place || (place != event.BotDM && p.Thread != "8.1") || len(p.Blocks) != 2 || p.Blocks[0].Str("type") != "rich_text" || len(p.Plain) != 2 || !strings.Contains(p.Text, "echo private-action") {
 					t.Fatal("invalid DM")
 				}
 				index := 0
@@ -76,7 +77,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			if err != nil || !ok {
 				t.Fatal("delivery", err)
 			}
-			payload := Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": place}, "message": Event{"ts": ts, "user": botUser}, "container": Event{"type": "message", "channel_id": place, "message_ts": ts}, "actions": []Event{button}}
+			payload := Event{"type": "block_actions", "team": Event{"id": event.Team}, "api_app_id": event.AppID, "user": Event{"id": event.Owner}, "channel": Event{"id": place}, "message": Event{"ts": ts, "user": event.BotUser}, "container": Event{"type": "message", "channel_id": place, "message_ts": ts}, "actions": []Event{button}}
 			for _, k := range []string{"user", "channel", "team", "message", "container", "api_app_id", "actions"} {
 				altered := base.Parse(base.JSON(payload))
 				delete(altered, k)
@@ -119,7 +120,7 @@ func TestNativeSlackButtons(t *testing.T) {
 			if <-done != base.In(mode, "grant", "run", "talk", "cluster") {
 				t.Fatal("incorrect provider response")
 			}
-			if (talkUntil(db, eventConversation(e)) > 0) != base.In(mode, "talk", "cluster") || clusterReleased(db, eventConversation(e)) != (mode == "cluster") {
+			if (talkUntil(db, event.Conversation(e)) > 0) != base.In(mode, "talk", "cluster") || clusterReleased(db, event.Conversation(e)) != (mode == "cluster") {
 				t.Fatal("conversation grant")
 			}
 			next := Event{"cwd": "/tmp", "input": Event{"command": "touch x"}}

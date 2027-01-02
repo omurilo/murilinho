@@ -1,6 +1,10 @@
 package app
 
-import "testing"
+import (
+	"testing"
+
+	"murilinho/internal/event"
+)
 
 func TestPermissionCommand(t *testing.T) {
 	db, _, _ := panelFixture(t)
@@ -17,7 +21,7 @@ func TestPermissionCommand(t *testing.T) {
 		return out
 	}
 	ask := func(text string) Event {
-		return Event{"kind": "request", "user": owner, "channel": botDM, "text": text}
+		return Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": text}
 	}
 	if permissionMode(db) != modeRisk {
 		t.Fatal("default")

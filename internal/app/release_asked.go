@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/store"
 )
@@ -65,7 +66,7 @@ func askedVerdict(raw []byte) (bool, error) {
 // messages belong to other people and stay out.
 func (g *commandGate) ownWords(events []Event, conversation string) (said []string, previous string) {
 	add := func(e Event) {
-		if s := strings.TrimSpace(base.SafeText(e.Str("text"), 4000)); s != "" && slackOwnerRequest(e) {
+		if s := strings.TrimSpace(base.SafeText(e.Str("text"), 4000)); s != "" && event.FromOwner(e) {
 			said = append(said, s)
 		}
 	}

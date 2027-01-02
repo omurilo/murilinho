@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -45,7 +46,7 @@ func watchTarget(e Event, kind, raw string) (string, string) {
 			}
 		}
 	}
-	if !slackID.MatchString(ch) || !strings.Contains("CDG", ch[:1]) || ch == botDM || ch == selfDM {
+	if !event.SlackID.MatchString(ch) || !strings.Contains("CDG", ch[:1]) || ch == event.BotDM || ch == event.SelfDM {
 		return "", ""
 	}
 	if kind == "dm" {
@@ -58,7 +59,7 @@ func watchTarget(e Event, kind, raw string) (string, string) {
 }
 
 func conversationCommand(tx *sql.Tx, id int64, e Event, text string) (string, error) {
-	if !slackOwnerRequest(e) || e.Str("channel") != botDM || e.Has("edited") || e.Has("files") || e.Has("_review_resume") {
+	if !event.FromOwner(e) || e.Str("channel") != event.BotDM || e.Has("edited") || e.Has("files") || e.Has("_review_resume") {
 		return "", nil
 	}
 	if strings.EqualFold(text, "acompanhamentos") {
@@ -76,7 +77,7 @@ func conversationCommand(tx *sql.Tx, id int64, e Event, text string) (string, er
 			if err := rows.Scan(&job, &label, &dest, &expires); err != nil {
 				return "", err
 			}
-			lines = append(lines, fmt.Sprintf("#%d · %s · até %s · <https://slack.com/archives/%s/p%s|Abrir pedido>", job, label, time.Unix(int64(expires), 0).In(time.FixedZone("BRT", -3*3600)).Format("02/01 15h04"), botDM, strings.ReplaceAll(dest, ".", "")))
+			lines = append(lines, fmt.Sprintf("#%d · %s · até %s · <https://slack.com/archives/%s/p%s|Abrir pedido>", job, label, time.Unix(int64(expires), 0).In(time.FixedZone("BRT", -3*3600)).Format("02/01 15h04"), event.BotDM, strings.ReplaceAll(dest, ".", "")))
 		}
 		if err := rows.Err(); err != nil {
 			return "", err
@@ -99,7 +100,7 @@ func conversationCommand(tx *sql.Tx, id int64, e Event, text string) (string, er
 }
 
 func registerConversation(tx *sql.Tx, id int64, e Event, ch, root string) (string, error) {
-	if !menuStamp.MatchString(eventThread(e)) || !menuStamp.MatchString(e.Str("ts")) {
+	if !menuStamp.MatchString(event.Thread(e)) || !menuStamp.MatchString(e.Str("ts")) {
 		return "Envie o pedido na DM do bot.", nil
 	}
 	now := store.Now()
@@ -111,7 +112,7 @@ func registerConversation(tx *sql.Tx, id int64, e Event, ch, root string) (strin
 	if err != sql.ErrNoRows {
 		return "", err
 	}
-	_, err = tx.Exec("INSERT INTO agent_thread_watch(job,channel,root,destination,seen,due,expires) VALUES(?,?,?,?,?,?,?)", id, ch, root, eventThread(e), e.Str("ts"), now, now+86400)
+	_, err = tx.Exec("INSERT INTO agent_thread_watch(job,channel,root,destination,seen,due,expires) VALUES(?,?,?,?,?,?,?)", id, ch, root, event.Thread(e), e.Str("ts"), now, now+86400)
 	kind := "thread"
 	if root == "" {
 		kind = "DM"
@@ -123,10 +124,10 @@ func registerConversation(tx *sql.Tx, id int64, e Event, ch, root string) (strin
 // first and replies oldest first. Keep only timestamps, never message text.
 func conversationBatch(ctx context.Context, api slack.Request, ch, root, seen string) (string, string, int, string) {
 	reader := slackReader{api: api}
-	e := Event{"channel": ch, "user": owner, "kind": "request"}
+	e := Event{"channel": ch, "user": event.Owner, "kind": "request"}
 	// An MPIM can have a C or G ID. User access still requires the
 	// conversation type and membership checks in slackReader.read.
-	if root != "" && ch != botDM {
+	if root != "" && ch != event.BotDM {
 		e["_personal_dm"] = true
 	}
 	method := "conversations.replies"
@@ -167,7 +168,7 @@ func conversationBatch(ctx context.Context, api slack.Request, ch, root, seen st
 			if ts > newest {
 				newest = ts
 			}
-			if msg.Str("user") == owner || msg.Str("user") == botUser || msg.Has("bot_id") || msg.Str("user") == "" {
+			if msg.Str("user") == event.Owner || msg.Str("user") == event.BotUser || msg.Has("bot_id") || msg.Str("user") == "" {
 				continue
 			}
 			unique[ts] = true

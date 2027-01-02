@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/store"
 )
 
@@ -38,7 +39,7 @@ func continueBlocks(text string, job int64) []Event {
 func continueClick(ctx context.Context, db *sql.DB, p Event) Event {
 	a, user := slackButton(p)
 	channel, ts := base.Map(p["channel"]).Str("id"), base.Map(p["container"]).Str("message_ts")
-	if a == nil || db == nil || user != owner || !ownerHome(channel) || a.Str("action_id") != "run_continue" {
+	if a == nil || db == nil || user != event.Owner || !event.OwnerHome(channel) || a.Str("action_id") != "run_continue" {
 		return nil
 	}
 	v := a.Str("value")

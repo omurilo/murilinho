@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -73,7 +74,7 @@ func TestApprovalTTL(t *testing.T) {
 
 func TestThreadCommands(t *testing.T) {
 	event := func(text string) Event {
-		return Event{"kind": "request", "user": owner, "channel": "CTEAM", "thread_ts": "1", "ts": "2", "via": "bot_thread", "text": text}
+		return Event{"kind": "request", "user": event.Owner, "channel": "CTEAM", "thread_ts": "1", "ts": "2", "via": "bot_thread", "text": text}
 	}
 	for text, want := range map[string]string{"help": "ai", "túnel abrir": "ai", "remoto abrir": "ai", "fila status": "ai", "conversa entre pessoas": "ignore", "ajuda aqui": "ignore"} {
 		if got, _ := eventDecision(event(text)); got != want {
@@ -261,7 +262,7 @@ func TestApprovalNamesDestinationOnce(t *testing.T) {
 	db := fixture(t)
 	label, raw := nativeDetails(messageMethod, Event{"target": "UMARIA001", "person": "UMARIA001", "where": "Maria", "as": "bot", "text": "oi"})
 	view := approvalView(label, raw, "", 7, 9, 90)
-	event := Event{"channel": botDM, "kind": "system_notice", "ts": "1", "text": "", "approval_id": 9, "approval_target": "Destino: <@UMARIA001>", "approval_view": view}
+	event := Event{"channel": event.BotDM, "kind": "system_notice", "ts": "1", "text": "", "approval_id": 9, "approval_target": "Destino: <@UMARIA001>", "approval_view": view}
 	if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES('notice:approval:9',?,'ready',?,1,1,'system:x','system_notice')", base.JSON(event), viewText(view)); err != nil {
 		t.Fatal(err)
 	}

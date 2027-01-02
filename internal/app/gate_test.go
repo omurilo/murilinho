@@ -12,6 +12,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
@@ -152,7 +153,7 @@ func TestGateDangerRun(t *testing.T) {
 	}
 	ok, err := deliverOne(context.Background(), db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
 		shown := base.JSON(p.Blocks)
-		if p.Channel != botDM || strings.Contains(shown, "button") || strings.Contains(shown, "Aprovação #") || !strings.Contains(shown, "prompt injection") || !strings.Contains(shown, "ajustar regra") || !strings.Contains(shown, "Expira em nada") {
+		if p.Channel != event.BotDM || strings.Contains(shown, "button") || strings.Contains(shown, "Aprovação #") || !strings.Contains(shown, "prompt injection") || !strings.Contains(shown, "ajustar regra") || !strings.Contains(shown, "Expira em nada") {
 			t.Error(shown)
 		}
 		if len(p.Blocks) != 1 || p.Blocks[0].Str("type") != "rich_text" || len(p.Plain) != 1 {

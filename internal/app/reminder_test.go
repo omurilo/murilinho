@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 )
 
 func TestReminderTime(t *testing.T) {
@@ -68,7 +69,7 @@ func TestReminderFires(t *testing.T) {
 	}
 	e := j.Events[0]
 	mark := obj(e["_reminder"])
-	if !slackOwnerRequest(e) || e.Str("text") != m.origin.Str("text") || eventThread(e) != eventThread(m.origin) || e.Str("ts") != m.origin.Str("ts") || j.Motor != "codex" {
+	if !event.FromOwner(e) || e.Str("text") != m.origin.Str("text") || event.Thread(e) != event.Thread(m.origin) || e.Str("ts") != m.origin.Str("ts") || j.Motor != "codex" {
 		t.Fatal(e, j.Motor)
 	}
 	if e.Has("_review_resume") || e.Has("_menu_click") || mark.Str("note") != "conferir as respostas" || mark.Str("due") == "" {
@@ -133,7 +134,7 @@ func TestReminderRefuses(t *testing.T) {
 func TestReminderCommands(t *testing.T) {
 	m, _, _ := messageFixture(t, modeRisk)
 	say := func(text string) (out string) {
-		e := Event{"kind": "request", "user": owner, "channel": botDM, "ts": "9", "text": text}
+		e := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": "9", "text": text}
 		panelDo(t, m.db, func(tx *sql.Tx) (err error) { out, err = agentCommand(tx, 1, e); return })
 		return
 	}

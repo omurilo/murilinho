@@ -6,14 +6,15 @@ import (
 	"testing"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 )
 
 func TestQueueReasons(t *testing.T) {
 	db := fixture(t)
 	add := func(id int, conversation, status string, after float64) {
 		t.Helper()
-		e := base.JSON(Event{"kind": "request", "user": owner, "channel": botDM, "ts": conversation, "text": "assunto reservado"})
-		if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,status,motor,created,updated,conversation,kind,not_before) VALUES(?,?,?,?,'codex',100,100,?,'request',?)", id, id, e, status, botDM+":"+conversation, after); err != nil {
+		e := base.JSON(Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "ts": conversation, "text": "assunto reservado"})
+		if _, err := db.Exec("INSERT INTO jobs(id,event_key,event,status,motor,created,updated,conversation,kind,not_before) VALUES(?,?,?,?,'codex',100,100,?,'request',?)", id, id, e, status, event.BotDM+":"+conversation, after); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -39,20 +40,20 @@ func TestQueueReasons(t *testing.T) {
 		t.Fatal(got)
 	}
 	r := Runtime{DB: db}
-	if s := r.behind(botDM + ":a"); s != " · na fila: #2, #3" || r.behind(botDM+":b") == s {
+	if s := r.behind(event.BotDM + ":a"); s != " · na fila: #2, #3" || r.behind(event.BotDM+":b") == s {
 		t.Fatal(s)
 	}
-	if plan, text := r.agentCard(1, 9, 2, botDM+":a", "Lendo contexto"); plan.Str("title") != "Pedido #1 · 2 etapas · na fila: #2, #3" || text != "Lendo contexto · 2 etapas · na fila: #2, #3" {
+	if plan, text := r.agentCard(1, 9, 2, event.BotDM+":a", "Lendo contexto"); plan.Str("title") != "Pedido #1 · 2 etapas · na fila: #2, #3" || text != "Lendo contexto · 2 etapas · na fila: #2, #3" {
 		t.Fatal(plan, text)
 	}
-	if plan, _ := r.agentCard(1, 9, 0, botDM+":z", "Lendo contexto"); plan.Str("title") != "Pedido #1" {
+	if plan, _ := r.agentCard(1, 9, 0, event.BotDM+":z", "Lendo contexto"); plan.Str("title") != "Pedido #1" {
 		t.Fatal(plan)
 	}
 	if _, err := db.Exec("INSERT INTO parallel_jobs VALUES(3,'parallel',1,1);INSERT OR REPLACE INTO config VALUES('workers','1')"); err != nil {
 		t.Fatal(err)
 	}
 	got = reasons()
-	if got[3] != "1º da fila, vagas ocupadas: 1" || got[4] != "2º da fila, vagas ocupadas: 1" || r.behind(botDM+":a") != " · na fila: #2" {
+	if got[3] != "1º da fila, vagas ocupadas: 1" || got[4] != "2º da fila, vagas ocupadas: 1" || r.behind(event.BotDM+":a") != " · na fila: #2" {
 		t.Fatal(got)
 	}
 	var sent []string

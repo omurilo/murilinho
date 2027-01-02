@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf16"
+
+	"murilinho/internal/event"
 )
 
 // Optional, per-profile automation. The file lives only in the private profile
@@ -164,7 +166,7 @@ func keepAwakeCommand(goos string, pid int, display bool, override map[string][]
 		}
 		return append(argv, "-w", id), nil
 	case "linux":
-		return []string{"systemd-inhibit", "--what=idle:sleep", "--who=" + agentName, "--why=Assistente em execução", "--mode=block", "tail", "--pid=" + id, "-f", "/dev/null"}, nil
+		return []string{"systemd-inhibit", "--what=idle:sleep", "--who=" + event.BotName, "--why=Assistente em execução", "--mode=block", "tail", "--pid=" + id, "-f", "/dev/null"}, nil
 	case "windows":
 		// ES_CONTINUOUS | ES_SYSTEM_REQUIRED, plus ES_DISPLAY_REQUIRED on request.
 		flags := "2147483649"

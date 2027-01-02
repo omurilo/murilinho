@@ -6,10 +6,10 @@ import (
 	"errors"
 	"regexp"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -17,28 +17,6 @@ import (
 // The work channel behaves like the bot DM for its owner. Authority always
 // comes from the owner's Slack identity, never from being in the channel.
 var workCmd = regexp.MustCompile(`^canal(?: de trabalho)? (aqui|status|desligar|<#([a-z0-9]+)(?:\|[^>]*)?>)$`)
-var workID = regexp.MustCompile("^[CG][A-Z0-9]{5,}$")
-var workActive atomic.Value
-
-func workChannel() string {
-	v, _ := workActive.Load().(string)
-	return v
-}
-func ownerHome(ch string) bool { return ch != "" && (ch == botDM || ch == workChannel()) }
-
-func refreshWork(q interface {
-	QueryRow(string, ...any) *sql.Row
-}) error {
-	var id string
-	if err := q.QueryRow("SELECT coalesce((SELECT value FROM config WHERE key='work_channel'),'')").Scan(&id); err != nil {
-		return err
-	}
-	if !workID.MatchString(id) {
-		id = ""
-	}
-	workActive.Store(id)
-	return nil
-}
 
 func workCommand(tx *sql.Tx, e Event, m []string) (string, error) {
 	current := store.Conf(tx, "work_channel", "")
@@ -52,7 +30,7 @@ func workCommand(tx *sql.Tx, e Event, m []string) (string, error) {
 		}
 		return "Canal de trabalho: <#" + current + "> · " + state + ". " + workAudience(store.Conf(tx, "work_channel_others", "")), nil
 	}
-	if !slackOwnerRequest(e) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
+	if !event.FromOwner(e) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 		return "Use uma mensagem nova, sem anexos.", nil
 	}
 	id := ""
@@ -63,7 +41,7 @@ func workCommand(tx *sql.Tx, e Event, m []string) (string, error) {
 	default:
 		id = strings.ToUpper(m[2])
 	}
-	if m[1] != "desligar" && !workID.MatchString(id) {
+	if m[1] != "desligar" && !event.ChannelID.MatchString(id) {
 		return "Escolha um canal. Envie @bot canal aqui dentro dele, ou canal #nome na DM.", nil
 	}
 	if _, err := tx.Exec("INSERT OR REPLACE INTO config VALUES('work_channel',?),('work_channel_state',''),('work_channel_others','')", id); err != nil {
@@ -75,30 +53,14 @@ func workCommand(tx *sql.Tx, e Event, m []string) (string, error) {
 	return "Canal de trabalho: <#" + id + ">. Leio suas mensagens ali sem menção, e os comandos e aprovações também funcionam nele. Só você pode me dar ordens, mas quem estiver no canal vê as respostas e as ações enviadas para aprovação. Use canal desligar para sair.", nil
 }
 
-// Approvals follow the request. Work started elsewhere goes to the work
-// channel when there is one, because it is where the owner is watching.
-func approvalPlace(origin Event) (string, string) {
-	ch := origin.Str("channel")
-	if ch != "" && ch != botDM && ch == workChannel() {
-		return ch, eventThread(origin)
-	}
-	if ch != botDM && workChannel() != "" {
-		return workChannel(), ""
-	}
-	if ch == botDM {
-		return botDM, eventThread(origin)
-	}
-	return botDM, ""
-}
-
 func (w *slackWatcher) work(ctx context.Context, deep bool) error {
 	if w.db == nil {
 		return nil
 	}
-	if err := refreshWork(w.db); err != nil {
+	if err := event.RefreshWork(w.db); err != nil {
 		return err
 	}
-	ch := workChannel()
+	ch := event.WorkChannel()
 	if ch == "" {
 		delete(w.state, "work")
 		return nil
@@ -158,7 +120,7 @@ func (w *slackWatcher) audience(ctx context.Context, ch string) error {
 			return watchTransient(err)
 		}
 		for _, u := range base.Strings(r["members"]) {
-			if u != owner && u != botUser {
+			if u != event.Owner && u != event.BotUser {
 				others++
 			}
 		}

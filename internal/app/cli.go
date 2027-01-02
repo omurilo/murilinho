@@ -17,6 +17,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
+	"murilinho/internal/event"
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -265,7 +266,7 @@ func cli(args []string) error {
 		}
 		return inspect(action, path)
 	case "remoto", "remote":
-		if err = loadIdentity(root); err != nil {
+		if err = event.Load(root); err != nil {
 			return err
 		}
 		if localized := map[string]string{"ligar": "start", "desligar": "stop", "acesso": "access", "senha": "access", "parar": "stop"}[arg]; localized != "" {
@@ -273,7 +274,7 @@ func cli(args []string) error {
 		}
 		return remoteAccess(root).Command(ctx, arg)
 	case "start", "supervise":
-		if err = loadIdentity(root); err != nil {
+		if err = event.Load(root); err != nil {
 			return err
 		}
 		if action == "supervise" && base.Exists("supervision.disabled") {
@@ -319,7 +320,7 @@ func cli(args []string) error {
 		}
 		return nil
 	}
-	if err = loadIdentity(root); err != nil {
+	if err = event.Load(root); err != nil {
 		return err
 	}
 	db, err := store.Open(root, false)
@@ -456,7 +457,7 @@ func cli(args []string) error {
 				}
 			}
 			text := map[string]string{"economy": "economia status", "parallel": "paralelo " + arg, "steering": "steering " + arg}[action]
-			reply, err := command(tx, 0, Event{"kind": "request", "user": owner, "channel": botDM, "text": strings.TrimSpace(text)})
+			reply, err := command(tx, 0, Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": strings.TrimSpace(text)})
 			if err != nil {
 				return err
 			}

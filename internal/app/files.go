@@ -15,6 +15,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -240,10 +241,10 @@ func (r Runtime) sendFiles(ctx context.Context, api slack.Request) error {
 	if json.Unmarshal([]byte(raw), &e) != nil {
 		return save("failed", "origem inválida", "", 0)
 	}
-	ch, thread := eventDestination(e)
-	if slackPersonal(e) {
-		ch, thread = botDM, ""
-		if err = r.DB.QueryRow("SELECT thread_ts FROM thread_routes WHERE conversation=?", eventConversation(e)).Scan(&thread); err != nil && !errors.Is(err, sql.ErrNoRows) {
+	ch, thread := event.Destination(e)
+	if event.Personal(e) {
+		ch, thread = event.BotDM, ""
+		if err = r.DB.QueryRow("SELECT thread_ts FROM thread_routes WHERE conversation=?", event.Conversation(e)).Scan(&thread); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 	}

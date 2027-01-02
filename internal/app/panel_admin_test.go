@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
@@ -49,7 +50,7 @@ func adminFixture(t *testing.T) *adminCase {
 			case "users.list":
 				return Event{"members": []any{Event{"id": "UANA0001", "real_name": "Ána Souza"}, Event{"id": "UBOB0001", "real_name": "Bob"}, Event{"id": "UANABOT1", "real_name": "Ana", "is_bot": true}}}, nil
 			case "chat.postMessage":
-				if who != "bot_token" || p["channel"] != botDM {
+				if who != "bot_token" || p["channel"] != event.BotDM {
 					t.Error("posted elsewhere", who, p["channel"])
 				}
 				c.posts = append(c.posts, fmt.Sprint(p["text"]))
@@ -132,7 +133,7 @@ func TestPanelAccess(t *testing.T) {
 	c.refuses(grant(Event{"approval_password": ""}), "senha")
 	c.refuses(grant(Event{"approval_password": "errada"}), "Senha não confirmada") // ggignore
 	c.refuses(grant(Event{"capability": "admin"}), "acesso da lista")
-	c.refuses(grant(Event{"user": owner}), "pessoa da lista")
+	c.refuses(grant(Event{"user": event.Owner}), "pessoa da lista")
 	c.refuses(grant(Event{"user": "ana"}), "pessoa da lista")
 	c.refuses(grant(Event{"term": "7d> leitura"}), "prazo")
 	if c.count("SELECT count(*) FROM access_grants") != 0 {
@@ -201,7 +202,7 @@ func TestPanelReminders(t *testing.T) {
 	if err := c.db.QueryRow("SELECT event FROM jobs WHERE event_key=?", fmt.Sprintf("reminder:%d", id)).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	if e := base.Parse(raw); !slackOwnerRequest(e) || e.Str("text") != "conferir o job da madrugada" || eventThread(e) != "1798800000.000101" {
+	if e := base.Parse(raw); !event.FromOwner(e) || e.Str("text") != "conferir o job da madrugada" || event.Thread(e) != "1798800000.000101" {
 		t.Fatal(raw)
 	}
 	c.refuses(update, "já disparou")
@@ -256,7 +257,7 @@ func TestPanelAdminGuards(t *testing.T) {
 
 func TestPanelWorks(t *testing.T) {
 	c := adminFixture(t)
-	d := &deskCase{T: t, db: c.db, root: t.TempDir(), e: Event{"kind": "request", "user": owner, "channel": botDM, "text": "ajustar regra", "ts": "1"}, job: 1}
+	d := &deskCase{T: t, db: c.db, root: t.TempDir(), e: Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "text": "ajustar regra", "ts": "1"}, job: 1}
 	d.does(works.ToolOpen, Event{"especialista": "desenvolvedor", "titulo": "Corrigir o filtro"})
 	group := func() string {
 		_, out := c.call("GET", "/api/works", nil)

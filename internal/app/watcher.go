@@ -16,11 +16,12 @@ import (
 	"time"
 
 	"murilinho/internal/base"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 )
 
 func watchHuman(m Event) bool {
-	if m.Str("user") == "" || m.Str("user") == botUser || m.Str("user") == "USLACKBOT" || m.Has("bot_id") || m.Has("bot") || m.Has("edited") {
+	if m.Str("user") == "" || m.Str("user") == event.BotUser || m.Str("user") == "USLACKBOT" || m.Has("bot_id") || m.Has("bot") || m.Has("edited") {
 		return false
 	}
 	switch m.Str("subtype") {
@@ -53,10 +54,10 @@ func watchEvent(m Event, ch, thread, kind string) Event {
 	if !watchHuman(m) || ch == "" || !slackDecimal.MatchString(m.Str("ts")) {
 		return nil
 	}
-	if kind == "request" && m.Str("user") != owner {
+	if kind == "request" && m.Str("user") != event.Owner {
 		return nil
 	}
-	if kind == "bot_dm" && (ch == botDM || m.Str("user") == owner) {
+	if kind == "bot_dm" && (ch == event.BotDM || m.Str("user") == event.Owner) {
 		return nil
 	}
 	e := base.Pick(m, "ts", "user", "subtype", "attachments", "permalink")
@@ -79,16 +80,16 @@ func watchEvent(m Event, ch, thread, kind string) Event {
 	return e
 }
 func watchMention(m Event, ch string, personal bool) Event {
-	if ch == botDM || !mention.MatchString(m.Str("text")) {
+	if ch == event.BotDM || !event.Mention.MatchString(m.Str("text")) {
 		return nil
 	}
 	k := "bot_mention"
-	if m.Str("user") == owner {
+	if m.Str("user") == event.Owner {
 		k = "request"
 	} else if strings.HasPrefix(ch, "D") {
 		return nil
 	}
-	e := watchEvent(m, ch, eventThread(m), k)
+	e := watchEvent(m, ch, event.Thread(m), k)
 	if e != nil && personal {
 		e["_personal_dm"] = true
 	}
@@ -98,7 +99,7 @@ func watchMention(m Event, ch string, personal bool) Event {
 	return e
 }
 func watchSocketEvent(payload Event) Event {
-	if slackTeam == "" || payload.Str("team_id") != slackTeam || botAppID == "" || payload.Str("api_app_id") != botAppID {
+	if event.Team == "" || payload.Str("team_id") != event.Team || event.AppID == "" || payload.Str("api_app_id") != event.AppID {
 		return nil
 	}
 	m := base.Map(payload["event"])
@@ -108,18 +109,18 @@ func watchSocketEvent(payload Event) Event {
 	case "app_mention":
 		e = watchMention(m, ch, m.Str("channel_type") == "mpim")
 	case "message":
-		if m.Str("channel_type") != "im" && (ch == "" || ch != workChannel()) {
+		if m.Str("channel_type") != "im" && (ch == "" || ch != event.WorkChannel()) {
 			return nil
 		}
 		k := "bot_dm"
-		if ownerHome(ch) {
+		if event.OwnerHome(ch) {
 			k = "request"
 		}
 		e = watchEvent(m, ch, "", k)
 	}
 	if e != nil {
 		e["via_socket"] = true
-		if ch == botDM && slackOwnerRequest(e) && (contextRequest.MatchString(e.Str("text")) || watchConversation.MatchString(strings.TrimSpace(e.Str("text")))) {
+		if ch == event.BotDM && event.FromOwner(e) && (contextRequest.MatchString(e.Str("text")) || watchConversation.MatchString(strings.TrimSpace(e.Str("text")))) {
 			if screen := screenContext(m["app_context"]); len(screen) > 0 {
 				e["_screen"] = screen
 			}
@@ -237,7 +238,7 @@ func (w *slackWatcher) emit(e Event) error {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if slices.Contains(w.recent, eventKey(e)) {
+	if slices.Contains(w.recent, event.Key(e)) {
 		return nil
 	}
 	b, err := json.Marshal(e)
@@ -268,7 +269,7 @@ func (w *slackWatcher) emit(e Event) error {
 	if err = f.Sync(); err != nil {
 		return err
 	}
-	w.recent = append(w.recent, eventKey(e))
+	w.recent = append(w.recent, event.Key(e))
 	if len(w.recent) > 1000 {
 		w.recent = w.recent[1:]
 	}
@@ -277,7 +278,7 @@ func (w *slackWatcher) emit(e Event) error {
 	}
 	switch e.Str("kind") {
 	case "request", "bot_mention", "bot_dm":
-		if e.Str("channel") != selfDM {
+		if e.Str("channel") != event.SelfDM {
 			select {
 			case w.ack <- e:
 			default:
@@ -293,12 +294,12 @@ func (w *slackWatcher) ackLoop(ctx context.Context) {
 			return
 		case e := <-w.ack:
 			a, why := eventDecision(e)
-			if why == "acknowledgement" && e.Str("channel") == workChannel() {
+			if why == "acknowledgement" && e.Str("channel") == event.WorkChannel() {
 				_ = slackReaction(ctx, w.api, e, "+1")
 			}
 			if a != "ignore" {
 				_ = slackReaction(ctx, w.api, e, "eyes")
-				_, _ = w.api(ctx, "bot_token", "assistant.threads.setStatus", Event{"channel_id": e.Str("channel"), "thread_ts": eventThread(e), "status": "está pensando…"})
+				_, _ = w.api(ctx, "bot_token", "assistant.threads.setStatus", Event{"channel_id": e.Str("channel"), "thread_ts": event.Thread(e), "status": "está pensando…"})
 			}
 		}
 	}
@@ -306,7 +307,7 @@ func (w *slackWatcher) ackLoop(ctx context.Context) {
 
 // watchSlack listens until the context ends. Only one runs in each profile.
 func watchSlack(ctx context.Context, s slack.Client, db *sql.DB) error {
-	if owner == "" || botDM == "" || botUser == "" {
+	if event.Owner == "" || event.BotDM == "" || event.BotUser == "" {
 		return errors.New("perfil Slack incompleto")
 	}
 	lock, err := os.OpenFile(filepath.Join(s.Root, "watcher.lock"), os.O_CREATE|os.O_RDWR, 0600)
@@ -347,7 +348,7 @@ func watchSlack(ctx context.Context, s slack.Client, db *sql.DB) error {
 		wait := 4 * time.Second
 		if w.connected.Load() {
 			wait = 10 * time.Second
-			if workChannel() != "" {
+			if event.WorkChannel() != "" {
 				wait = 5 * time.Second
 			}
 		}

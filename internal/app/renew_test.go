@@ -11,6 +11,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
+	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -39,9 +40,9 @@ func (c *renewCase) api(_ context.Context, identity, method string, p map[string
 // renewFixture runs a real request until its approval runs out of time.
 func renewFixture(t *testing.T, delivered bool) *renewCase {
 	t.Helper()
-	prevTeam, prevApp := slackTeam, botAppID
-	slackTeam, botAppID = "TTEST", "ATEST"
-	t.Cleanup(func() { slackTeam, botAppID = prevTeam, prevApp })
+	prevTeam, prevApp := event.Team, event.AppID
+	event.Team, event.AppID = "TTEST", "ATEST"
+	t.Cleanup(func() { event.Team, event.AppID = prevTeam, prevApp })
 	db, dir, _ := panelFixture(t)
 	c := &renewCase{db: db}
 	c.r = Runtime{Root: dir, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
@@ -115,7 +116,7 @@ func (c *renewCase) count(t *testing.T, q string) (n int) {
 }
 func renewPayload(update Event) Event {
 	button := Event{"type": "button", "action_id": "approval_renew", "value": "1", "block_id": "approval_1", "action_ts": fmt.Sprint(store.Now())}
-	return Event{"type": "block_actions", "team": Event{"id": slackTeam}, "api_app_id": botAppID, "user": Event{"id": owner}, "channel": Event{"id": botDM}, "message": Event{"ts": renewTS, "user": botUser}, "container": Event{"type": "message", "channel_id": botDM, "message_ts": renewTS}, "actions": []Event{button}}
+	return Event{"type": "block_actions", "team": Event{"id": event.Team}, "api_app_id": event.AppID, "user": Event{"id": event.Owner}, "channel": Event{"id": event.BotDM}, "message": Event{"ts": renewTS, "user": event.BotUser}, "container": Event{"type": "message", "channel_id": event.BotDM, "message_ts": renewTS}, "actions": []Event{button}}
 }
 
 func TestRenewExpiredApproval(t *testing.T) {
@@ -136,7 +137,7 @@ func TestRenewExpiredApproval(t *testing.T) {
 		t.Fatal("the message must change exactly once", len(c.updates))
 	}
 	shown := base.JSON(c.updates[0])
-	if u := c.updates[0]; u.Str("ts") != renewTS || u.Str("channel") != botDM || !strings.Contains(shown, "venceu sem resposta") || !strings.Contains(shown, "Renovar pedido") || !strings.Contains(shown, "Pedido #1") {
+	if u := c.updates[0]; u.Str("ts") != renewTS || u.Str("channel") != event.BotDM || !strings.Contains(shown, "venceu sem resposta") || !strings.Contains(shown, "Renovar pedido") || !strings.Contains(shown, "Pedido #1") {
 		t.Fatal(shown)
 	}
 	for _, gone := range []string{"approval_grant", "approval_run", "approval_deny", "touch um-arquivo", "Expira em"} {
