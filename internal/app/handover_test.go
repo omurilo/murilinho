@@ -17,6 +17,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/store"
+	"murilinho/internal/upgrade"
 )
 
 func handoverStore(t *testing.T) (string, *sql.DB) {
@@ -79,8 +80,8 @@ func TestHandoverKeepsRunningRequest(t *testing.T) {
 		}
 	}}
 	addRequest(t, db, 1, "pending")
-	updates, oldDone, newDone := make(chan *replacement), make(chan error, 1), make(chan error, 1)
-	activate := func(u *replacement) error {
+	updates, oldDone, newDone := make(chan *upgrade.Replacement), make(chan error, 1), make(chan error, 1)
+	activate := func(u *upgrade.Replacement) error {
 		if _, err := livePID(root); err == nil {
 			t.Error("a antiga ainda se apresenta como ativa")
 		}
@@ -103,7 +104,7 @@ func TestHandoverKeepsRunningRequest(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("pedido não iniciou")
 	}
-	updates <- &replacement{tag: "v9.9.9", handover: true}
+	updates <- &upgrade.Replacement{Tag: "v9.9.9", Handover: true}
 	eventually(t, "a nova não assumiu", func() bool { _, err := livePID(root); return err == nil && len(retiring(root)) == 1 })
 	addRequest(t, db, 2, "pending")
 	eventually(t, "a fila não andou", func() bool { _, _, r := jobIs(t, db, 2); return r == "feito pela nova" })
@@ -147,12 +148,12 @@ func TestSwapWaitsWithoutHandover(t *testing.T) {
 		return "s", "feito", nil, nil
 	}}
 	addRequest(t, db, 1, "pending")
-	updates, done := make(chan *replacement), make(chan error, 1)
+	updates, done := make(chan *upgrade.Replacement), make(chan error, 1)
 	go func() {
-		done <- r.serveUntil(context.Background(), false, updates, func(*replacement) error { t.Error("troca antecipada"); return nil })
+		done <- r.serveUntil(context.Background(), false, updates, func(*upgrade.Replacement) error { t.Error("troca antecipada"); return nil })
 	}()
 	<-started
-	u := &replacement{tag: "v0.0.1"}
+	u := &upgrade.Replacement{Tag: "v0.0.1"}
 	updates <- u
 	select {
 	case err := <-done:
@@ -246,7 +247,7 @@ func TestHandoverProbe(t *testing.T) {
 		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if got := acceptsHandover(context.Background(), path); got != want {
+		if got := upgrade.AcceptsHandover(context.Background(), path); got != want {
 			t.Fatal(body, got)
 		}
 	}
@@ -302,7 +303,7 @@ func TestHandoverHelper(t *testing.T) {
 	defer db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	defer stop()
-	updates := make(chan *replacement)
+	updates := make(chan *upgrade.Replacement)
 	r := Runtime{Root: root, DB: db, History: func(context.Context, Event, string) ([]Event, error) { return nil, nil }}
 	r.Execute = func(ctx context.Context, _ engine.Request) (string, string, map[string]int, error) {
 		if role == "new" {
@@ -312,11 +313,11 @@ func TestHandoverHelper(t *testing.T) {
 			for !base.Exists(filepath.Join(root, "swap")) {
 				time.Sleep(20 * time.Millisecond)
 			}
-			path, err := stageBinary(root, []byte(handoverScript("new", root)))
+			path, err := upgrade.Stage(root, []byte(handoverScript("new", root)))
 			data, _ := os.ReadFile(path)
-			lock, lockErr := updateLock(root)
+			lock, lockErr := upgrade.Lock(root)
 			if err == nil && lockErr == nil {
-				updates <- &replacement{path: path, tag: "v9.9.9", digest: binaryDigest(data), lock: lock, handover: acceptsHandover(ctx, path)}
+				updates <- &upgrade.Replacement{Path: path, Tag: "v9.9.9", Digest: upgrade.Digest(data), Lock: lock, Handover: upgrade.AcceptsHandover(ctx, path)}
 			}
 		}()
 		for end := time.Now().Add(time.Minute); time.Now().Before(end) && ctx.Err() == nil; time.Sleep(20 * time.Millisecond) {
@@ -326,13 +327,13 @@ func TestHandoverHelper(t *testing.T) {
 		}
 		return "s", "", nil, ctx.Err()
 	}
-	if err = r.serveUntil(ctx, false, updates, r.activate); err != nil {
+	if err = r.serveUntil(ctx, false, updates, r.updater().Activate); err != nil {
 		t.Log(err)
 	}
 }
 
 func handoverScript(role, root string) string {
-	return fmt.Sprintf("#!/bin/sh\n[ \"$1 $2\" = \"version handover\" ] && { echo %s; exit; }\nHANDOVER_ROLE=%s HANDOVER_ROOT='%s' exec '%s' -test.run '^TestHandoverHelper$'\n", handoverFormat, role, root, os.Args[0])
+	return fmt.Sprintf("#!/bin/sh\n[ \"$1 $2\" = \"version handover\" ] && { echo %s; exit; }\nHANDOVER_ROLE=%s HANDOVER_ROOT='%s' exec '%s' -test.run '^TestHandoverHelper$'\n", upgrade.HandoverFormat, role, root, os.Args[0])
 }
 
 // Two real processes: the swap itself, then the old one ending well, killed or stopped.

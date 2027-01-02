@@ -20,6 +20,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/escuta"
 	"murilinho/internal/store"
+	"murilinho/internal/upgrade"
 )
 
 func panelPermalink(e Event) string {
@@ -40,7 +41,7 @@ func panelState(db *sql.DB, root string) (Event, error) {
 	}
 	now := store.Now()
 	hour := int64(now) / 3600 * 3600
-	result := Event{"updates": updateStatus(tx, root), "now": now, "counts": s.Counts, "motor": s.Motor, "workers": s.Workers, "limits": Event{"min_workers": 1, "max_workers": maxWorkers}}
+	result := Event{"updates": upgrade.Status(tx, root), "now": now, "counts": s.Counts, "motor": s.Motor, "workers": s.Workers, "limits": Event{"min_workers": 1, "max_workers": maxWorkers}}
 	jobs, err := store.Rows(tx, `SELECT j.id,j.kind,j.motor,j.model,j.status,j.created,j.updated,j.parent_id,j.event,r.worker,r.stage,r.heartbeat,r.started,r.finished,r.prompt_chars,r.usage_json FROM jobs j LEFT JOIN job_runs r ON r.id=(SELECT max(x.id) FROM job_runs x WHERE x.job_id=j.id) WHERE j.kind!='incoming' AND j.status!='legacy_ignored' ORDER BY CASE j.status WHEN 'running' THEN 0 WHEN 'retry_wait' THEN 1 WHEN 'pending' THEN 1 WHEN 'needs_review' THEN 2 WHEN 'sending' THEN 2 WHEN 'ready' THEN 2 ELSE 3 END,j.id DESC LIMIT 120`)
 	if err != nil {
 		return nil, err

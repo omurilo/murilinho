@@ -53,14 +53,14 @@ Um registro que não pode ser lido, na fila ou na entrega, é separado para revi
 | `completeModels` | 1 s | Consulta os modelos do motor e responde `modelos` e `modelo NOME` |
 | `lapse` | 2 s | Troca a mensagem de aprovação vencida pelo alerta com **Renovar pedido** |
 | automação | conforme config | Comandos agendados e manter acordado |
-| `watchUpdates` | 3 s | Verifica pedidos de atualização |
+| `upgrade.Watch` | 3 s | Verifica pedidos de atualização |
 | `Dispatcher.Serve` | 100 ms ocioso | Reserva e executa pedidos |
 
 ### Reinício e atualização
 
 Ao iniciar, `recoverJobs` leva todo pedido que estava `running` para `needs_review` com a causa `restart_resume`. O controlador nunca reexecuta sozinho um pedido interrompido, porque não sabe quais efeitos já aconteceram.
 
-Na atualização, `watchUpdates` prepara o binário novo e o entrega ao `serve`. A troca guarda o executável anterior como `murilinho.previous` e sobe o processo novo. Se a subida falhar, o anterior é restaurado e o modo de atualização volta para manual.
+Na atualização, `upgrade.Watch` prepara o binário novo e o entrega ao `serve`. A troca guarda o executável anterior como `murilinho.previous` e sobe o processo novo. Se a subida falhar, o anterior é restaurado e o modo de atualização volta para manual.
 
 Com pedidos em execução, há uma passagem de bastão (`handover.go`):
 
@@ -69,7 +69,7 @@ Com pedidos em execução, há uma passagem de bastão (`handover.go`):
 3. A antiga termina só os seus pedidos e sai. Aprovações e respostas passam pelo banco.
 4. Se a antiga cair, a trava some. `reapRetired` encerra os motores que ela deixou e manda os pedidos dela para revisão.
 
-O limite de paralelismo e a ordem por thread valem para as duas versões juntas. A nova precisa responder `handover-1` a `version handover`. Se não responder, ou no rollback para uma versão antiga, a troca espera os pedidos terminarem. Mudou o banco de um jeito que a versão anterior não entende? Aumente `handoverFormat`.
+O limite de paralelismo e a ordem por thread valem para as duas versões juntas. A nova precisa responder `handover-1` a `version handover`. Se não responder, ou no rollback para uma versão antiga, a troca espera os pedidos terminarem. Mudou o banco de um jeito que a versão anterior não entende? Aumente `upgrade.HandoverFormat`.
 
 ## Fluxo de um pedido
 
