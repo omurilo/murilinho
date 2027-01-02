@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"murilinho/internal/engine"
+	"murilinho/internal/gate"
 )
 
 // No test may reach a real model. Each one sets its own reading.
@@ -119,17 +120,17 @@ func TestConsultVerdict(t *testing.T) {
 // A wrong reading of the message must not change anything: a released
 // conversation or the admin mode approve writes only outside a consultation.
 func TestConsultNeverChangesAlone(t *testing.T) {
-	prev := gateClassify
-	gateClassify = func(string, bool) func(context.Context, string, string) (string, error) {
+	prev := gate.Classify
+	gate.Classify = func(string, bool) func(context.Context, string, string) (string, error) {
 		return func(_ context.Context, _, command string) (string, error) {
 			if strings.Contains(command, "touch") {
-				return gateUnsafe, nil
+				return gate.Unsafe, nil
 			}
-			return gateSafe, nil
+			return gate.Safe, nil
 		}
 	}
-	defer func() { gateClassify = prev }()
-	for _, mode := range []string{modeRisk, modeAdmin} {
+	defer func() { gate.Classify = prev }()
+	for _, mode := range []string{engine.ModeRisk, engine.ModeAdmin} {
 		for _, state := range []string{stateConsult, "parallel"} {
 			db, dir, _ := panelFixture(t)
 			c := &renewCase{db: db}
@@ -153,7 +154,7 @@ func TestConsultNeverChangesAlone(t *testing.T) {
 				if err := tx.QueryRow("SELECT conversation FROM jobs WHERE id=1").Scan(&talk); err != nil {
 					return err
 				}
-				return releaseTalk(tx, talk)
+				return gate.ReleaseTalk(tx, talk)
 			})
 			c.run(t)
 			if !ran {
@@ -165,7 +166,7 @@ func TestConsultNeverChangesAlone(t *testing.T) {
 
 func TestConsultAsksBeforeSending(t *testing.T) {
 	db, _, _ := panelFixture(t)
-	if _, err := db.Exec("INSERT OR REPLACE INTO config VALUES('permission_mode','" + modeAdmin + "')"); err != nil {
+	if _, err := db.Exec("INSERT OR REPLACE INTO config VALUES('permission_mode','" + engine.ModeAdmin + "')"); err != nil {
 		t.Fatal(err)
 	}
 	for _, consult := range []bool{true, false} {

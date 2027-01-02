@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/gate"
 )
 
 // A message that only asks something does not need the thread's turn. A small
@@ -54,7 +55,7 @@ func consultVerdict(raw []byte) (bool, error) {
 func classifyConsult(ctx context.Context, motor, message string, unfinished []string) (bool, error) {
 	input := "Messages as JSON:\n" + base.JSON(Event{"unfinished_requests": unfinished, "new_message": message})
 	for _, again := range []bool{false, true} {
-		raw, err := askSmall(ctx, motor, again, consultPrompt, input)
+		raw, err := gate.Ask(ctx, motor, again, consultPrompt, input)
 		if err != nil {
 			return false, err
 		}

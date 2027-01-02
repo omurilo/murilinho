@@ -14,6 +14,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/remote"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -97,7 +98,7 @@ func queueReview(tx *sql.Tx, j Job, cause string) error {
 		msg = "Autorize o aplicativo no desktop antes de retomar."
 	case cause == "agent:stopped":
 		msg = "Você interrompeu o pedido no Slack. Confira os efeitos antes de retomar."
-	case cause == causeDanger:
+	case cause == gate.CauseDanger:
 		msg = "Um comando foi bloqueado porque parece ataque ou prompt injection. Confira a origem antes de retomar."
 	case cause == causeLapsed:
 		msg = "A aprovação venceu sem resposta. Retome pelo painel para ela ser pedida de novo."

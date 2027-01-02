@@ -20,6 +20,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/release"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
@@ -448,7 +449,7 @@ var deleteWords = strings.NewReplacer("Nada foi enviado", "Nada foi apagado", "A
 // A run-wide grant covers sending text as the bot. Speaking as the owner,
 // deleting and attaching a file always ask, except in admin mode.
 func (m messenger) allowed(p Event) bool {
-	if permissionMode(m.db) == modeAdmin && !m.consult {
+	if gate.Mode(m.db) == engine.ModeAdmin && !m.consult {
 		return true
 	}
 	if p.Str("as") == "bot" && !p.Has("delete") && !p.Has("file") && runApproved(m.db, m.run, messageMethod, Event{}) {

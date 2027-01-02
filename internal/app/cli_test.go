@@ -3,6 +3,8 @@ package app
 import (
 	"strings"
 	"testing"
+
+	"murilinho/internal/gate"
 )
 
 func TestEnglishTerminalCommands(t *testing.T) {
@@ -33,7 +35,7 @@ func TestEnglishTerminalCommands(t *testing.T) {
 		}
 	}
 	for _, in := range []string{"permission ask", "permission dangerous", "permission admin", "permission status"} {
-		if !permissionCmd.MatchString(strings.Join(nativeArgs(strings.Fields(in)), " ")) {
+		if !gate.ModeCmd.MatchString(strings.Join(nativeArgs(strings.Fields(in)), " ")) {
 			t.Errorf("%q não chega ao modo de permissão", in)
 		}
 	}

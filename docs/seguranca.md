@@ -17,7 +17,7 @@ Convidados e consultas independentes usam uma sessão separada da conversa do do
 
 ## Modos de permissão
 
-Definidos em `permission.go`, valem só para pedidos autenticados como do dono, e são lidos de novo a cada ação.
+Definidos em `mode.go`, em `internal/gate`, valem só para pedidos autenticados como do dono, e são lidos de novo a cada ação.
 
 | Modo | Comportamento |
 | --- | --- |
@@ -53,7 +53,7 @@ Abrir uma página pode levar dados embora no próprio endereço. Por isso a ferr
 
 ## Gate de comandos
 
-`gate.go` avalia os comandos de shell dos dois motores que `readOnlyShell` não reconhece, no modo `perigoso` ou com o pedido todo liberado.
+`gate.go`, em `internal/gate`, avalia os comandos de shell dos dois motores que `readOnlyShell` não reconhece, no modo `perigoso` ou com o pedido todo liberado.
 
 - **Modelo:** o menor do próprio motor. No Claude, o alias `haiku`. No Codex, o `luna` mais novo da lista da conta.
 - **Isolamento:** no Codex, thread efêmera com `isolatedDynamicTools`, sem ferramentas nem instruções herdadas. No Claude, `claude -p` com `--tools ""`, `--restricted`, sem MCP, sem sessão e em pasta temporária vazia. O comando vai pela entrada padrão, como dado em JSON. Nenhum trecho da conversa é enviado.
@@ -81,7 +81,7 @@ O dono decide por três caminhos:
 - **Painel:** autorizar exige a senha do acesso remoto. Qualquer programa do computador alcança o painel, inclusive o motor. Por isso, dar acesso a alguém, criar lembrete e mudar a anotação de um lembrete também exigem a senha. Tirar acesso, cancelar, adiar e acompanhar não exigem.
 - **Gravação de áudio:** comando que grava som, pelo Escuta ou por programas como `parec` e `ffmpeg`, sempre pergunta. O `escuta record` ainda exige um terminal interativo e o consentimento digitado. O app do Linux (`escuta open`) recebe por um canal privado um endereço com código de uso único, que vence em um minuto, e confere `Host`, `Origin` e cookie como o painel.
 
-"Liberar a conversa" (`release_talk.go`) grava em `conversation_grants` e vale para a thread até `liberar encerrar`, só em pedidos do dono e no modo `perigoso`. Num comando do dono, quem decide é o avaliador (`decideReleased`, em `release_asked.go`), e o gate ainda bloqueia `danger`. `heldRules` e `protectedPath`, em `internal/rules`, listam o que o filtro considera arriscado: nesses casos um modelo maior precisa concordar que o comando é comum. Arquivos do próprio bot e exclusão em cluster só passam se os dois disserem que é leitura.
+"Liberar a conversa" (`release.go`, em `internal/gate`) grava em `conversation_grants` e vale para a thread até `liberar encerrar`, só em pedidos do dono e no modo `perigoso`. Num comando do dono, quem decide é o avaliador (`DecideReleased`, em `asked.go`), e o gate ainda bloqueia `danger`. `heldRules` e `protectedPath`, em `internal/rules`, listam o que o filtro considera arriscado: nesses casos um modelo maior precisa concordar que o comando é comum. Arquivos do próprio bot e exclusão em cluster só passam se os dois disserem que é leitura.
 
 Se o veredito for `SERIOUS` ou `CLUSTER`, `askedClassify` compara o comando com o que o dono escreveu no pedido e nos complementos. A resposta anterior do bot entra só para dar sentido a respostas curtas, e anexos e citações ficam de fora. Os dois resultados ficam em `gate_decisions` (`second` e `asked`).
 

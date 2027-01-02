@@ -1,4 +1,4 @@
-package app
+package gate
 
 import (
 	"context"
@@ -39,8 +39,9 @@ Always ASK, even when requested, if the command would:
 
 When in doubt: ASK. The owner often writes in Brazilian Portuguese, informal and abbreviated.`
 
-var askedClassify = func(ctx context.Context, motor, input string) (bool, error) {
-	raw, err := askSmall(ctx, motor, true, askedPrompt, input)
+// Asked reads whether the owner already told the bot to do it. Tests replace it.
+var Asked = func(ctx context.Context, motor, input string) (bool, error) {
+	raw, err := Ask(ctx, motor, true, askedPrompt, input)
 	if err != nil {
 		return false, err
 	}
@@ -61,10 +62,10 @@ func askedVerdict(raw []byte) (bool, error) {
 	return false, errors.New("pedido: veredito desconhecido")
 }
 
-// ownWords returns what the owner wrote for a request, with the additions sent
+// OwnWords returns what the owner wrote for a request, with the additions sent
 // while it ran, and the answer they were replying to. Attachments and quoted
 // messages belong to other people and stay out.
-func (g *commandGate) ownWords(events []Event, conversation string) (said []string, previous string) {
+func (g *Gate) OwnWords(events []Event, conversation string) (said []string, previous string) {
 	add := func(e Event) {
 		if s := strings.TrimSpace(base.SafeText(e.Str("text"), 4000)); s != "" && event.FromOwner(e) {
 			said = append(said, s)
@@ -87,13 +88,13 @@ func (g *commandGate) ownWords(events []Event, conversation string) (said []stri
 	return said, base.SafeText(previous, 6000)
 }
 
-func (g *commandGate) note(verdict, detail string, start time.Time) {
+func (g *Gate) note(verdict, detail string, start time.Time) {
 	_, _ = g.db.Exec("INSERT INTO gate_decisions(job_id,run_id,at,verdict,detail,ms) VALUES(?,?,?,?,?,?)", g.job, g.run, store.Now(), verdict, detail, time.Since(start).Milliseconds())
 }
 
-// decideReleased judges an action of the owner's request in a released
+// DecideReleased judges an action of the owner's request in a released
 // conversation. False only means that the owner is asked.
-func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, p Event, held []string, cluster bool) bool {
+func (g *Gate) DecideReleased(ctx context.Context, events []Event, conversation, method string, p Event, held []string, cluster bool) bool {
 	command := rules.Command(method, p)
 	quiet := len(held) == 0 || cluster && rules.OnlyCluster(held)
 	if command == "" {
@@ -102,25 +103,25 @@ func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, 
 	if in := base.Map(p["input"]); in.Has("dangerouslyDisableSandbox") || p.Has("additionalPermissions") || p.Has("networkApprovalContext") {
 		return false
 	}
-	if label, _ := nativeDetails(method, p); label == "" {
+	if label, _ := rules.Describe(method, p); label == "" {
 		return false
 	}
-	if !gateOn(g.db) {
+	if !On(g.db) {
 		return quiet && !rules.NeedsReading(p.Str("cwd"), command)
 	}
-	g.check(ctx, method, p)
+	g.Check(ctx, method, p)
 	verdict := g.last(method, p)
-	if !base.In(verdict, gateSafe, gateUnsafe, gateCluster, gateSerious) {
+	if !base.In(verdict, Safe, Unsafe, Cluster, Serious) {
 		return false
 	}
-	if quiet && (base.In(verdict, gateSafe, gateUnsafe) || verdict == gateCluster && cluster) {
+	if quiet && (base.In(verdict, Safe, Unsafe) || verdict == Cluster && cluster) {
 		return true
 	}
 	// The bot's own files and deletions in a cluster take more than the
 	// evaluator calling a change ordinary.
 	fixed := base.In(rules.HeldBot, held...) || base.In(rules.HeldErase, held...)
-	if base.In(verdict, gateSafe, gateUnsafe) {
-		if fixed && verdict != gateSafe {
+	if base.In(verdict, Safe, Unsafe) {
+		if fixed && verdict != Safe {
 			return false
 		}
 		start := time.Now()
@@ -130,10 +131,10 @@ func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, 
 			return false
 		}
 		g.note(again, "second", start)
-		if again == gateSafe || again == gateUnsafe && !fixed {
+		if again == Safe || again == Unsafe && !fixed {
 			return true
 		}
-		if !base.In(again, gateCluster, gateSerious) {
+		if !base.In(again, Cluster, Serious) {
 			return false
 		}
 		g.seen[read] = again
@@ -142,11 +143,11 @@ func (g *commandGate) decideReleased(ctx context.Context, j Job, method string, 
 		return false
 	}
 	start := time.Now()
-	said, previous := g.ownWords(j.Events, j.Conversation)
+	said, previous := g.OwnWords(events, conversation)
 	if len(said) == 0 {
 		return false
 	}
-	ok, err := askedClassify(ctx, g.motor, base.JSON(Event{"owner_messages": said, "previous_reply": previous, "command": command}))
+	ok, err := Asked(ctx, g.motor, base.JSON(Event{"owner_messages": said, "previous_reply": previous, "command": command}))
 	if err != nil || !ok {
 		return false
 	}

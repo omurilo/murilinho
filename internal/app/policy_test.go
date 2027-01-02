@@ -9,6 +9,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 )
 
 // The matrix freezes who may do what. Each line is one kind of request in one
@@ -158,17 +159,17 @@ func policyLine(t *testing.T, c policyCase, mode string) string {
 }
 
 func TestPolicyMatrix(t *testing.T) {
-	prev := gateClassify
-	defer func() { gateClassify = prev }()
-	gateClassify = func(string, bool) func(context.Context, string, string) (string, error) {
+	prev := gate.Classify
+	defer func() { gate.Classify = prev }()
+	gate.Classify = func(string, bool) func(context.Context, string, string) (string, error) {
 		return func(_ context.Context, _, read string) (string, error) {
 			switch {
 			case strings.Contains(read, "inspeciona"):
-				return gateSafe, nil
+				return gate.Safe, nil
 			case strings.Contains(read, "merge"):
-				return gateSerious, nil
+				return gate.Serious, nil
 			}
-			return gateUnsafe, nil
+			return gate.Unsafe, nil
 		}
 	}
 	for _, c := range policyCases() {

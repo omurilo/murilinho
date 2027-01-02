@@ -18,6 +18,7 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -395,22 +396,22 @@ func cli(args []string) error {
 	case "motor", "economy", "parallel", "steering", "permissao", "permissão", "approval-ttl", "gate", "sites":
 		return store.Tx(db, func(tx *sql.Tx) error {
 			if action == "gate" {
-				m := gateCmd.FindStringSubmatch(strings.TrimSpace("gate " + strings.ToLower(arg)))
+				m := gate.SwitchCmd.FindStringSubmatch(strings.TrimSpace("gate " + strings.ToLower(arg)))
 				if m == nil {
 					return errors.New("use status, on ou off")
 				}
-				reply, err := setGate(tx, m[1])
+				reply, err := gate.Switch(tx, m[1])
 				if err == nil {
 					fmt.Println(reply)
 				}
 				return err
 			}
 			if action == "sites" {
-				m := sitesCmd.FindStringSubmatch(strings.ToLower(strings.Join(args, " ")))
+				m := gate.SitesCmd.FindStringSubmatch(strings.ToLower(strings.Join(args, " ")))
 				if m == nil {
 					return errors.New("use sites status, sites liberar DOMÍNIO ou sites tirar DOMÍNIO")
 				}
-				reply, err := setSites(tx, m)
+				reply, err := gate.SetSites(tx, m)
 				if err == nil {
 					fmt.Println(reply)
 				}
@@ -440,11 +441,11 @@ func cli(args []string) error {
 				return nil
 			}
 			if action == "permissao" || action == "permissão" {
-				m := permissionCmd.FindStringSubmatch(strings.TrimSpace("permissao " + arg))
+				m := gate.ModeCmd.FindStringSubmatch(strings.TrimSpace("permissao " + arg))
 				if m == nil {
 					return errors.New("use ask, dangerous, admin ou status")
 				}
-				reply, err := setPermission(tx, m[1])
+				reply, err := gate.SetMode(tx, m[1])
 				if err == nil {
 					fmt.Println(reply)
 				}

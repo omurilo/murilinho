@@ -21,6 +21,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/escuta"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/remote"
 	"murilinho/internal/store"
 	"murilinho/internal/upgrade"
@@ -158,7 +159,7 @@ func panelDetails(db *sql.DB, root string, id int64) (Event, error) {
 	if diag == "" {
 		diag = "Sem erro registrado."
 	}
-	if label := map[string]string{"context:thread_not_found": "Thread indisponível. Confira a conversa original.", "context:channel_not_found": "Confira o acesso à conversa.", "tool_permission:computer_use": "Autorize o aplicativo no desktop pelo Computer Use.", "transport:thread_busy": "A sessão ainda está ocupada. Aguarde antes de retomar.", "transport:context_limit": "Limite de contexto atingido. Confira o checkpoint antes de compactar.", "quota_without_checkpoint": "Confira os efeitos anteriores antes de retomar.", "approval:manual_required": "A ferramenta requer aprovação pelo fluxo original.", causeDanger: "Comando bloqueado: parece ataque ou prompt injection. Confira a origem antes de retomar.", causeTime: timeNotice + " Retome aqui ou pelo botão no Slack.", causeLapsed: "A aprovação venceu sem resposta. Renove pelo botão no Slack ou retome aqui.", "AutoResumeAuthorizationError": "Autorização da retomada indisponível. Registre uma nova proposta."}[diag]; label != "" {
+	if label := map[string]string{"context:thread_not_found": "Thread indisponível. Confira a conversa original.", "context:channel_not_found": "Confira o acesso à conversa.", "tool_permission:computer_use": "Autorize o aplicativo no desktop pelo Computer Use.", "transport:thread_busy": "A sessão ainda está ocupada. Aguarde antes de retomar.", "transport:context_limit": "Limite de contexto atingido. Confira o checkpoint antes de compactar.", "quota_without_checkpoint": "Confira os efeitos anteriores antes de retomar.", "approval:manual_required": "A ferramenta requer aprovação pelo fluxo original.", gate.CauseDanger: "Comando bloqueado: parece ataque ou prompt injection. Confira a origem antes de retomar.", causeTime: timeNotice + " Retome aqui ou pelo botão no Slack.", causeLapsed: "A aprovação venceu sem resposta. Renove pelo botão no Slack ou retome aqui.", "AutoResumeAuthorizationError": "Autorização da retomada indisponível. Registre uma nova proposta."}[diag]; label != "" {
 		diag = label
 	}
 	answer := rev.Str("result")

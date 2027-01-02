@@ -28,7 +28,7 @@ func TestFindModel(t *testing.T) {
 		{sampleClaude, "opus", "opus"}, {sampleClaude, "opus-9.6", "claude-opus-9-6"}, {sampleClaude, "sonnet[1m]", "sonnet[1m]"}, {sampleClaude, "claude-opus-9-6", "claude-opus-9-6"},
 		{sampleCodex, "opus", ""}, {sampleCodex, "so", ""}, {sampleCodex, "", ""}, {nil, "sol", ""}, {sampleClaude, "opu", ""},
 	} {
-		if m, _ := findModel(c.list, c.name); m.ID != c.want {
+		if m, _ := engine.FindModel(c.list, c.name); m.ID != c.want {
 			t.Error(c.name, m.ID, c.want)
 		}
 	}

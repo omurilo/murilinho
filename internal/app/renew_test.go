@@ -245,7 +245,7 @@ func TestLapseFallback(t *testing.T) {
 // An expired message approval stops the run, so the request can be renewed.
 func TestMessageApprovalLapse(t *testing.T) {
 	for _, lapsed := range []bool{true, false} {
-		m, calls, _ := messageFixture(t, modeRisk)
+		m, calls, _ := messageFixture(t, engine.ModeRisk)
 		stopped := false
 		m.stop = func() { stopped = true }
 		m.approve = func(Event) bool {

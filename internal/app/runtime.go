@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"murilinho/internal/base"
+	"murilinho/internal/engine"
 	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -110,7 +111,7 @@ func setupWith(ctx context.Context, root string, s profileSlack) error {
 	}
 	if fresh {
 		// Who is starting sees every action first and relaxes it later.
-		if _, err = db.Exec("INSERT OR IGNORE INTO config VALUES('permission_mode',?)", modeAsk); err != nil {
+		if _, err = db.Exec("INSERT OR IGNORE INTO config VALUES('permission_mode',?)", engine.ModeAsk); err != nil {
 			return err
 		}
 	}

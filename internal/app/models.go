@@ -91,33 +91,6 @@ func knownModels(q store.Query, motor string) []engine.Model {
 	return out
 }
 
-// findModel accepts the exact id or a part of the name, such as opus or
-// gpt-6.1-sol. The engines list the newest first, so the first match wins.
-func findModel(list []engine.Model, name string) (engine.Model, bool) {
-	plain := func(s string) string {
-		return strings.Trim(strings.Map(func(r rune) rune {
-			if strings.ContainsRune(" ._", r) {
-				return '-'
-			}
-			return r
-		}, strings.ToLower(s)), "-")
-	}
-	want := plain(name)
-	for _, m := range list {
-		if plain(m.ID) == want || plain(m.Name) == want {
-			return m, true
-		}
-	}
-	if len(want) >= 3 {
-		for _, m := range list {
-			if strings.Contains("-"+plain(m.ID)+"-", "-"+want+"-") || strings.Contains("-"+plain(m.Name)+"-", "-"+want+"-") {
-				return m, true
-			}
-		}
-	}
-	return engine.Model{}, false
-}
-
 // topicModel is the owner's choice: this conversation first, then the default.
 // Empty means that nobody chose.
 func topicModel(q store.Query, conversation, motor string) string {
@@ -137,11 +110,11 @@ func topicModel(q store.Query, conversation, motor string) string {
 func runModel(q store.Query, motor, chosen string) string {
 	switch motor {
 	case "codex":
-		_, other := findModel(knownModels(q, "claude"), chosen)
+		_, other := engine.FindModel(knownModels(q, "claude"), chosen)
 		if chosen != "" && !strings.HasPrefix(chosen, "claude-") && (!other || strings.HasPrefix(chosen, "gpt-")) {
 			return chosen
 		}
-		if m, ok := findModel(knownModels(q, "codex"), codexFamily); ok {
+		if m, ok := engine.FindModel(knownModels(q, "codex"), codexFamily); ok {
 			return m.ID
 		}
 		return engine.CodexFallback
@@ -369,13 +342,13 @@ func modelAnswer(tx *sql.Tx, id int64, e Event, motor string, list []engine.Mode
 	if name == "" {
 		return options("")
 	}
-	if found, ok := findModel(list, name); ok {
+	if found, ok := engine.FindModel(list, name); ok {
 		body, err := chooseModel(tx, id, e, slot, found.ID, always)
 		return body, nil, err
 	}
 	hint := ""
 	for _, other := range []string{"codex", "claude"} {
-		if _, ok := findModel(knownModels(tx, other), name); ok && other != motor {
+		if _, ok := engine.FindModel(knownModels(tx, other), name); ok && other != motor {
 			hint = " Ele é do motor " + other + ": envie motor " + other + " antes."
 		}
 	}
@@ -455,7 +428,7 @@ func modelCLI(ctx context.Context, db *sql.DB, arg string, read modelLister) (st
 			}
 			return nil
 		}
-		m, ok := findModel(list, arg)
+		m, ok := engine.FindModel(list, arg)
 		if !ok {
 			return errors.New("modelo não encontrado no motor " + motor + ". Use model list")
 		}

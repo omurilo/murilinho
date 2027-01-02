@@ -7,6 +7,7 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -118,12 +119,12 @@ func nativeClick(ctx context.Context, db *sql.DB, p Event) Event {
 			return nil
 		}
 		if held == "cluster" {
-			if talkUntil(tx, key) == 0 {
+			if gate.TalkUntil(tx, key) == 0 {
 				return nil
 			}
-			err = releaseCluster(tx, key)
+			err = gate.ReleaseCluster(tx, key)
 		} else {
-			err = releaseTalk(tx, key)
+			err = gate.ReleaseTalk(tx, key)
 		}
 		if err != nil {
 			return nil

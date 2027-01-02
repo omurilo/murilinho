@@ -65,7 +65,7 @@ func posts(calls []sentCall) (out []sentCall) {
 func sendRequest(input Event) Event { return Event{"tool": messageSend, "input": input} }
 
 func TestMessageSend(t *testing.T) {
-	m, calls, asked := messageFixture(t, modeRisk)
+	m, calls, asked := messageFixture(t, engine.ModeRisk)
 	out, err := m.handle(context.Background(), 3, sendRequest(Event{"destino": "UMARIA001", "texto": " oi ", "thread_ts": "1700000000.000009"}))
 	sent := posts(*calls)
 	if err != nil || !strings.Contains(out, "enviada") || len(*asked) != 1 || len(sent) != 1 {
@@ -101,8 +101,8 @@ func TestMessageAuthority(t *testing.T) {
 		run      bool
 		asks     int
 	}{
-		{modeAsk, "bot", false, 1}, {modeRisk, "bot", false, 1}, {modeRisk, "bot", true, 0},
-		{modeRisk, "dono", true, 1}, {modeAsk, "dono", true, 1}, {modeAdmin, "dono", false, 0},
+		{engine.ModeAsk, "bot", false, 1}, {engine.ModeRisk, "bot", false, 1}, {engine.ModeRisk, "bot", true, 0},
+		{engine.ModeRisk, "dono", true, 1}, {engine.ModeAsk, "dono", true, 1}, {engine.ModeAdmin, "dono", false, 0},
 	} {
 		m, calls, asked := messageFixture(t, tc.mode)
 		if tc.run {
@@ -118,7 +118,7 @@ func TestMessageAuthority(t *testing.T) {
 }
 
 func TestMessageRefusals(t *testing.T) {
-	m, calls, asked := messageFixture(t, modeAdmin)
+	m, calls, asked := messageFixture(t, engine.ModeAdmin)
 	m.origin = Event{"channel": "CORIGEM001", "thread_ts": "1700000000.000001", "ts": "1700000000.000002"}
 	for name, request := range map[string]Event{
 		"nome":       sendRequest(Event{"destino": "maria", "texto": "oi"}),
@@ -192,7 +192,7 @@ func TestMessageNotice(t *testing.T) {
 }
 
 func TestMessageFind(t *testing.T) {
-	m, _, _ := messageFixture(t, modeRisk)
+	m, _, _ := messageFixture(t, engine.ModeRisk)
 	m.api = func(_ context.Context, _, method string, p map[string]any) (Event, error) {
 		if method != "users.list" {
 			return nil, &slack.Problem{Code: "missing_scope"}
@@ -213,7 +213,7 @@ func TestMessageFind(t *testing.T) {
 
 // The tool process, the queue and the controller working together.
 func TestMessageRelay(t *testing.T) {
-	m, calls, _ := messageFixture(t, modeAdmin)
+	m, calls, _ := messageFixture(t, engine.ModeAdmin)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	go m.serve(ctx)
@@ -268,7 +268,7 @@ func TestHeld(t *testing.T) {
 }
 
 func TestMessageDelete(t *testing.T) {
-	m, calls, asked := messageFixture(t, modeRisk)
+	m, calls, asked := messageFixture(t, engine.ModeRisk)
 	api := m.api
 	m.api = func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
 		if method == "conversations.replies" {
@@ -343,7 +343,7 @@ func TestMessageDelete(t *testing.T) {
 func TestMessageFile(t *testing.T) {
 	var stored []byte
 	server := fileServer(t, func(w http.ResponseWriter, r *http.Request) { stored, _ = io.ReadAll(r.Body) })
-	m, calls, asked := messageFixture(t, modeRisk)
+	m, calls, asked := messageFixture(t, engine.ModeRisk)
 	m.root = t.TempDir()
 	_, out := jobFiles(m.root, 1)
 	if err := os.MkdirAll(out, 0700); err != nil {

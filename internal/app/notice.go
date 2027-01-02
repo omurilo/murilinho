@@ -12,6 +12,7 @@ import (
 	"murilinho/internal/activity"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/gate"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -252,7 +253,7 @@ func (r Runtime) follow(ctx context.Context, j Job, run int64, released func() b
 			return
 		case <-tick.C:
 		}
-		if talkUntil(r.DB, j.Conversation) == 0 || !released() {
+		if gate.TalkUntil(r.DB, j.Conversation) == 0 || !released() {
 			continue
 		}
 		_ = store.Tx(r.DB, func(tx *sql.Tx) error {
