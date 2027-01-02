@@ -14,6 +14,7 @@ import (
 	"murilinho/internal/release"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
+	"murilinho/internal/works"
 )
 
 // TestDemoPanel serves the panel of an invented profile, for the pictures of
@@ -134,13 +135,13 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 
 	// Works in every situation.
 	work := func(spec, title, status, note string, at int, parent, started float64, evidence ...string) (int64, string) {
-		s, ok := findSpecialist(root, spec)
+		s, ok := works.Find(root, spec)
 		if !ok {
 			t.Fatal(spec)
 		}
 		thread := fmt.Sprintf("%.0f.000100", now-started)
 		state := "done"
-		if status == workRunning {
+		if status == works.Running {
 			state = "running"
 		}
 		job := add(owner, thread, title, state, now-started, started/3)
@@ -149,31 +150,31 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		}
 		var id int64
 		panelDo(t, db, func(tx *sql.Tx) (err error) {
-			id, err = createWork(tx, botDM+":"+thread, owner, job, int64(parent), title, s)
+			id, err = works.Create(tx, botDM+":"+thread, owner, job, int64(parent), title, s)
 			return err
 		})
 		slice := started / float64(at+2)
-		for i, p := range s.phases {
+		for i, p := range s.Phases {
 			if i > at {
 				break
 			}
 			begin := now - started + slice*float64(i)
-			if i == at && status != workDone {
+			if i == at && status != works.Done {
 				do("UPDATE work_phases SET state='active',started=? WHERE work_id=? AND pos=?", begin, id, i+1)
 				break
 			}
-			text := p.exit
+			text := p.Exit
 			if i < len(evidence) {
 				text = evidence[i]
 			}
-			do("UPDATE work_phases SET state='done',evidence=?,checked=?,started=?,finished=? WHERE work_id=? AND pos=?", text, p.proof != proofText, begin, begin+slice, id, i+1)
-			do("INSERT INTO work_events(work_id,job_id,at,kind,text) VALUES(?,?,?,'done',?)", id, job, begin+slice, p.title+": "+text)
+			do("UPDATE work_phases SET state='done',evidence=?,checked=?,started=?,finished=? WHERE work_id=? AND pos=?", text, p.Proof != works.ProofText, begin, begin+slice, id, i+1)
+			do("INSERT INTO work_events(work_id,job_id,at,kind,text) VALUES(?,?,?,'done',?)", id, job, begin+slice, p.Title+": "+text)
 		}
 		do("UPDATE works SET status=?,note=?,created=?,updated=? WHERE id=?", status, note, now-started, now-60, id)
 		do("UPDATE work_events SET at=? WHERE work_id=? AND kind='open'", now-started, id)
 		return id, thread
 	}
-	checkout, _ := work("desenvolvedor", "Renovar o login sem derrubar o carrinho", workOwner, "Posso mergear a PR 318? CI verde e revisão sem bloqueio.", 5, 0, 5400,
+	checkout, _ := work("desenvolvedor", "Renovar o login sem derrubar o carrinho", works.WaitsOwner, "Posso mergear a PR 318? CI verde e revisão sem bloqueio.", 5, 0, 5400,
 		"Renovar o acesso cinco minutos antes de vencer, sem perder o carrinho.",
 		"3 commits em feat/renovar-login",
 		"212 testes passaram, com o caso que falhava antes",
@@ -181,11 +182,11 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		"github.com/exemplo/loja/pull/318, CI verde")
 	do("UPDATE work_phases SET rounds=1 WHERE work_id=? AND pos=2", checkout)
 	do("UPDATE works SET plan_state='guide',plan=? WHERE id=?", base.JSON(Event{"resumo": "Renovar o acesso cinco minutos antes de vencer. Pronto quando o carrinho sobrevive à renovação e a suíte passa.", "passos": []string{"Renovar antes do vencimento, em sessao.go", "Impedir duas renovações ao mesmo tempo", "Cobrir os dois casos com teste"}}), checkout)
-	_, running := work("investigador", "Achar os erros 403 do aviso de entrega", workRunning, "", 2, 0, 1500, "Só o parceiro de entregas, desde 10h52", "Primeiro erro três minutos depois do deploy do gateway")
-	_, moving := work("operador", "Atualizar o banco nos três ambientes", workRunning, "", 2, 0, 2700, "Testes, homologação e produção, com volta testada", "Backup conferido, sem alertas abertos")
+	_, running := work("investigador", "Achar os erros 403 do aviso de entrega", works.Running, "", 2, 0, 1500, "Só o parceiro de entregas, desde 10h52", "Primeiro erro três minutos depois do deploy do gateway")
+	_, moving := work("operador", "Atualizar o banco nos três ambientes", works.Running, "", 2, 0, 2700, "Testes, homologação e produção, com volta testada", "Backup conferido, sem alertas abertos")
 	do("UPDATE work_phases SET evidence='1 de 3 ambientes' WHERE state='active' AND title='Aplicar e conferir'")
-	work("revisor", "Revisar o limite de requisições", workOther, "Caio vai corrigir os dois achados. Volto amanhã às 10h.", 4, 0, 30000)
-	work("arquiteto", "Escolher como guardar as imagens", workDone, "", 6, 0, 90000)
+	work("revisor", "Revisar o limite de requisições", works.WaitsOther, "Caio vai corrigir os dois achados. Volto amanhã às 10h.", 4, 0, 30000)
+	work("arquiteto", "Escolher como guardar as imagens", works.Done, "", 6, 0, 90000)
 	do("UPDATE job_runs SET stage=CASE job_id WHEN (SELECT id FROM jobs WHERE conversation=?) THEN 'Bash · Comparar as rotas antes e depois do deploy' ELSE 'Bash · Conferir a saúde depois da atualização' END WHERE finished IS NULL", botDM+":"+running)
 	do("INSERT INTO progress(job_id,at,kind,label) SELECT id,?,'message','Sobraram duas hipóteses de quatro: assinatura vencida e regra nova no gateway.' FROM jobs WHERE conversation=?", now-20, botDM+":"+running)
 	do("INSERT INTO progress(job_id,at,kind,label) SELECT id,?,'message','O ambiente de testes terminou igual ao de antes. Seguindo para homologação.' FROM jobs WHERE conversation=?", now-15, botDM+":"+moving)

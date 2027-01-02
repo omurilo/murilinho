@@ -15,7 +15,7 @@ while IFS= read -r -d '' entry; do
     */migration_test.go) echo "Arquivo fora da lista permitida no índice."; exit 1 ;;
     *) [[ "$path" =~ ^\.github/workflows/[a-z-]+\.yml$ ||
       "$path" =~ ^(cmd|internal)/([a-z][a-z0-9]*/)+[a-z][a-z0-9_]*\.go$ ||
-      "$path" =~ ^internal/app/assets/[a-z][a-z-]*\.(sql|md|json)$ ||
+      "$path" =~ ^internal/(app|works)/assets/[a-z][a-z-]*\.(sql|md|json)$ ||
       "$path" == internal/slack/slack-manifest.json ||
       "$path" == internal/store/schema.sql ||
       "$path" =~ ^internal/(app|escuta)/web/[a-z]+\.html$ ||

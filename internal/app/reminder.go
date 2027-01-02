@@ -12,8 +12,10 @@ import (
 	"unicode/utf8"
 
 	"murilinho/internal/base"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
+	"murilinho/internal/works"
 )
 
 // A reminder brings one of the owner's requests back to the queue at a chosen
@@ -21,7 +23,7 @@ import (
 // that returns is what the owner wrote in the original request, the only thing
 // the approval rules read. What the engine noted for itself goes apart, as data.
 const (
-	reminderSet    = "agendar_lembrete"
+	reminderSet    = works.ReminderTool
 	reminderList   = "listar_lembretes"
 	reminderCancel = "cancelar_lembrete"
 
@@ -84,7 +86,7 @@ func (m messenger) remind(in Event, now time.Time) (string, error) {
 		return "", errors.New("Anote o que fazer na hora.")
 	case utf8.RuneCountInString(note) > reminderNote:
 		return "", fmt.Errorf("A anotação passa de %d caracteres. Resuma.", reminderNote)
-	case base.Sensitive.MatchString(note) || credentialShape.MatchString(note):
+	case base.Sensitive.MatchString(note) || rules.CredentialShape.MatchString(note):
 		return "", errors.New("A anotação parece conter uma credencial. Nada foi agendado.")
 	}
 	chain := int(slack.Time(obj(m.origin["_reminder"])["chain"])) + 1

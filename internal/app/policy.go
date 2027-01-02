@@ -10,6 +10,7 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
+	"murilinho/internal/works"
 )
 
 // role is who a request acts for and what the engine may receive. It is set
@@ -93,7 +94,7 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 			return false
 		}
 		if name, ok := strings.CutPrefix(p.Str("tool_name"), "mcp__"+messageServer+"__"); ok && method == engine.ClaudeTool {
-			return workTool(name)
+			return works.IsTool(name)
 		}
 		if rules.Private(r.Root, job, method, p) {
 			p["_private"] = true

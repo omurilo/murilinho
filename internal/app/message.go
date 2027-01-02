@@ -20,8 +20,10 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/release"
+	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
+	"murilinho/internal/works"
 )
 
 // The message tool must outlive the longest approval, or a late yes would send
@@ -53,9 +55,9 @@ func messageTools(onlyWork bool) []Event {
 		return Event{"name": name, "description": text, "inputSchema": Event{"type": "object", "properties": props, "required": required, "additionalProperties": false}, "_meta": Event{"anthropic/alwaysLoad": true}}
 	}
 	if onlyWork {
-		return workTools(tool, field)
+		return works.Tools(tool, field)
 	}
-	return append(append(workTools(tool, field), reminderTools(tool, field)...), []Event{
+	return append(append(works.Tools(tool, field), reminderTools(tool, field)...), []Event{
 		tool(messageFind, "Procura pessoas e canais do Slack pelo nome e devolve os IDs. Não envia nada. Se houver mais de um resultado possível, pergunte ao proprietário.", []string{"nome"}, Event{"nome": field("Nome, apelido ou canal")}),
 		tool(messageSend, "Envia uma mensagem no Slack para uma pessoa, canal ou thread. O controlador mostra destino e texto ao proprietário quando precisa de aprovação e só depois envia. Não use para responder o pedido atual, porque a resposta final já é publicada. Para anexar um arquivo, grave-o antes na pasta de saída do pedido e informe o nome em arquivo.", []string{"destino", "texto"}, Event{
 			"destino":   field("ID do Slack: U… para pessoa, C… ou G… para canal"),
@@ -78,7 +80,7 @@ func messageTool(method, name string) bool {
 		return false
 	}
 	tool, ok := strings.CutPrefix(name, "mcp__"+messageServer+"__")
-	return ok && (workTool(tool) || base.In(tool, messageFind, messageSend, messageEdit, messageDelete, reminderSet, reminderList, reminderCancel))
+	return ok && (works.IsTool(tool) || base.In(tool, messageFind, messageSend, messageEdit, messageDelete, reminderSet, reminderList, reminderCancel))
 }
 
 // The tool server is another process and does not know who the owner is, so the
@@ -210,7 +212,7 @@ type messenger struct {
 	consult  bool   // a consultation always asks before sending
 	approve  func(Event) bool
 	stop     func() // ends the run when an approval expires, so it can be renewed
-	works    *workDesk
+	works    *works.Desk
 	onlyWork bool // another person's request: no message and no reminder
 }
 
@@ -252,11 +254,11 @@ func (m messenger) next(ctx context.Context) {
 
 func (m messenger) handle(ctx context.Context, id int64, request Event) (string, error) {
 	in := base.Map(request["input"])
-	if workTool(request.Str("tool")) {
+	if works.IsTool(request.Str("tool")) {
 		if m.works == nil {
 			return "", errors.New("Este pedido não usa trabalhos. Siga sem eles.")
 		}
-		return m.works.handle(ctx, request.Str("tool"), in)
+		return m.works.Handle(ctx, request.Str("tool"), in)
 	}
 	if m.onlyWork {
 		return "", errors.New("Ferramenta indisponível para este pedido.")
@@ -296,7 +298,7 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 		return "", errors.New("Mensagem vazia.")
 	case utf8.RuneCountInString(text) > messageLimit:
 		return "", fmt.Errorf("A mensagem passa de %d caracteres e não caberia inteira na aprovação. Encurte ou divida.", messageLimit)
-	case credentialShape.MatchString(text):
+	case rules.CredentialShape.MatchString(text):
 		return "", errors.New("O texto parece conter uma credencial. Nada foi enviado.")
 	case !edit && as == "bot" && target == m.origin.Str("channel") && ts == eventThread(m.origin):
 		return "", errors.New("Esta é a thread do pedido. Use a resposta final, que o controlador publica.")

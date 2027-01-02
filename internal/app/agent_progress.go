@@ -8,6 +8,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
+	"murilinho/internal/works"
 )
 
 func (w *slackWatcher) stopAgent(m Event) {
@@ -46,8 +47,8 @@ func (r Runtime) agentCard(id, run int64, steps int, conversation, stage string)
 	stage = agentStage(stage)
 	plan := r.livePlan(id, run, stage)
 	title := fmt.Sprintf("Pedido #%d", id)
-	if w := r.jobWork(id); w != nil {
-		title = specialistTitle(w.name) + " · " + w.title
+	if w := works.Moved(r.DB, id); w != nil {
+		title = works.Title(w.Name) + " · " + w.Title
 	}
 	if steps > 0 {
 		unit := "etapas"

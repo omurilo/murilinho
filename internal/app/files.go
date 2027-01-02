@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -156,7 +155,6 @@ func outboxWrite(root string, job int64, method string, p Event) bool {
 }
 
 // Shapes of real credentials. Ordinary code that mentions a token passes.
-var credentialShape = regexp.MustCompile(`xox[abeprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{15,}|hv[sb]\.[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.|-----BEGIN [A-Z ]*PRIVATE KEY`)
 
 type outgoing struct {
 	path, name, digest string
@@ -178,7 +176,7 @@ func readOutgoing(path string) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New("leitura falhou")
 	}
-	if rules.SecretName(path) || credentialShape.Match(data) {
+	if rules.SecretName(path) || rules.CredentialShape.Match(data) {
 		return nil, errors.New("parece conter credencial")
 	}
 	return data, nil

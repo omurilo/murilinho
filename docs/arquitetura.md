@@ -168,9 +168,9 @@ A execução para depois de 30 minutos sem nenhum evento do motor, ou de 3 horas
 
 ### Trabalhos e especialistas
 
-Um pedido é uma mensagem. Um trabalho é o que foi pedido como um todo e atravessa vários pedidos da mesma thread. Quem o conduz é um especialista: fases em ordem, o que fecha cada uma e um roteiro de como agir. Os cinco que vêm prontos estão em `especialistas.md`, e o perfil pode trocar ou acrescentar outros em `especialistas/NOME.md`, no mesmo formato.
+Um pedido é uma mensagem. Um trabalho é o que foi pedido como um todo e atravessa vários pedidos da mesma thread. Quem o conduz é um especialista: fases em ordem, o que fecha cada uma e um roteiro de como agir. Os cinco que vêm prontos estão em `internal/works/assets/especialistas.md`, e o perfil pode trocar ou acrescentar outros em `especialistas/NOME.md`, no mesmo formato.
 
-O motor abre o trabalho quando o pedido tem mais de uma etapa, e conduz pelas ferramentas `trabalho_abrir`, `trabalho_plano` e `trabalho_fase`. O estado fica no controlador (`specialist_work.go`), que confere o que dá para conferir:
+O motor abre o trabalho quando o pedido tem mais de uma etapa, e conduz pelas ferramentas `trabalho_abrir`, `trabalho_plano` e `trabalho_fase`. O estado fica no controlador (`desk.go`, em `internal/works`), que confere o que dá para conferir:
 
 | Prova da fase | Como fecha |
 | --- | --- |

@@ -11,6 +11,7 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
+	"murilinho/internal/works"
 )
 
 // attempt is one execution of a request: open, load, ask the engine and save.
@@ -27,7 +28,7 @@ type attempt struct {
 	cause                      string // why it stops for review, empty when it went well
 	voice                      *narrator
 	gate                       *commandGate
-	works                      *workDesk // nil when the request does not use works
+	works                      *works.Desk // nil when the request does not use works
 }
 
 type engineResult struct {
@@ -219,10 +220,10 @@ func (a *attempt) ask(ctx context.Context, history []Event) (out engineResult, e
 	r, j := a.r, a.j
 	req := engine.Request{Root: r.Root, Motor: j.Motor, Session: j.Session, Model: runModel(r.DB, j.Motor, j.Model), Subagents: subagentModel(r.DB, j.Conversation, j.Motor), Prompt: a.instructions(ctx, history)}
 	if a.works != nil {
-		req.Agents = specialistAgents(req.Model, plannerModel(r.DB, j.Conversation, j.Motor))
-		req.Refuse = a.works.refuse
+		req.Agents = works.Agents(req.Model, plannerModel(r.DB, j.Conversation, j.Motor))
+		req.Refuse = a.refuse
 	}
-	req.ReadAgents = []string{reviewAgent, plannerAgent}
+	req.ReadAgents = []string{works.Reviewer, works.Planner}
 	req.Shown = func(method string, p Event) bool { label, _ := nativeDetails(method, p); return label != "" }
 	req.Observe = func(v Event) error { a.voice.hear(v); return r.observe(j.ID, a.run, v) }
 	req.Denied = func() string {

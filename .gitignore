@@ -20,7 +20,7 @@
 !/internal/
 !/internal/**/
 !/internal/**/*.go
-!/internal/app/assets/*
+!/internal/*/assets/*
 !/internal/slack/slack-manifest.json
 !/internal/store/schema.sql
 !/internal/*/web/*.html
