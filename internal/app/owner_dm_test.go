@@ -3,6 +3,7 @@ package app
 import (
 	"testing"
 
+	"murilinho/internal/access"
 	"murilinho/internal/event"
 )
 
@@ -50,7 +51,7 @@ func TestGroupDMMentionByOtherIsGuest(t *testing.T) {
 	if e == nil || e.Str("kind") != "bot_mention" || e["_personal_dm"] != true {
 		t.Fatal("menção ao bot em grupo deveria chegar como bot_mention", e)
 	}
-	if event.OwnerPresent(e) || !guestEvent(e) {
+	if event.OwnerPresent(e) || !access.Guest(e) {
 		t.Fatal("sem confirmar o dono no grupo, a pessoa segue como convidada", e)
 	}
 	if got, why := eventDecision(e); got != "ai" {

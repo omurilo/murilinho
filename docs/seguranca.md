@@ -129,7 +129,7 @@ O motor não tem as credenciais do Slack. Para falar com outra pessoa ou canal, 
 
 ## Lembretes
 
-`agendar_lembrete`, `listar_lembretes` e `cancelar_lembrete` (`reminder.go`) usam o mesmo servidor e não pedem aprovação, porque não dão acesso novo:
+`agendar_lembrete`, `listar_lembretes` e `cancelar_lembrete` (`internal/reminder`) usam o mesmo servidor e não pedem aprovação, porque não dão acesso novo:
 
 - Só um pedido do dono agenda. Terceiros e consultas em paralelo não.
 - Na hora, o controlador recoloca na fila o texto original do dono, na mesma thread e sessão. As regras de aprovação leem só esse texto e valem como em qualquer pedido.

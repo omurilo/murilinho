@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -36,8 +37,8 @@ func peerEvent(e Event) bool {
 
 func (r Runtime) roleOf(j Job, e Event, mode string) role {
 	w := role{guest: !event.FromOwner(e) && !event.OwnerPresent(e), peer: peerEvent(e)}
-	w.reader = w.guest && !j.Background && mode != "reconcile" && j.Reason == "" && delegated(r.DB, e)
-	w.build = w.reader && builds(r.DB, e)
+	w.reader = w.guest && !j.Background && mode != "reconcile" && j.Reason == "" && access.Delegated(r.DB, e)
+	w.build = w.reader && access.Builds(r.DB, e)
 	w.isolated = w.peer || j.Background || w.guest && !w.reader
 	w.readOnly = w.isolated || mode == "reconcile" || j.Reason == "legacy_unverified"
 	return w
@@ -92,7 +93,7 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 	r, e, job := a.r, a.e, a.j.ID
 	req.Permission = engine.ModeAsk
 	req.Auto = func(method string, p Event) bool {
-		if !delegated(r.DB, e) {
+		if !access.Delegated(r.DB, e) {
 			return false
 		}
 		if name, ok := strings.CutPrefix(p.Str("tool_name"), "mcp__"+messageServer+"__"); ok && method == engine.ClaudeTool {
@@ -109,7 +110,7 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 			if runApproved(r.DB, a.run, method, p) {
 				return a.gate.Decide(ctx, engine.ModeRisk, method, p, true)
 			}
-			if a.role.build && builds(r.DB, e) && gate.Mode(r.DB) != engine.ModeAsk {
+			if a.role.build && access.Builds(r.DB, e) && gate.Mode(r.DB) != engine.ModeAsk {
 				if outboxWrite(r.Root, job, method, p) {
 					return true
 				}
@@ -123,10 +124,10 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 		return false
 	}
 	req.Approve = func(method string, p Event) bool {
-		if a.role.build && builds(r.DB, e) {
+		if a.role.build && access.Builds(r.DB, e) {
 			p["_held"] = a.gate.Why(method, p, rules.HeldForGuest(r.Root, job, method, p))
 		}
-		return !a.gate.Danger && delegated(r.DB, e) && a.approve(ctx, method, p)
+		return !a.gate.Danger && access.Delegated(r.DB, e) && a.approve(ctx, method, p)
 	}
 }
 

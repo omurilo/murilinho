@@ -22,6 +22,7 @@ import (
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
 	"murilinho/internal/release"
+	"murilinho/internal/reminder"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
@@ -59,7 +60,7 @@ func messageTools(onlyWork bool) []Event {
 	if onlyWork {
 		return works.Tools(tool, field)
 	}
-	return append(append(works.Tools(tool, field), reminderTools(tool, field)...), []Event{
+	return append(append(works.Tools(tool, field), reminder.Tools(tool, field)...), []Event{
 		tool(messageFind, "Procura pessoas e canais do Slack pelo nome e devolve os IDs. Não envia nada. Se houver mais de um resultado possível, pergunte ao proprietário.", []string{"nome"}, Event{"nome": field("Nome, apelido ou canal")}),
 		tool(messageSend, "Envia uma mensagem no Slack para uma pessoa, canal ou thread. O controlador mostra destino e texto ao proprietário quando precisa de aprovação e só depois envia. Não use para responder o pedido atual, porque a resposta final já é publicada. Para anexar um arquivo, grave-o antes na pasta de saída do pedido e informe o nome em arquivo.", []string{"destino", "texto"}, Event{
 			"destino":   field("ID do Slack: U… para pessoa, C… ou G… para canal"),
@@ -82,7 +83,7 @@ func messageTool(method, name string) bool {
 		return false
 	}
 	tool, ok := strings.CutPrefix(name, "mcp__"+messageServer+"__")
-	return ok && (works.IsTool(tool) || base.In(tool, messageFind, messageSend, messageEdit, messageDelete, reminderSet, reminderList, reminderCancel))
+	return ok && (works.IsTool(tool) || base.In(tool, messageFind, messageSend, messageEdit, messageDelete, reminder.Set, reminder.List, reminder.Cancel))
 }
 
 // The tool server is another process and does not know who the owner is, so the
@@ -268,12 +269,12 @@ func (m messenger) handle(ctx context.Context, id int64, request Event) (string,
 	switch request.Str("tool") {
 	case messageFind:
 		return m.find(ctx, in.Str("nome"))
-	case reminderSet:
-		return m.remind(in, time.Now())
-	case reminderList:
-		return reminderRows(m.db)
-	case reminderCancel:
-		return reminderDrop(m.db, in.Str("numero"))
+	case reminder.Set:
+		return reminder.Add(m.db, m.job, m.origin, !m.consult, in, time.Now())
+	case reminder.List:
+		return reminder.Rows(m.db)
+	case reminder.Cancel:
+		return reminder.Drop(m.db, in.Str("numero"))
 	case messageSend, messageEdit:
 	case messageDelete:
 		return m.remove(ctx, in.Str("canal"), in.Str("ts"))

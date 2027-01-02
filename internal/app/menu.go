@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
@@ -34,7 +35,7 @@ var dmCommands = []commandSpec{
 	{"planmodel", "Motor e modelo", "", "", plannerCommand}, // the same
 	{"specialist", "Consulta", "", "", specialistCmd},       // shown with queue
 	{"model", "Motor e modelo", "modelos · modelo status · modelo padrão · modelo subagentes", "Lista os modelos do motor atual disponíveis na sua conta. Em uma thread, vale só para ela. Fora de uma thread, vale para os novos pedidos. Subagentes do Claude podem ter um modelo próprio, e o plano dos trabalhos também: modelo planejamento NOME.", modelCommand},
-	{"access", "Acessos", "acesso status · acesso dar @pessoa leitura · acesso dar @pessoa leitura 2h · acesso dar @pessoa implementar 7d · acesso tirar @pessoa leitura · acesso tirar @pessoa tudo", "Delega um acesso a outra pessoa, com prazo opcional em m, h ou d. Leitura libera ferramentas só para consulta. Implementar libera também mudança de código, push em branch de trabalho e PR. Os demais são fila, economia, modelo, paralelo e steering. Sem acesso, só você executa.", accessCmd},
+	{"access", "Acessos", "acesso status · acesso dar @pessoa leitura · acesso dar @pessoa leitura 2h · acesso dar @pessoa implementar 7d · acesso tirar @pessoa leitura · acesso tirar @pessoa tudo", "Delega um acesso a outra pessoa, com prazo opcional em m, h ou d. Leitura libera ferramentas só para consulta. Implementar libera também mudança de código, push em branch de trabalho e PR. Os demais são fila, economia, modelo, paralelo e steering. Sem acesso, só você executa.", access.Cmd},
 	{"work", "Canal de trabalho", "canal status · canal desligar · canal aqui · canal #nome", "No canal escolhido, leio suas mensagens sem menção. Para escolher, envie  canal aqui dentro dele.", workCmd},
 	{"parallel", "Execução", "paralelo 4", "Escolha o limite de tarefas ou digite paralelo N. O padrão é 8. Valores maiores consomem mais recursos.", parallelCmd},
 	{"steering", "Execução", "steering status · steering on · steering off · steering 30", "Controla os complementos durante o turno. A janela aceita de 1 a 300 segundos.", steerCmd},

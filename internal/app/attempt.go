@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -163,7 +164,7 @@ func (a *attempt) prepare(tx *sql.Tx) error {
 		}
 	}
 	if a.role.build {
-		if err := accessAudit(tx, "use", e.Str("user"), capBuild, 0, event.Key(e)); err != nil {
+		if err := access.Audit(tx, "use", e.Str("user"), access.Build, 0, event.Key(e)); err != nil {
 			return err
 		}
 	}

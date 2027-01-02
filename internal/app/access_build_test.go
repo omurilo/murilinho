@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -88,7 +89,7 @@ func TestBuildRequest(t *testing.T) {
 			return "feito"
 		})
 		var n int
-		if db.QueryRow("SELECT count(*) FROM access_audit WHERE action='use' AND capability=?", capBuild).Scan(&n) != nil || n != 1 {
+		if db.QueryRow("SELECT count(*) FROM access_audit WHERE action='use' AND capability=?", access.Build).Scan(&n) != nil || n != 1 {
 			t.Error("audit", n)
 		}
 	})

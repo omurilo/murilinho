@@ -11,9 +11,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"murilinho/internal/access"
 	"murilinho/internal/activity"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/reminder"
 	"murilinho/internal/remote"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
@@ -129,7 +131,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 	}
 	defer tx.Rollback()
 	now := store.Now()
-	access, err := store.Rows(tx, "SELECT user,capability,expires_at,created FROM access_grants WHERE expires_at=0 OR expires_at>? ORDER BY created DESC", now)
+	grants, err := store.Rows(tx, "SELECT user,capability,expires_at,created FROM access_grants WHERE expires_at=0 OR expires_at>? ORDER BY created DESC", now)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +150,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 	for _, r := range reminders {
 		e := base.Parse(r.Str("event"))
 		delete(r, "event")
-		r["text"], r["note"], r["permalink"] = activity.Text(e.Str("text"), 500), activity.Text(r.Str("note"), reminderNote), slackLink(e.Str("channel"), event.Thread(e))
+		r["text"], r["note"], r["permalink"] = activity.Text(e.Str("text"), 500), activity.Text(r.Str("note"), reminder.NoteLimit), slackLink(e.Str("channel"), event.Thread(e))
 	}
 	watches, err := store.Rows(tx, `SELECT job id,'pr' kind,url target,state,expires,next>0 AND expires>?1 active,thread FROM agent_watches WHERE expires>?2
  UNION ALL SELECT job,CASE WHEN root='' THEN 'dm' ELSE 'thread' END,channel||':'||root,'',expires,due>0 AND expires>?1,destination FROM agent_thread_watch WHERE expires>?2 ORDER BY 6 DESC,1 DESC LIMIT 60`, now, now-7*86400)
@@ -169,20 +171,20 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 	for _, u := range uses {
 		used[u.Str("user")] = u
 	}
-	for _, list := range [][]Event{access, audit} {
+	for _, list := range [][]Event{grants, audit} {
 		for _, a := range list {
 			a["name"] = slackPeople.name(ctx, root, a.Str("user"))
 		}
 	}
-	for _, a := range access {
+	for _, a := range grants {
 		if u := used[a.Str("user")]; u != nil {
 			a["uses"], a["last_use"] = u["n"], u["last"]
 		}
-		a["note"] = capabilityNote(a.Str("capability"))
+		a["note"] = access.Note(a.Str("capability"))
 	}
 	caps := []Event{}
-	for _, c := range capabilityOrder {
-		caps = append(caps, Event{"name": c, "note": capabilityNote(c)})
+	for _, c := range access.Order {
+		caps = append(caps, Event{"name": c, "note": access.Note(c)})
 	}
 	specs, problems := works.Catalog(root)
 	list := []Event{}
@@ -194,7 +196,7 @@ func panelAdmin(ctx context.Context, db *sql.DB, root string) (Event, error) {
 		list = append(list, Event{"name": s.Name, "when": s.When, "reads": s.Reads, "delegated": s.Delegated, "phases": phases})
 	}
 	remote, _ := panelVerify(root, Event{"action": "status"})
-	return Event{"now": now, "access": access, "audit": audit, "capabilities": caps, "reminders": reminders, "watches": watches, "specialists": list, "specialist_problems": problems, "password_ready": remote["approval_verification"] == true}, nil
+	return Event{"now": now, "access": grants, "audit": audit, "capabilities": caps, "reminders": reminders, "watches": watches, "specialists": list, "specialist_problems": problems, "password_ready": remote["approval_verification"] == true}, nil
 }
 
 func slackLink(channel, ts string) string {
@@ -227,11 +229,11 @@ func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, 
 		message, err = grantAccess(db, root, p)
 	case "access revoke":
 		user, capability := strings.ToUpper(p.Str("user")), p.Str("capability")
-		if _, ok := capabilities[capability]; !ok || !event.SlackID.MatchString(user) {
+		if _, ok := access.Capabilities[capability]; !ok || !event.SlackID.MatchString(user) {
 			return nil, panelError("Acesso inválido.")
 		}
 		err = store.Tx(db, func(tx *sql.Tx) error {
-			_, err := accessCommand(tx, []string{"", "tirar", strings.ToLower(user), capability, "", ""}, "panel")
+			_, err := access.Command(tx, []string{"", "tirar", strings.ToLower(user), capability, "", ""}, "panel")
 			return err
 		})
 		message = "Acesso retirado. Vale já para as próximas ações, inclusive de pedidos em andamento."
@@ -240,7 +242,7 @@ func panelChange(ctx context.Context, db *sql.DB, root string, p Event) (Event, 
 	case "reminder update":
 		message, err = updateReminder(db, root, p)
 	case "reminder cancel":
-		message, err = reminderDrop(db, fmt.Sprint(store.Int(p["id"])))
+		message, err = reminder.Drop(db, fmt.Sprint(store.Int(p["id"])))
 	case "watch create":
 		message, err = createWatch(ctx, db, root, p)
 	case "watch renew", "watch stop":
@@ -268,12 +270,12 @@ func grantAccess(db *sql.DB, root string, p Event) (string, error) {
 	if !event.SlackID.MatchString(user) || !strings.ContainsAny(user[:1], "UW") || user == event.Owner || user == event.BotUser {
 		return "", panelError("Escolha uma pessoa da lista.")
 	}
-	if _, ok := capabilities[capability]; !ok {
+	if _, ok := access.Capabilities[capability]; !ok {
 		return "", panelError("Escolha um acesso da lista.")
 	}
 	m := []string{"", "dar", strings.ToLower(user), capability, "", ""}
 	if term != "" {
-		got := accessCmd.FindStringSubmatch("acesso dar <@" + strings.ToLower(user) + "> " + capability + " " + term)
+		got := access.Cmd.FindStringSubmatch("acesso dar <@" + strings.ToLower(user) + "> " + capability + " " + term)
 		if got == nil {
 			return "", panelError("Use um prazo como 2h ou 7d.")
 		}
@@ -283,7 +285,7 @@ func grantAccess(db *sql.DB, root string, p Event) (string, error) {
 		return "", err
 	}
 	return "Acesso concedido.", store.Tx(db, func(tx *sql.Tx) error {
-		reply, err := accessCommand(tx, m, "panel")
+		reply, err := access.Command(tx, m, "panel")
 		if err == nil && !strings.Contains(reply, "agora tem") {
 			return panelError(reply)
 		}
@@ -292,7 +294,7 @@ func grantAccess(db *sql.DB, root string, p Event) (string, error) {
 }
 
 func panelWhen(p Event) (time.Time, error) {
-	at, err := reminderTime(strings.Replace(p.Str("when"), "T", " ", 1), time.Now())
+	at, err := reminder.Time(strings.Replace(p.Str("when"), "T", " ", 1), time.Now())
 	if err != nil {
 		return at, panelError(err.Error())
 	}
@@ -329,7 +331,7 @@ func createReminder(ctx context.Context, db *sql.DB, root string, p Event) (stri
 	if err = db.QueryRow("SELECT count(*) FROM reminders WHERE status='pending'").Scan(&waiting); err != nil {
 		return "", err
 	}
-	if waiting >= reminderPending {
+	if waiting >= reminder.Pending {
 		return "", panelError("Já há muitos lembretes na fila. Cancele algum antes.")
 	}
 	ts, err := panelPost(ctx, root, "⏰ Lembrete criado no painel para "+at.Format("02/01 15:04")+"\n> "+strings.ReplaceAll(text, "\n", "\n> "))
@@ -355,7 +357,7 @@ func updateReminder(db *sql.DB, root string, p Event) (string, error) {
 		return "", panelError("Este lembrete já disparou ou foi cancelado.")
 	}
 	if p.Has("note") && strings.TrimSpace(p.Str("note")) != strings.TrimSpace(note) {
-		if note, err = reminderWords(p.Str("note"), reminderNote); err != nil {
+		if note, err = reminderWords(p.Str("note"), reminder.NoteLimit); err != nil {
 			return "", err
 		}
 		// The engine reads the note when the time comes.

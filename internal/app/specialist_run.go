@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -21,16 +22,16 @@ func (a *attempt) desk() *works.Desk {
 	if who.readOnly || who.tests || j.Consult || j.Parallel || j.Background || a.e.Str("user") == "" {
 		return nil
 	}
-	access := ""
+	may := ""
 	switch {
 	case who.build:
-		access = capBuild
+		may = access.Build
 	case who.guest || event.OwnerPresent(a.e):
 		// Someone else with the owner watching gets no more than a reader.
-		access = capRead
+		may = access.Read
 	}
 	return &works.Desk{
-		DB: a.r.DB, Root: a.r.Root, Job: j.ID, Access: access, ReadPull: readPull,
+		DB: a.r.DB, Root: a.r.Root, Job: j.ID, Access: may, ReadPull: readPull,
 		Conversation: event.Conversation(a.e), Requester: a.e.Str("user"), Reminder: a.e.Has("_reminder"),
 		Planner: func() bool {
 			var model string

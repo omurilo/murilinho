@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/gate"
@@ -170,7 +171,7 @@ func (a *attempt) saveAnswer(tx *sql.Tx, sid, public string, handoff Event, outb
 			return err
 		}
 	}
-	if who.guest && !j.Background && outcome == "blocked" && guestEvent(e) {
+	if who.guest && !j.Background && outcome == "blocked" && access.Guest(e) {
 		if err := ownerAsk(tx, j, e); err != nil {
 			return err
 		}

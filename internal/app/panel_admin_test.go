@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/reminder"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 	"murilinho/internal/works"
@@ -141,7 +143,7 @@ func TestPanelAccess(t *testing.T) {
 	}
 	out := c.does(grant(nil))
 	row := base.Items(out["access"])[0]
-	if row.Str("name") != "Ana Souza" || !holds(c.db, "UANA0001", capRead) || store.Float(row["expires_at"]) < store.Now()+6*86400 || strings.Contains(base.JSON(out), "certa") {
+	if row.Str("name") != "Ana Souza" || !access.Holds(c.db, "UANA0001", access.Read) || store.Float(row["expires_at"]) < store.Now()+6*86400 || strings.Contains(base.JSON(out), "certa") {
 		t.Fatal(out)
 	}
 	if c.count("SELECT count(*) FROM access_audit WHERE action='grant' AND source='panel'") != 1 {
@@ -149,7 +151,7 @@ func TestPanelAccess(t *testing.T) {
 	}
 	// Taking away does not need it.
 	c.does(Event{"section": "access", "action": "revoke", "user": "UANA0001", "capability": "leitura"})
-	if holds(c.db, "UANA0001", capRead) {
+	if access.Holds(c.db, "UANA0001", access.Read) {
 		t.Fatal("still there")
 	}
 	if code, out := c.call("GET", "/api/people?q=ana", nil); code != 200 || len(base.Items(out["people"])) != 1 || base.Items(out["people"])[0].Str("id") != "UANA0001" {
@@ -195,7 +197,7 @@ func TestPanelReminders(t *testing.T) {
 		t.Fatal("not updated")
 	}
 	// It fires as a request of the owner, in the thread opened for it.
-	if err := (Runtime{DB: c.db}).fireReminders(context.Background(), later.Add(time.Minute)); err != nil {
+	if err := reminder.Fire(context.Background(), c.db, later.Add(time.Minute), topicModel); err != nil {
 		t.Fatal(err)
 	}
 	var raw string

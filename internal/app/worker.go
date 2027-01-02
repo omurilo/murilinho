@@ -12,6 +12,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/reminder"
 )
 
 type Runtime struct {
@@ -43,7 +44,7 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 		if event.FromOwner(j.Events[len(j.Events)-1]) {
 			p += messagePrompt
 			if !j.Consult {
-				p += reminderPrompt
+				p += reminder.Prompt
 			}
 		}
 		p += narratePrompt
@@ -81,7 +82,7 @@ func (r Runtime) prompt(j Job, history []Event, shared, notes string, permission
 	e := j.Events[len(j.Events)-1]
 	p += r.agentContext(e)
 	if event.FromOwner(e) && e.Has("_reminder") {
-		p += reminderDuePrompt
+		p += reminder.DuePrompt
 	}
 	if e.Has("_dm_context_next") {
 		bin, _ := os.Executable()

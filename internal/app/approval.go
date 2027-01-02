@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"murilinho/internal/access"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -107,7 +108,7 @@ func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method stri
 		return 0, err
 	}
 	// A delegated request only ever proposes actions of its own execution.
-	if e := base.Parse(job.Str("event")); !panelOwner(e) && !(run != 0 && delegated(tx, e)) {
+	if e := base.Parse(job.Str("event")); !panelOwner(e) && !(run != 0 && access.Delegated(tx, e)) {
 		return 0, panelError("Autoria do pedido não confirmada.")
 	}
 	text = strings.TrimSpace(text)
@@ -188,10 +189,10 @@ func decideGrantAs(tx *sql.Tx, actor string, id, aid int64, action, source, key 
 		return "", err
 	}
 	origin := base.Parse(job.Str("event"))
-	if !panelOwner(origin) && !(row.Str("scope") == nativeScope && guestEvent(origin)) {
+	if !panelOwner(origin) && !(row.Str("scope") == nativeScope && access.Guest(origin)) {
 		return "", panelError("Autoria não confirmada.")
 	}
-	if actor != event.Owner && (actor == "" || action == "revoke" || row.Str("scope") != nativeScope || row.Str("actor") != actor || origin.Str("user") != actor || !delegated(tx, origin)) {
+	if actor != event.Owner && (actor == "" || action == "revoke" || row.Str("scope") != nativeScope || row.Str("actor") != actor || origin.Str("user") != actor || !access.Delegated(tx, origin)) {
 		return "", panelError("Só o proprietário decide esta ação.")
 	}
 	state := map[string]string{"grant": "granted", "deny": "denied", "revoke": "revoked"}[action]
@@ -353,12 +354,12 @@ func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method 
 	if !panelOwner(origin) {
 		who := origin.Str("user")
 		notice["approval_guest"] = true
-		if builds(tx, origin) {
+		if access.Builds(tx, origin) {
 			view["lead"] = "Pedido de <@" + who + ">, que tem acesso para implementar. Esta ação fica com você."
 			if len(held) > 0 {
 				view["info"] = "Por que pergunta: " + strings.Join(held, "; ") + "."
 			}
-		} else if params["_private"] != true && readerMayApprove(method, params) {
+		} else if params["_private"] != true && rules.ReaderMay(method, params) {
 			// The reader answers where they asked. The owner can still decide in the DM.
 			notice["channel"], notice["thread_ts"], notice["approver"] = origin.Str("channel"), event.Thread(origin), who
 			delete(view, "ping")
