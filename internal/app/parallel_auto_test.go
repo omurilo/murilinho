@@ -9,6 +9,7 @@ import (
 
 	"murilinho/internal/engine"
 	"murilinho/internal/gate"
+	"murilinho/internal/message"
 )
 
 // No test may reach a real model. Each one sets its own reading.
@@ -171,8 +172,8 @@ func TestConsultAsksBeforeSending(t *testing.T) {
 	}
 	for _, consult := range []bool{true, false} {
 		asked := false
-		m := messenger{db: db, job: 1, run: 1, consult: consult, approve: func(Event) bool { asked = true; return false }}
-		if m.allowed(Event{"as": "bot"}) == consult || asked != consult {
+		m := message.Messenger{DB: db, Job: 1, Run: 1, Consult: consult, Approve: func(Event) bool { asked = true; return false }}
+		if m.Allowed(Event{"as": "bot"}) == consult || asked != consult {
 			t.Fatal(consult, asked)
 		}
 	}

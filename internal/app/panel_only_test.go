@@ -13,6 +13,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/message"
 	"murilinho/internal/slack"
 )
 
@@ -88,12 +89,12 @@ func TestPanelOnlyProfile(t *testing.T) {
 	if err := c.r.DB.QueryRow("SELECT count(*) FROM jobs WHERE kind='request' AND conversation=?", event.Room+":"+thread).Scan(&n); err != nil || n != 2 {
 		t.Fatal("follow-up", n, err)
 	}
-	for _, tool := range messageTools(false) {
-		if base.In(tool.Str("name"), messageFind, messageSend, messageEdit, messageDelete) {
+	for _, tool := range message.Tools(false) {
+		if base.In(tool.Str("name"), message.Find, message.Send, message.Edit, message.Delete) {
 			t.Error("tool of Slack offered", tool.Str("name"))
 		}
 	}
-	if _, err := (messenger{db: c.r.DB}).handle(context.Background(), 1, Event{"tool": messageSend, "input": Event{"destino": "UANA0001", "texto": "oi"}}); err == nil {
+	if _, err := (message.Messenger{DB: c.r.DB}).Handle(context.Background(), 1, Event{"tool": message.Send, "input": Event{"destino": "UANA0001", "texto": "oi"}}); err == nil {
 		t.Error("message accepted without Slack")
 	}
 	if ch, _ := watchTarget(Event{}, "thread", "https://demo.slack.com/archives/C0DEMO/p1700000000000100"); ch != "" {

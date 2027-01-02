@@ -14,6 +14,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/models"
 	"murilinho/internal/slack"
 )
 
@@ -32,11 +33,11 @@ var dmCommands = []commandSpec{
 	{"engine", "Motor e modelo", "motor status · motor codex · motor claude", "Consulta ou muda o motor dos próximos pedidos. Também aceita usar.", motorCmd},
 	{"permission", "Motor e modelo", "permissão status · permissão perguntar · permissão perigoso · permissão admin", "Perguntar pede cada ação. Perigoso libera só leituras conhecidas. Admin executa tudo sem perguntar, inclusive ações destrutivas.", gate.ModeCmd},
 	{"gate", "Motor e modelo", "gate status · gate on · gate off", "No modo perigoso, um modelo pequeno avalia comandos que o filtro não reconhece. Leitura roda, alteração pede aprovação e ataque é bloqueado. Páginas da web também pedem, menos as da lista desta instalação: sites status, sites liberar DOMÍNIO e sites tirar DOMÍNIO.", gate.SwitchCmd},
-	{"sites", "Motor e modelo", "", "", gate.SitesCmd},      // shown with gate: Slack allows 50 blocks
-	{"submodel", "Motor e modelo", "", "", subagentCommand}, // shown with model: Slack allows 50 blocks
-	{"planmodel", "Motor e modelo", "", "", plannerCommand}, // the same
-	{"specialist", "Consulta", "", "", specialistCmd},       // shown with queue
-	{"model", "Motor e modelo", "modelos · modelo status · modelo padrão · modelo subagentes", "Lista os modelos do motor atual disponíveis na sua conta. Em uma thread, vale só para ela. Fora de uma thread, vale para os novos pedidos. Subagentes do Claude podem ter um modelo próprio, e o plano dos trabalhos também: modelo planejamento NOME.", modelCommand},
+	{"sites", "Motor e modelo", "", "", gate.SitesCmd},             // shown with gate: Slack allows 50 blocks
+	{"submodel", "Motor e modelo", "", "", models.SubagentCommand}, // shown with model: Slack allows 50 blocks
+	{"planmodel", "Motor e modelo", "", "", models.PlannerCommand}, // the same
+	{"specialist", "Consulta", "", "", specialistCmd},              // shown with queue
+	{"model", "Motor e modelo", "modelos · modelo status · modelo padrão · modelo subagentes", "Lista os modelos do motor atual disponíveis na sua conta. Em uma thread, vale só para ela. Fora de uma thread, vale para os novos pedidos. Subagentes do Claude podem ter um modelo próprio, e o plano dos trabalhos também: modelo planejamento NOME.", models.Command},
 	{"access", "Acessos", "acesso status · acesso dar @pessoa leitura · acesso dar @pessoa leitura 2h · acesso dar @pessoa implementar 7d · acesso tirar @pessoa leitura · acesso tirar @pessoa tudo", "Delega um acesso a outra pessoa, com prazo opcional em m, h ou d. Leitura libera ferramentas só para consulta. Implementar libera também mudança de código, push em branch de trabalho e PR. Os demais são fila, economia, modelo, paralelo e steering. Sem acesso, só você executa.", access.Cmd},
 	{"work", "Canal de trabalho", "canal status · canal desligar · canal aqui · canal #nome", "No canal escolhido, leio suas mensagens sem menção. Para escolher, envie  canal aqui dentro dele.", workCmd},
 	{"parallel", "Execução", "paralelo 4", "Escolha o limite de tarefas ou digite paralelo N. O padrão é 8. Valores maiores consomem mais recursos.", parallelCmd},
@@ -186,7 +187,7 @@ func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 		return nil
 	}
 	if parts[0] == "models" {
-		if cmd = modelClick(id, a, original); cmd == "" {
+		if cmd = models.Click(id, a, original); cmd == "" {
 			return nil
 		}
 	}

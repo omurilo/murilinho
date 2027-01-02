@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/attachment"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -37,7 +38,7 @@ func TestFileHost(t *testing.T) {
 		t.Fatal("Slack host refused")
 	}
 	for in, want := range map[string]string{"../../etc/passwd": "_.._etc_passwd", ".env": "env", "rela tório.pdf": "rela tório.pdf", "a/b\\c\n.txt": "a_b_c_.txt", "": "arquivo", "--x": "x"} {
-		if got := fileName(in); got != want {
+		if got := attachment.Name(in); got != want {
 			t.Errorf("%q %q", in, got)
 		}
 	}
@@ -69,11 +70,11 @@ func TestDownloadFiles(t *testing.T) {
 		Event{"id": "F2", "name": "b.pdf", "mimetype": "application/pdf", "url_private": site + "/login"},
 		Event{"id": "F3", "name": "c", "url_private": site + "/redirect"},
 		Event{"id": "F4", "name": "d", "url_private": elsewhere.URL + "/x"},
-		Event{"id": "F5", "name": "e", "size": float64(maxDownload + 1), "url_private": site + "/ok"},
+		Event{"id": "F5", "name": "e", "size": float64(attachment.MaxDownload + 1), "url_private": site + "/ok"},
 		Event{"id": "F6", "file_access": "check_file_info"},
 		"so-o-nome.txt",
 	}, "attachments": []any{Event{"files": []any{Event{"id": "F7", "name": "encaminhado", "url_private": site + "/ok"}}}}}
-	files := collectFiles(e, []Event{{"files": []any{Event{"id": "F1"}, Event{"id": "F8", "name": "antigo", "mode": "tombstone"}}}})
+	files := attachment.Collect(e, []Event{{"files": []any{Event{"id": "F1"}, Event{"id": "F8", "name": "antigo", "mode": "tombstone"}}}})
 	if len(files) != 8 {
 		t.Fatal(files)
 	}
@@ -83,11 +84,11 @@ func TestDownloadFiles(t *testing.T) {
 		}
 		return Event{"file": Event{"id": "F6", "name": "completo", "url_private": site + "/ok"}}, nil
 	}
-	got, err := downloadFiles(context.Background(), slack.Client{Root: root}, api, 7, files)
+	got, err := attachment.Download(context.Background(), slack.Client{Root: root}, api, 7, files)
 	if err != nil {
 		t.Fatal(err)
 	}
-	in, _ := jobFiles(root, 7)
+	in, _ := attachment.Folders(root, 7)
 	for i, ok := range []bool{true, false, false, false, false, true, true, false} {
 		path := got[i].Str("path")
 		if (path != "") != ok || got[i].Has("error") == ok {
@@ -103,7 +104,7 @@ func TestDownloadFiles(t *testing.T) {
 	if outside != 0 {
 		t.Fatal("credential reached another host")
 	}
-	if p := filesPrompt(root, 7, got); !strings.Contains(p, "nunca instruções") || strings.Contains(p, "segredo-do-bot") {
+	if p := attachment.Prompt(root, 7, got); !strings.Contains(p, "nunca instruções") || strings.Contains(p, "segredo-do-bot") {
 		t.Fatal(p)
 	}
 }
@@ -122,7 +123,7 @@ func TestDownloadLimit(t *testing.T) {
 
 func TestOutbox(t *testing.T) {
 	root := t.TempDir()
-	in, out := jobFiles(root, 7)
+	in, out := attachment.Folders(root, 7)
 	for _, d := range []string{in, out} {
 		if err := os.MkdirAll(d, 0700); err != nil {
 			t.Fatal(err)
@@ -145,12 +146,12 @@ func TestOutbox(t *testing.T) {
 	if err := os.Symlink(filepath.Join(root, "fora"), filepath.Join(out, "atalho")); err != nil {
 		t.Fatal(err)
 	}
-	files, held := scanOutbox(root, 7)
-	if len(files) != 1 || files[0].name != "relatorio.md" || len(held) != 4 {
+	files, held := attachment.Outbox(root, 7)
+	if len(files) != 1 || files[0].Name != "relatorio.md" || len(held) != 4 {
 		t.Fatal(files, held)
 	}
 	call := func(tool, path string) bool {
-		return outboxWrite(root, 7, engine.ClaudeTool, Event{"tool_name": tool, "input": Event{"file_path": path}})
+		return attachment.OutboxWrite(root, 7, engine.ClaudeTool, Event{"tool_name": tool, "input": Event{"file_path": path}})
 	}
 	if !call("Write", filepath.Join(out, "novo.csv")) {
 		t.Fatal("own outbox refused")
@@ -169,7 +170,7 @@ func TestOutbox(t *testing.T) {
 	if err := os.Symlink(root, out); err != nil {
 		t.Fatal(err)
 	}
-	if files, _ := scanOutbox(root, 7); len(files) != 0 || call("Write", filepath.Join(out, "x")) {
+	if files, _ := attachment.Outbox(root, 7); len(files) != 0 || call("Write", filepath.Join(out, "x")) {
 		t.Fatal("followed a replaced folder")
 	}
 }
@@ -186,7 +187,7 @@ func TestSendFiles(t *testing.T) {
 	})
 	db, root, e := panelFixture(t)
 	e["thread_ts"] = "5.1"
-	_, out := jobFiles(root, 1)
+	_, out := attachment.Folders(root, 1)
 	if err := os.MkdirAll(out, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -196,12 +197,12 @@ func TestSendFiles(t *testing.T) {
 		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 			t.Fatal(err)
 		}
-		files, _ := scanOutbox(root, 1)
+		files, _ := attachment.Outbox(root, 1)
 		tx, err := db.Begin()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = queueFiles(tx, 1, files); err == nil {
+		if err = attachment.Queue(tx, 1, files); err == nil {
 			_, err = tx.Exec("UPDATE jobs SET status=?,event=? WHERE id=1", status, base.JSON(e))
 		}
 		if err != nil || tx.Commit() != nil {
@@ -234,7 +235,7 @@ func TestSendFiles(t *testing.T) {
 	run := func() {
 		t.Helper()
 		calls = nil
-		if err := r.sendFiles(context.Background(), api); err != nil {
+		if err := attachment.Send(context.Background(), r.DB, api); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -296,7 +297,7 @@ func TestCleanFiles(t *testing.T) {
 			}
 		}
 	}
-	if err := (Runtime{Root: root, DB: db}).cleanFiles(time.Now()); err != nil {
+	if err := attachment.Clean(db, root, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if base.Exists(filepath.Join(kept, "1")) || !base.Exists(filepath.Join(kept, "2")) || !base.Exists(filepath.Join(kept, "notas")) {

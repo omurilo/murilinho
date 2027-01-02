@@ -17,6 +17,7 @@ import (
 	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/models"
 	"murilinho/internal/panel"
 	"murilinho/internal/reminder"
 	"murilinho/internal/slack"
@@ -199,7 +200,7 @@ func TestPanelReminders(t *testing.T) {
 		t.Fatal("not updated")
 	}
 	// It fires as a request of the owner, in the thread opened for it.
-	if err := reminder.Fire(context.Background(), c.db, later.Add(time.Minute), topicModel); err != nil {
+	if err := reminder.Fire(context.Background(), c.db, later.Add(time.Minute), models.Topic); err != nil {
 		t.Fatal(err)
 	}
 	var raw string

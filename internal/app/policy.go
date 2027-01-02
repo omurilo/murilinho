@@ -8,10 +8,12 @@ import (
 
 	"murilinho/internal/access"
 	"murilinho/internal/approval"
+	"murilinho/internal/attachment"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/message"
 	"murilinho/internal/rules"
 	"murilinho/internal/slack"
 	"murilinho/internal/works"
@@ -55,7 +57,7 @@ func (a *attempt) permit(ctx context.Context, stopTurn context.CancelFunc, req *
 	case a.role.reader:
 		a.permitReader(ctx, req)
 		if a.works != nil {
-			return a.serveTools(ctx, req, messenger{onlyWork: true}, func(context.Context, Event) bool { return false })
+			return a.serveTools(ctx, req, message.Messenger{OnlyWork: true}, func(context.Context, Event) bool { return false })
 		}
 	case !a.role.readOnly:
 		return a.permitOwner(ctx, stopTurn, req)
@@ -97,7 +99,7 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 		if !access.Delegated(r.DB, e) {
 			return false
 		}
-		if name, ok := strings.CutPrefix(p.Str("tool_name"), "mcp__"+messageServer+"__"); ok && method == engine.ClaudeTool {
+		if name, ok := strings.CutPrefix(p.Str("tool_name"), "mcp__"+message.Server+"__"); ok && method == engine.ClaudeTool {
 			return works.IsTool(name)
 		}
 		if rules.Private(r.Root, job, method, p) {
@@ -112,7 +114,7 @@ func (a *attempt) permitReader(ctx context.Context, req *engine.Request) {
 				return a.gate.Decide(ctx, engine.ModeRisk, method, p, true)
 			}
 			if a.role.build && access.Builds(r.DB, e) && gate.Mode(r.DB) != engine.ModeAsk {
-				if outboxWrite(r.Root, job, method, p) {
+				if attachment.OutboxWrite(r.Root, job, method, p) {
 					return true
 				}
 				if len(rules.HeldForGuest(r.Root, job, method, p)) == 0 {
@@ -144,7 +146,7 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 		// words of another person, even with the owner watching.
 		mode = engine.ModeRisk
 	}
-	if other && !messageTool(method, p.Str("tool_name")) {
+	if other && !message.IsTool(method, p.Str("tool_name")) {
 		// The answer goes to that person: the owner decides on private data and
 		// on connectors, which read the owner's accounts.
 		if rules.Private(r.Root, j.ID, method, p) {
@@ -156,7 +158,7 @@ func (a *attempt) ownerAuto(ctx context.Context, method string, p Event) bool {
 			return false
 		}
 	}
-	if messageTool(method, p.Str("tool_name")) || gate.KnownRead(r.DB, r.Root, mode, method, p) || mode == engine.ModeRisk && outboxWrite(r.Root, j.ID, method, p) {
+	if message.IsTool(method, p.Str("tool_name")) || gate.KnownRead(r.DB, r.Root, mode, method, p) || mode == engine.ModeRisk && attachment.OutboxWrite(r.Root, j.ID, method, p) {
 		return true
 	}
 	released := approval.RunCovers(r.DB, a.run, method, p)
@@ -200,26 +202,26 @@ func (a *attempt) permitOwner(ctx context.Context, stopTurn context.CancelFunc, 
 	}
 	req.Controls = func() []Event { return controls(r.DB, j.ID) }
 	req.Ack = func(id, state string) error { return a.ack(id, state) }
-	pause := &held{}
-	req.Held = pause.sum
-	m := messenger{stop: stopTurn, consult: j.Consult || event.OwnerPresent(a.e)}
+	pause := &message.Pause{}
+	req.Held = pause.Sum
+	m := message.Messenger{Stop: stopTurn, Consult: j.Consult || event.OwnerPresent(a.e)}
 	return a.serveTools(ctx, req, m, func(ctx context.Context, p Event) bool {
-		return pause.while(func() bool { return ask(ctx, approval.MessageMethod, p) })
+		return pause.While(func() bool { return ask(ctx, approval.MessageMethod, p) })
 	})
 }
 
 // serveTools starts the controller's side of the local tool server.
-func (a *attempt) serveTools(ctx context.Context, req *engine.Request, m messenger, approve func(context.Context, Event) bool) func() {
+func (a *attempt) serveTools(ctx context.Context, req *engine.Request, m message.Messenger, approve func(context.Context, Event) bool) func() {
 	r := a.r
 	bin, err := os.Executable()
 	if err != nil {
 		return func() {}
 	}
-	req.Messages, req.MessageWait = messageCommand(bin, r.Root, a.run, m.onlyWork), messageWait
-	m.db, m.api, m.root, m.job, m.run, m.origin, m.works = r.DB, (slack.Client{Root: r.Root}).Do, r.Root, a.j.ID, a.run, a.e, a.works
+	req.Messages, req.MessageWait = message.Command(bin, r.Root, a.run, m.OnlyWork), message.Wait
+	m.DB, m.API, m.Root, m.Job, m.Run, m.Origin, m.Works = r.DB, (slack.Client{Root: r.Root}).Do, r.Root, a.j.ID, a.run, a.e, a.works
 	serving, stop := context.WithCancel(ctx)
-	m.approve = func(p Event) bool { return approve(serving, p) }
+	m.Approve = func(p Event) bool { return approve(serving, p) }
 	served := make(chan struct{})
-	go func() { defer close(served); m.serve(serving) }()
+	go func() { defer close(served); m.Serve(serving) }()
 	return func() { stop(); <-served }
 }

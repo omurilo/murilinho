@@ -12,6 +12,7 @@ import (
 	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/models"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -119,7 +120,7 @@ func deliverOne(ctx context.Context, db *sql.DB, send slack.Sender, clock func()
 	if items := base.Items(entry["_models"]); len(items) > 0 && event.OwnerHome(channel) && event.FromOwner(entry) {
 		menuPost = true
 		post.Text = body
-		post.Blocks = modelBlocks(id, body, items)
+		post.Blocks = models.Blocks(id, body, items)
 	}
 	if cmd, _ := matchCommand(strings.ToLower(strings.TrimSpace(event.LeadingMention.ReplaceAllString(strings.TrimSpace(entry.Str("text")), "")))); cmd == "help" && event.FromOwner(entry) {
 		if menu, blocks := commandMenu(id); menu == body && event.OwnerHome(channel) && entry.Str("channel") == channel {

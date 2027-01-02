@@ -1,4 +1,6 @@
-package app
+// Package automation runs what the owner scheduled in the profile and keeps the
+// computer awake while the controller lives.
+package automation
 
 import (
 	"bytes"
@@ -21,11 +23,11 @@ import (
 	"murilinho/internal/event"
 )
 
-// Optional, per-profile automation. The file lives only in the private profile
+// File is optional. It lives only in the private profile
 // and is never distributed. Commands are argv lists, executed without a shell.
-const automationFile = "automation.json"
+const File = "automation.json"
 
-type automationTask struct {
+type entry struct {
 	Name       string   `json:"name"`
 	Command    []string `json:"command"`
 	Check      []string `json:"check"`
@@ -36,17 +38,19 @@ type automationTask struct {
 	every      time.Duration
 	timeout    time.Duration
 }
-type automation struct {
+
+// Config is the file, already checked.
+type Config struct {
 	KeepAwake struct {
 		Enabled bool                `json:"enabled"`
 		Display bool                `json:"display"`
 		Command map[string][]string `json:"command"`
 	} `json:"keep_awake"`
-	Schedules []automationTask `json:"schedules"`
+	Schedules []entry `json:"schedules"`
 }
 
-var automationName = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,39}$")
-var automationOS = map[string]bool{"darwin": true, "linux": true, "windows": true}
+var validName = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,39}$")
+var systems = map[string]bool{"darwin": true, "linux": true, "windows": true}
 
 func validArgv(argv []string) bool {
 	if len(argv) == 0 || len(argv) > 64 || strings.TrimSpace(argv[0]) == "" {
@@ -60,8 +64,9 @@ func validArgv(argv []string) bool {
 	return true
 }
 
-func loadAutomation(root string) (*automation, error) {
-	path := filepath.Join(root, automationFile)
+// Load reads the file. Without one there is nothing to run.
+func Load(root string) (*Config, error) {
+	path := filepath.Join(root, File)
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -72,21 +77,21 @@ func loadAutomation(root string) (*automation, error) {
 	// The file decides what the controller executes. Refuse links and files
 	// that another account could rewrite.
 	if !info.Mode().IsRegular() || info.Size() > 64<<10 || (runtime.GOOS != "windows" && info.Mode().Perm()&0022 != 0) {
-		return nil, errors.New(automationFile + " precisa ser um arquivo comum, pequeno e gravável só pelo dono")
+		return nil, errors.New(File + " precisa ser um arquivo comum, pequeno e gravável só pelo dono")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	return parseAutomation(data)
+	return parse(data)
 }
 
-func parseAutomation(data []byte) (*automation, error) {
-	var a automation
+func parse(data []byte) (*Config, error) {
+	var a Config
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&a); err != nil {
-		return nil, errors.New(automationFile + " inválido: " + err.Error())
+		return nil, errors.New(File + " inválido: " + err.Error())
 	}
 	if len(a.Schedules) > 32 {
 		return nil, errors.New("use até 32 agendamentos")
@@ -94,7 +99,7 @@ func parseAutomation(data []byte) (*automation, error) {
 	seen := map[string]bool{}
 	for i := range a.Schedules {
 		t := &a.Schedules[i]
-		if !automationName.MatchString(t.Name) || seen[t.Name] {
+		if !validName.MatchString(t.Name) || seen[t.Name] {
 			return nil, fmt.Errorf("agendamento %d: nome ausente, inválido ou repetido", i+1)
 		}
 		seen[t.Name] = true
@@ -114,20 +119,20 @@ func parseAutomation(data []byte) (*automation, error) {
 			t.timeout = limit
 		}
 		for _, goos := range t.OS {
-			if !automationOS[goos] {
+			if !systems[goos] {
 				return nil, fmt.Errorf("agendamento %s: os aceita darwin, linux e windows", t.Name)
 			}
 		}
 	}
 	for goos, argv := range a.KeepAwake.Command {
-		if !automationOS[goos] || !validArgv(argv) {
+		if !systems[goos] || !validArgv(argv) {
 			return nil, errors.New("keep_awake.command: use darwin, linux ou windows com uma lista de argumentos")
 		}
 	}
 	return &a, nil
 }
 
-func (t automationTask) applies(goos string) bool {
+func (t entry) applies(goos string) bool {
 	if len(t.OS) == 0 {
 		return true
 	}
@@ -179,7 +184,8 @@ func keepAwakeCommand(goos string, pid int, display bool, override map[string][]
 	return nil, errors.New("sem padrão para este sistema, defina keep_awake.command")
 }
 
-func automationLog(name, msg string) {
+// Log writes one line about an automation. Without text it writes nothing.
+func Log(name, msg string) {
 	if msg != "" {
 		fmt.Fprintf(os.Stderr, "%s automação %s: %s\n", time.Now().Format(time.RFC3339), name, msg)
 	}
@@ -206,7 +212,7 @@ func runArgv(ctx context.Context, dir string, argv []string) error {
 	return cmd.Run()
 }
 
-func (t automationTask) execute(ctx context.Context, dir string) string {
+func (t entry) execute(ctx context.Context, dir string) string {
 	ctx, cancel := context.WithTimeout(ctx, t.timeout)
 	defer cancel()
 	started := time.Now()
@@ -227,7 +233,7 @@ func (t automationTask) execute(ctx context.Context, dir string) string {
 	return "falhou: " + exitReason(err)
 }
 
-func (t automationTask) loop(ctx context.Context, dir string) {
+func (t entry) loop(ctx context.Context, dir string) {
 	wait := t.every
 	if t.RunAtStart {
 		wait = 0
@@ -238,15 +244,15 @@ func (t automationTask) loop(ctx context.Context, dir string) {
 			return
 		case <-time.After(wait):
 		}
-		automationLog(t.Name, t.execute(ctx, dir))
+		Log(t.Name, t.execute(ctx, dir))
 		wait = t.every
 	}
 }
 
-func (a *automation) keepAwake(ctx context.Context) {
+func (a *Config) keepAwake(ctx context.Context) {
 	argv, err := keepAwakeCommand(runtime.GOOS, os.Getpid(), a.KeepAwake.Display, a.KeepAwake.Command)
 	if err != nil {
-		automationLog("keep_awake", err.Error())
+		Log("keep_awake", err.Error())
 		return
 	}
 	quiet := false
@@ -257,7 +263,7 @@ func (a *automation) keepAwake(ctx context.Context) {
 			return
 		}
 		if !quiet {
-			automationLog("keep_awake", "interrompido ("+exitReason(err)+"), nova tentativa a cada minuto")
+			Log("keep_awake", "interrompido ("+exitReason(err)+"), nova tentativa a cada minuto")
 		}
 		quiet = time.Since(started) < time.Minute
 		select {
@@ -268,8 +274,8 @@ func (a *automation) keepAwake(ctx context.Context) {
 	}
 }
 
-// run blocks until ctx ends. A failing command never stops the controller.
-func (a *automation) run(ctx context.Context, root string) {
+// Run blocks until ctx ends. A failing command never stops the controller.
+func (a *Config) Run(ctx context.Context, root string) {
 	dir, err := os.UserHomeDir()
 	if err != nil {
 		dir = root
@@ -284,19 +290,19 @@ func (a *automation) run(ctx context.Context, root string) {
 			continue
 		}
 		wg.Add(1)
-		go func(t automationTask) { defer wg.Done(); t.loop(ctx, dir) }(t)
+		go func(t entry) { defer wg.Done(); t.loop(ctx, dir) }(t)
 	}
 	wg.Wait()
 }
 
-// automationStatus validates the file and prints a summary without arguments.
-func automationStatus(root string) error {
-	a, err := loadAutomation(root)
+// Status validates the file and prints a summary without arguments.
+func Status(root string) error {
+	a, err := Load(root)
 	if err != nil {
 		return err
 	}
 	if a == nil {
-		fmt.Println("Sem " + automationFile + " neste perfil.")
+		fmt.Println("Sem " + File + " neste perfil.")
 		return nil
 	}
 	state := "desligado"

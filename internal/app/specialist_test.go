@@ -11,6 +11,8 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/message"
+	"murilinho/internal/models"
 	"murilinho/internal/reminder"
 	"murilinho/internal/works"
 )
@@ -192,18 +194,18 @@ func TestWorksOnlyTools(t *testing.T) {
 	c := deskFixture(t)
 	k := c.desk()
 	k.Access = access.Read
-	m := messenger{db: c.db, works: k, onlyWork: true}
-	for _, tool := range []string{messageSend, messageFind, messageDelete, reminder.Set, reminder.List} {
-		if _, err := m.handle(context.Background(), 1, Event{"tool": tool, "input": Event{}}); err == nil || !strings.Contains(err.Error(), "indisponível") {
+	m := message.Messenger{DB: c.db, Works: k, OnlyWork: true}
+	for _, tool := range []string{message.Send, message.Find, message.Delete, reminder.Set, reminder.List} {
+		if _, err := m.Handle(context.Background(), 1, Event{"tool": tool, "input": Event{}}); err == nil || !strings.Contains(err.Error(), "indisponível") {
 			t.Fatal(tool, err)
 		}
 	}
 }
 
 func TestHelperModels(t *testing.T) {
-	for slot, want := range map[string]string{subagents: "dos subagentes", planners: "do planejamento"} {
+	for slot, want := range map[string]string{models.Subagents: "dos subagentes", models.Planners: "do planejamento"} {
 		for _, motor := range []string{"claude", "codex"} {
-			if who, _ := helperWords(motor + slot); who != want || modelEngine(motor+slot) != motor {
+			if who, _ := models.HelperWords(motor + slot); who != want || models.Engine(motor+slot) != motor {
 				t.Fatal(motor, slot)
 			}
 		}
