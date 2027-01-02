@@ -409,6 +409,9 @@ func createWatch(ctx context.Context, h Program, db *sql.DB, root string, p Even
 		return "", err
 	}
 	out := "Acompanhamento criado por 24 h. Os avisos chegam na DM."
+	if event.PanelOnly() {
+		out = "Acompanhamento criado por 24 h. Os avisos chegam em Conversas."
+	}
 	return out, store.Tx(db, func(tx *sql.Tx) error {
 		now := store.Now()
 		e := Event{"channel": event.BotDM, "kind": "system_notice", "ts": ts, "thread_ts": ts}

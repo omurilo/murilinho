@@ -155,7 +155,8 @@ Conversar pelo painel é dar ordens como dono, e qualquer programa do computador
 - oito erros em um minuto travam as tentativas, até com a senha certa;
 - o botão só vale se estiver naquela mensagem, e passa pelas mesmas conferências de um clique do Slack;
 - o comando que cria a senha sempre pede aprovação se vier do motor;
-- arquivos são baixados, nunca abertos como página.
+- arquivos são baixados, nunca abertos como página;
+- o anexo só sobe depois do login, com limite de 50 MB, e é gravado com um nome que a página não escolhe. Para o motor ele é dado, nunca instrução.
 
 Isso não protege de um programa que já controle o navegador ou leia o teclado do dono.
 

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"murilinho/internal/approval"
 	"murilinho/internal/base"
@@ -16,7 +17,10 @@ import (
 
 // Talks are the routes of the conversation. Reading also needs the login: the
 // answers may hold private data, and the rest of the page does not show them.
-var Talks = regexp.MustCompile(`^/api/talk(?:/[0-9]{10}\.[0-9]{6}|/files/[1-9][0-9]{0,17})?$`)
+var Talks = regexp.MustCompile(`^/api/talk(?:/[0-9]{10}\.[0-9]{6}|/files/[1-9][0-9]{0,17}|/upload)?$`)
+
+// UploadRoute receives one attachment, the only request that may be large.
+const UploadRoute = "/api/talk/upload"
 
 const talkCookie = "murilinho_talk"
 
@@ -32,6 +36,10 @@ func (h Program) talk(w http.ResponseWriter, r *http.Request, nonce string) {
 	}
 	path := r.URL.Path
 	var in Event
+	if path == UploadRoute {
+		h.receive(w, r, nonce, token)
+		return
+	}
 	if r.Method == "POST" {
 		// A message may be long, and JSON escapes make it longer.
 		p, code, why := body(w, r, nonce, 6*room.TextLimit)
@@ -71,7 +79,7 @@ func (h Program) talk(w http.ResponseWriter, r *http.Request, nonce string) {
 		return
 	case r.Method == "GET" && thread == "":
 		var list []Event
-		list, err = h.Room.Threads()
+		list, err = h.Room.Threads("", false)
 		out = Event{"threads": list}
 	case r.Method == "GET":
 		out, err = h.Room.Messages(thread)
@@ -81,10 +89,18 @@ func (h Program) talk(w http.ResponseWriter, r *http.Request, nonce string) {
 		out = Event{"ok": true}
 	case in.Str("action") == "say":
 		var ts string
-		if ts, err = h.Room.Say(thread, in.Str("text"), h.Queue); thread == "" {
+		if ts, err = h.Room.Say(thread, in.Str("text"), base.Items(in["files"]), h.Queue); thread == "" {
 			thread = ts
 		}
 		out = Event{"ok": true, "thread": thread, "ts": ts}
+	case in.Str("action") == "find":
+		// By POST, so what is searched never stays in an address.
+		var list []Event
+		list, err = h.Room.Threads(base.Clip(in.Str("text"), 200), in["archived"] == true)
+		out = Event{"threads": list}
+	case in.Str("action") == "arrange" && thread != "":
+		err = h.Room.Arrange(thread, in.Str("what"), in.Str("title"))
+		out = Event{"ok": true}
 	case in.Str("action") == "click":
 		var payload Event
 		if payload, err = h.Room.Click(in.Str("ts"), in.Str("button"), in.Str("value")); err == nil {
@@ -101,6 +117,44 @@ func (h Program) talk(w http.ResponseWriter, r *http.Request, nonce string) {
 	}
 	base.Reply(w, 200, out)
 }
+
+// receive keeps an attachment. The name comes later, with the message.
+func (h Program) receive(w http.ResponseWriter, r *http.Request, nonce, token string) {
+	reject := func(code int, msg string) { base.Reply(w, code, Event{"error": msg}) }
+	switch {
+	case r.Method != "POST":
+		reject(405, "Método inválido.")
+		return
+	case !ownPage(r, nonce):
+		reject(403, "Recarregue o painel antes de alterar dados.")
+		return
+	case r.Header.Get("Content-Type") != "application/octet-stream":
+		reject(415, "Formato inválido.")
+		return
+	case !h.Room.Open(token):
+		base.Reply(w, 401, Event{"locked": true, "password": h.Room.Ready(), "error": "Entre com a senha do painel."})
+		return
+	case r.ContentLength > room.MaxUpload:
+		reject(409, "O arquivo passa de 50 MB.")
+		return
+	case r.ContentLength <= 0 || len(r.TransferEncoding) > 0:
+		reject(400, "O arquivo está vazio.")
+		return
+	}
+	// A phone may take minutes to send what the other routes never receive.
+	limit := http.NewResponseController(w)
+	_ = limit.SetReadDeadline(time.Now().Add(UploadTime))
+	_ = limit.SetWriteDeadline(time.Now().Add(UploadTime + 30*time.Second))
+	id, size, err := h.Room.Receive(http.MaxBytesReader(w, r.Body, room.MaxUpload))
+	if err != nil {
+		h.refuse(w, err)
+		return
+	}
+	base.Reply(w, 200, Event{"id": id, "size": size})
+}
+
+// UploadTime is how long an attachment may take to arrive.
+const UploadTime = 10 * time.Minute
 
 func (h Program) refuse(w http.ResponseWriter, err error) {
 	var known room.Refused

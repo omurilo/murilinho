@@ -92,7 +92,7 @@ func panelState(h Program, db *sql.DB, root string) (Event, error) {
 	}
 	now := store.Now()
 	hour := int64(now) / 3600 * 3600
-	result := Event{"updates": upgrade.Status(tx, root), "now": now, "counts": s.Counts, "motor": s.Motor, "workers": s.Workers, "limits": Event{"min_workers": 1, "max_workers": MaxWorkers}}
+	result := Event{"slack": !event.PanelOnly(), "updates": upgrade.Status(tx, root), "now": now, "counts": s.Counts, "motor": s.Motor, "workers": s.Workers, "limits": Event{"min_workers": 1, "max_workers": MaxWorkers}}
 	jobs, err := store.Rows(tx, `SELECT j.id,j.kind,j.motor,j.model,j.status,j.created,j.updated,j.parent_id,j.event,r.worker,r.stage,r.heartbeat,r.started,r.finished,r.prompt_chars,r.usage_json FROM jobs j LEFT JOIN job_runs r ON r.id=(SELECT max(x.id) FROM job_runs x WHERE x.job_id=j.id) WHERE j.kind!='incoming' AND j.status!='legacy_ignored' ORDER BY CASE j.status WHEN 'running' THEN 0 WHEN 'retry_wait' THEN 1 WHEN 'pending' THEN 1 WHEN 'needs_review' THEN 2 WHEN 'sending' THEN 2 WHEN 'ready' THEN 2 ELSE 3 END,j.id DESC LIMIT 120`)
 	if err != nil {
 		return nil, err
@@ -471,11 +471,16 @@ func Handler(h Program, root string, db *sql.DB, port int) http.Handler {
 	})
 }
 
+// ownPage reports a change asked by the page that this run served.
+func ownPage(r *http.Request, nonce string) bool {
+	cookie, err := r.Cookie("murilinho_review")
+	return err == nil && base.Equal(cookie.Value, nonce) && r.Header.Get("Origin") != "" && r.Header.Get("X-Murilinho-Review") == "1"
+}
+
 // body reads what the page sent. Another site, or a page opened before this
 // run, is refused.
 func body(w http.ResponseWriter, r *http.Request, nonce string, limit int64) (Event, int, string) {
-	cookie, x := r.Cookie("murilinho_review")
-	if x != nil || !base.Equal(cookie.Value, nonce) || r.Header.Get("Origin") == "" || r.Header.Get("X-Murilinho-Review") != "1" {
+	if !ownPage(r, nonce) {
 		return nil, 403, "Recarregue o painel antes de alterar dados."
 	}
 	if strings.Split(r.Header.Get("Content-Type"), ";")[0] != "application/json" {

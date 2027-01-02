@@ -62,7 +62,7 @@ func matchCommand(text string) (string, []string) {
 
 func commandMenu(job int64) (string, []Event) {
 	const title = "Comandos do Murilinho"
-	const intro = "Toque em um botão ou envie o comando na DM. As respostas ficam nesta thread, sem usar IA."
+	intro := homeWords("Toque em um botão ou envie o comando na DM. As respostas ficam nesta thread, sem usar IA.")
 	blocks := []Event{{"type": "header", "text": Event{"type": "plain_text", "text": title}}}
 	text := title + "\n" + intro
 	section := func(body string) {
@@ -71,9 +71,11 @@ func commandMenu(job int64) (string, []Event) {
 	section(intro)
 	group := ""
 	for _, spec := range dmCommands {
-		if spec.usage == "" {
+		// Without Slack there is no channel to choose nor other people to serve.
+		if spec.usage == "" || event.PanelOnly() && base.In(spec.key, "work", "access") {
 			continue
 		}
+		spec.detail = homeWords(spec.detail)
 		if group != spec.group {
 			group = spec.group
 			text += "\n\n" + group
@@ -128,6 +130,9 @@ func menuActions(job int64, spec commandSpec) []Event {
 			prompt := "Executar " + cmd + "?"
 			if cmd == "túnel abrir" {
 				prompt = "Abrir o acesso externo ao painel e receber o link e a senha na DM?"
+				if event.PanelOnly() {
+					prompt = "Abrir o acesso externo ao painel? O link e a senha aparecem no terminal, com murilinho remote access."
+				}
 			}
 			b["confirm"] = Event{"title": plain("Confirmar comando"), "text": plain(prompt), "confirm": plain("Executar"), "deny": plain("Cancelar")}
 		}

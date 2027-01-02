@@ -30,6 +30,9 @@ const TextLimit = 12000
 
 // Room keeps the conversation of one profile.
 type Room struct {
+	// Dir keeps what the owner attaches in the page.
+	Dir string
+
 	db, reads *sql.DB
 	mu        sync.Mutex
 	status    map[string]string // what the bot is doing, by thread
@@ -151,11 +154,21 @@ func (r *Room) read(in Event, replies bool) (Event, error) {
 	if err != nil {
 		return nil, err
 	}
+	thread := ""
+	if replies {
+		thread = in.Str("ts")
+	}
+	if err := r.withFiles(thread, rows); err != nil {
+		return nil, err
+	}
 	out := []any{}
 	for _, m := range rows {
 		one := Event{"type": "message", "ts": m["ts"], "user": m["author"], "text": m["text"], "thread_ts": m["thread"]}
 		if m.Str("author") == event.BotUser {
 			one["bot_id"] = "BPAINEL01"
+		}
+		if m.Has("files") {
+			one["files"] = m["files"]
 		}
 		if list := base.Items(Parse(m.Str("blocks"))); len(list) > 0 && m.Str("text") == "" {
 			one["blocks"] = list
@@ -186,16 +199,20 @@ func (r *Room) setStatus(thread, text string) {
 
 // Say keeps what the owner wrote and hands it to the queue in the same
 // transaction: a message on the screen is always a message received.
-func (r *Room) Say(thread, text string, queue func(tx *sql.Tx, e Event) error) (string, error) {
+func (r *Room) Say(thread, text string, files []Event, queue func(tx *sql.Tx, e Event) error) (string, error) {
 	text = strings.TrimSpace(text)
-	if text == "" {
+	files, err := r.attached(files)
+	if err != nil {
+		return "", err
+	}
+	if text == "" && len(files) == 0 {
 		return "", Refused("Escreva o pedido.")
 	}
 	if utf8.RuneCountInString(text) > TextLimit {
 		return "", Refused(fmt.Sprintf("O texto passa de %d caracteres. Divida em partes.", TextLimit))
 	}
 	var ts string
-	err := store.Tx(r.db, func(tx *sql.Tx) error {
+	err = store.Tx(r.db, func(tx *sql.Tx) error {
 		if thread != "" {
 			var known bool
 			if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM room_messages WHERE thread=?)", thread).Scan(&known); err != nil {
@@ -209,9 +226,15 @@ func (r *Room) Say(thread, text string, queue func(tx *sql.Tx, e Event) error) (
 		if ts, err = add(tx, thread, event.Owner, text, "[]", 0, ""); err != nil {
 			return err
 		}
+		if err = keepFiles(tx, ts, files); err != nil {
+			return err
+		}
 		e := Event{"kind": "request", "user": event.Owner, "channel": event.Room, "ts": ts, "text": text}
 		if thread != "" {
 			e["thread_ts"] = thread
+		}
+		if len(files) > 0 {
+			e["files"] = files
 		}
 		return queue(tx, e)
 	})
@@ -244,33 +267,13 @@ func (r *Room) Click(ts, action, value string) (Event, error) {
 	return nil, Refused("Este botão não vale mais. A conversa já andou.")
 }
 
-// Threads lists the conversations, the latest first.
-func (r *Room) Threads() ([]Event, error) {
-	rows, err := r.rows(`SELECT m.thread,max(m.ts) last,count(*) n,
- (SELECT text FROM room_messages x WHERE x.thread=m.thread AND x.author=?1 ORDER BY ts LIMIT 1) title,
- (SELECT text FROM room_messages x WHERE x.thread=m.thread ORDER BY ts DESC LIMIT 1) latest,
- EXISTS(SELECT 1 FROM room_messages x WHERE x.thread=m.thread AND x.blocks LIKE '%"type":"button"%' AND x.blocks LIKE '%"approval_%') waiting,
- EXISTS(SELECT 1 FROM jobs j WHERE j.conversation=?2||':'||m.thread AND j.status IN ('running','pending','retry_wait')) busy
- FROM room_messages m GROUP BY m.thread ORDER BY last DESC LIMIT 60`, event.Owner, event.Room)
-	if err != nil {
-		return nil, err
-	}
-	for _, t := range rows {
-		title := strings.Join(strings.Fields(t.Str("title")), " ")
-		if title == "" {
-			title = "Avisos do bot"
-		}
-		t["title"], t["latest"] = base.Clip(title, 120), base.Clip(strings.Join(strings.Fields(t.Str("latest")), " "), 160)
-		t["at"] = slack.Time(t["last"])
-		t["waiting"], t["busy"] = store.Flag(t["waiting"]), store.Flag(t["busy"])
-	}
-	return rows, nil
-}
-
 // Messages reads one conversation and what the bot is doing in it.
 func (r *Room) Messages(thread string) (Event, error) {
 	rows, err := r.rows("SELECT * FROM (SELECT ts,author,text,blocks,file FROM room_messages WHERE thread=? ORDER BY ts DESC LIMIT 300) ORDER BY ts", thread)
 	if err != nil {
+		return nil, err
+	}
+	if err := r.withFiles(thread, rows); err != nil {
 		return nil, err
 	}
 	out := []Event{}
@@ -278,6 +281,9 @@ func (r *Room) Messages(thread string) (Event, error) {
 		one := Event{"ts": m["ts"], "at": slack.Time(m["ts"]), "mine": m.Str("author") == event.Owner, "text": m["text"], "blocks": Parse(m.Str("blocks"))}
 		if store.Int(m["file"]) > 0 {
 			one["file"] = m["file"]
+		}
+		if m.Has("files") {
+			one["files"] = m["files"]
 		}
 		out = append(out, one)
 	}

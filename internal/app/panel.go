@@ -59,6 +59,7 @@ func (r Runtime) openRoom() (*room.Room, func()) {
 		reads = r.DB
 	}
 	talk := room.New(r.DB, reads)
+	talk.Dir = uploadsDir(r.Root)
 	slack.Local = func(_, channel string) slack.Request {
 		if channel == event.Room {
 			return talk.API

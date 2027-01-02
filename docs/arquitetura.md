@@ -214,9 +214,12 @@ Uma página só (`monitor.html`), sem dependência externa, servida em `127.0.0.
 | `GET /api/metrics?days=7\|14\|30\|90` | Métricas do período, guardadas por 1 minuto (`metrics.go`) |
 | `GET /api/admin`, `/api/people?q=` | Acessos, lembretes, acompanhamentos e especialistas (`admin.go`) |
 | `POST /api/admin` | Muda um deles, com as mesmas regras dos comandos do Slack |
-| `/api/talk`, `/api/talk/CONVERSA`, `/api/talk/files/N` | Conversas, com login próprio: ler, escrever, clicar em um botão e baixar arquivo (`talk.go`) |
+| `/api/talk`, `/api/talk/CONVERSA`, `/api/talk/files/N` | Conversas, com login próprio: ler, escrever, clicar em um botão, buscar, organizar e baixar arquivo (`talk.go`) |
+| `POST /api/talk/upload` | Recebe um anexo, até 50 MB. É a única rota com corpo grande, também no túnel |
 
 A conversa do painel (`internal/room`) é um canal que só existe no perfil. Ela guarda as mensagens em `room_messages` e responde às chamadas que o programa já faz ao Slack: o cliente (`internal/slack`) desvia para ela o que é desse canal, sem sair da máquina. Por isso fila, aprovações, histórico e entrega são os mesmos. A mensagem do dono entra na tela e na fila na mesma transação.
+
+O anexo sobe antes da mensagem e fica em `files/painel/` com um nome aleatório. A mensagem cita o identificador, e cada um vale uma vez só. Quando o pedido começa, ele recebe uma cópia na própria pasta de entrada, como um arquivo do Slack. A limpeza apaga o que passou de 7 dias, se nenhum pedido ainda precisa. Nome, fixação e arquivamento ficam em `room_threads` e só mudam a lista.
 
 As leituras maiores usam uma conexão só de leitura, para não segurar a trava de escrita da fila.
 
