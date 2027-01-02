@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"murilinho/internal/event"
+	"murilinho/internal/history"
 )
 
 // ingest persists the cursor and new jobs together. Only a complete line advances the cursor.
@@ -113,7 +114,7 @@ type Job struct {
 }
 
 func standaloneAgentEvent(e Event) bool {
-	return e.Has("_reminder") || e.Has("_peer") || e.Has("_duo") || e.Has("_selected") || e.Has("_reference") || e.Has("_screen") && contextRequest.MatchString(e.Str("text"))
+	return e.Has("_reminder") || e.Has("_peer") || e.Has("_duo") || e.Has("_selected") || e.Has("_reference") || e.Has("_screen") && history.AboutScreen.MatchString(e.Str("text"))
 }
 
 // claim runs in a single immediate transaction on the isolated queue.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 
+	"murilinho/internal/history"
 	"murilinho/internal/panel"
 	"murilinho/internal/slack"
 )
@@ -17,7 +18,7 @@ func panelProgram(root string) panel.Program {
 		},
 		Update: updateCommand,
 		History: func(ctx context.Context, e Event) ([]Event, error) {
-			return history(ctx, slack.Client{Root: root}, e, "")
+			return history.Load(ctx, slack.Client{Root: root}, e, "")
 		},
 		PullWatch: func(link string) string {
 			if m := watchPR.FindStringSubmatch("acompanhar pr " + link); m != nil {

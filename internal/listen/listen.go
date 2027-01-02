@@ -1,4 +1,7 @@
-package app
+// Package listen hears Slack, by socket and by polling, and writes each message
+// once in events.log. It knows who wrote and where. What a message asks for, and
+// what a button does, is decided by the program that receives it.
+package listen
 
 import (
 	"context"
@@ -17,8 +20,12 @@ import (
 
 	"murilinho/internal/base"
 	"murilinho/internal/event"
+	"murilinho/internal/history"
 	"murilinho/internal/slack"
 )
+
+// Event is a message of Slack, or any other object of its API.
+type Event = base.Object
 
 func watchHuman(m Event) bool {
 	if m.Str("user") == "" || m.Str("user") == event.BotUser || m.Str("user") == "USLACKBOT" || m.Has("bot_id") || m.Has("bot") || m.Has("edited") {
@@ -51,7 +58,7 @@ func watchHuman(m Event) bool {
 }
 
 func watchEvent(m Event, ch, thread, kind string) Event {
-	if !watchHuman(m) || ch == "" || !slackDecimal.MatchString(m.Str("ts")) {
+	if !watchHuman(m) || ch == "" || !history.Decimal.MatchString(m.Str("ts")) {
 		return nil
 	}
 	if kind == "request" && m.Str("user") != event.Owner {
@@ -79,7 +86,10 @@ func watchEvent(m Event, ch, thread, kind string) Event {
 	}
 	return e
 }
-func watchMention(m Event, ch string, personal bool) Event {
+
+// Mention turns a message that calls the bot into an event, or nil. group marks
+// a private conversation of several people.
+func Mention(m Event, ch string, group bool) Event {
 	if ch == event.BotDM || !event.Mention.MatchString(m.Str("text")) {
 		return nil
 	}
@@ -90,7 +100,7 @@ func watchMention(m Event, ch string, personal bool) Event {
 		return nil
 	}
 	e := watchEvent(m, ch, event.Thread(m), k)
-	if e != nil && personal {
+	if e != nil && group {
 		e["_personal_dm"] = true
 	}
 	if e != nil && k == "request" {
@@ -98,7 +108,10 @@ func watchMention(m Event, ch string, personal bool) Event {
 	}
 	return e
 }
-func watchSocketEvent(payload Event) Event {
+
+// SocketEvent turns what the socket received into an event, or nil when it is
+// from another installation or not for the bot.
+func SocketEvent(payload Event, enrich func(e Event, screen any)) Event {
 	if event.Team == "" || payload.Str("team_id") != event.Team || event.AppID == "" || payload.Str("api_app_id") != event.AppID {
 		return nil
 	}
@@ -107,7 +120,7 @@ func watchSocketEvent(payload Event) Event {
 	var e Event
 	switch m.Str("type") {
 	case "app_mention":
-		e = watchMention(m, ch, m.Str("channel_type") == "mpim")
+		e = Mention(m, ch, m.Str("channel_type") == "mpim")
 	case "message":
 		if m.Str("channel_type") != "im" && (ch == "" || ch != event.WorkChannel()) {
 			return nil
@@ -120,10 +133,8 @@ func watchSocketEvent(payload Event) Event {
 	}
 	if e != nil {
 		e["via_socket"] = true
-		if ch == event.BotDM && event.FromOwner(e) && (contextRequest.MatchString(e.Str("text")) || watchConversation.MatchString(strings.TrimSpace(e.Str("text")))) {
-			if screen := screenContext(m["app_context"]); len(screen) > 0 {
-				e["_screen"] = screen
-			}
+		if enrich != nil && ch == event.BotDM && event.FromOwner(e) {
+			enrich(e, m["app_context"])
 		}
 	}
 	return e
@@ -157,30 +168,49 @@ func watchCursor(root, name, def string) (string, error) {
 		return "", err
 	}
 	value := strings.TrimSpace(string(b))
-	if !slackDecimal.MatchString(value) {
+	if !history.Decimal.MatchString(value) {
 		return "", errors.New("cursor de leitura inválido")
 	}
 	return value, nil
 }
 
-type slackWatcher struct {
-	homeUntil                   atomic.Int64
-	db                          *sql.DB
-	clicks                      sync.WaitGroup
-	root                        string
-	api                         slack.Request
+// Program is what the rest of the bot does with what arrives.
+type Program interface {
+	// Decision says what a message deserves, before it reaches the queue.
+	Decision(e Event) (action, why string)
+	// Enrich may note, in a message of the owner, what was open on the screen.
+	Enrich(e Event, screen any)
+	// Interactive handles a button, a shortcut or a menu. app is the identity
+	// proved by this connection. What should enter the queue goes to emit.
+	Interactive(ctx context.Context, payload Event, app string, emit func(Event) error) error
+	// AppEvent handles what is not a message, such as opening the home.
+	AppEvent(ctx context.Context, payload Event)
+	// Background runs while the listener does, and Wait ends what is pending.
+	Background(ctx context.Context)
+	Wait()
+}
+
+// Watcher reads Slack by socket and by polling, and writes each message once in
+// events.log.
+type Watcher struct {
+	Root    string
+	DB      *sql.DB
+	API     slack.Request
+	Program Program
+
 	state, mirror               Event
 	selfLast, botLast, baseline string
 	ids                         []string
 	ack                         chan Event
 	mu                          sync.Mutex
 	recent                      []string
-	connected, publishing       atomic.Bool
+	connected                   atomic.Bool
 }
 
-func newSlackWatcher(root string, api slack.Request, now time.Time) (*slackWatcher, error) {
+// New opens the cursors of a profile.
+func New(root string, api slack.Request, now time.Time) (*Watcher, error) {
 	stamp := slack.Stamp(now)
-	w := &slackWatcher{root: root, api: api, baseline: slack.Stamp(now.Add(-48 * time.Hour)), ack: make(chan Event, 128)}
+	w := &Watcher{Root: root, API: api, baseline: slack.Stamp(now.Add(-48 * time.Hour)), ack: make(chan Event, 128)}
 	var err error
 	if w.selfLast, err = watchCursor(root, "last_ts", stamp); err != nil {
 		return nil, err
@@ -219,12 +249,12 @@ func newSlackWatcher(root string, api slack.Request, now time.Time) (*slackWatch
 	}
 	return w, w.save()
 }
-func (w *slackWatcher) save() error {
+func (w *Watcher) save() error {
 	for _, item := range []struct {
 		name  string
 		value any
 	}{{"last_ts", w.selfLast}, {"bot_last_ts", w.botLast}, {"all_state.json", w.state}, {"mirror_threads.json", w.mirror}} {
-		if err := base.Save(filepath.Join(w.root, item.name), item.value); err != nil {
+		if err := base.Save(filepath.Join(w.Root, item.name), item.value); err != nil {
 			return err
 		}
 	}
@@ -232,7 +262,7 @@ func (w *slackWatcher) save() error {
 }
 
 // Socket and polling share this durable append. The cursor advances only after fsync.
-func (w *slackWatcher) emit(e Event) error {
+func (w *Watcher) Emit(e Event) error {
 	if e == nil {
 		return nil
 	}
@@ -245,7 +275,7 @@ func (w *slackWatcher) emit(e Event) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(w.root, "events.log"), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
+	f, err := os.OpenFile(filepath.Join(w.Root, "events.log"), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0600)
 	if err != nil {
 		return err
 	}
@@ -287,26 +317,26 @@ func (w *slackWatcher) emit(e Event) error {
 	}
 	return nil
 }
-func (w *slackWatcher) ackLoop(ctx context.Context) {
+func (w *Watcher) ackLoop(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case e := <-w.ack:
-			a, why := eventDecision(e)
+			a, why := w.Program.Decision(e)
 			if why == "acknowledgement" && e.Str("channel") == event.WorkChannel() {
-				_ = slackReaction(ctx, w.api, e, "+1")
+				_ = React(ctx, w.API, e, "+1")
 			}
 			if a != "ignore" {
-				_ = slackReaction(ctx, w.api, e, "eyes")
-				_, _ = w.api(ctx, "bot_token", "assistant.threads.setStatus", Event{"channel_id": e.Str("channel"), "thread_ts": event.Thread(e), "status": "está pensando…"})
+				_ = React(ctx, w.API, e, "eyes")
+				_, _ = w.API(ctx, "bot_token", "assistant.threads.setStatus", Event{"channel_id": e.Str("channel"), "thread_ts": event.Thread(e), "status": "está pensando…"})
 			}
 		}
 	}
 }
 
-// watchSlack listens until the context ends. Only one runs in each profile.
-func watchSlack(ctx context.Context, s slack.Client, db *sql.DB) error {
+// Run listens until the context ends. Only one runs in each profile.
+func Run(ctx context.Context, s slack.Client, db *sql.DB, program Program) error {
 	if event.Owner == "" || event.BotDM == "" || event.BotUser == "" {
 		return errors.New("perfil Slack incompleto")
 	}
@@ -318,21 +348,21 @@ func watchSlack(ctx context.Context, s slack.Client, db *sql.DB) error {
 	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return errors.New("watcher já ativo")
 	}
-	w, err := newSlackWatcher(s.Root, s.Do, time.Now())
+	w, err := New(s.Root, s.Do, time.Now())
 	if err != nil {
 		return err
 	}
-	w.db = db
+	w.DB, w.Program = db, program
 	ctx, stop := context.WithCancel(ctx)
 	var wg sync.WaitGroup
-	defer func() { stop(); wg.Wait(); w.clicks.Wait() }()
+	defer func() { stop(); wg.Wait(); program.Wait() }()
 	failures := make(chan error, 1)
 	wg.Add(3)
 	// A panic in one part restarts the whole reader, from the saved cursor.
-	for _, part := range []func(){func() { w.homeLoop(ctx) }, func() { w.ackLoop(ctx) }, func() { w.sockets(ctx, failures) }} {
+	for _, part := range []func(){func() { program.Background(ctx) }, func() { w.ackLoop(ctx) }, func() { w.sockets(ctx, failures) }} {
 		go func() {
 			defer wg.Done()
-			if err := guarded(func() error { part(); return nil }); err != nil {
+			if err := base.Guarded(func() error { part(); return nil }); err != nil {
 				select {
 				case failures <- err:
 				default:

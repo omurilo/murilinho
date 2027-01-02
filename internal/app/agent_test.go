@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"fmt"
@@ -15,6 +16,8 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
+	"murilinho/internal/history"
+	"murilinho/internal/listen"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
@@ -80,7 +83,7 @@ func TestAgentStopScope(t *testing.T) {
 	if _, err := db.Exec("INSERT INTO job_runs(job_id,worker,started,heartbeat,stage) VALUES(1,1,?,?, 'work')", now.Unix()-3, now.Unix()); err != nil {
 		t.Fatal(err)
 	}
-	w := slackWatcher{db: db}
+	w := &slackApp{db: db}
 	prevTeam, prevApp := event.Team, event.AppID
 	event.Team, event.AppID = "TTEST", "ATEST"
 	defer func() { event.Team, event.AppID = prevTeam, prevApp }()
@@ -113,14 +116,14 @@ func TestAgentSource(t *testing.T) {
 		}
 		return Event{"messages": []Event{{"text": "externo", "ts": "1700000000.000000"}}}, nil
 	}
-	if rows, err := selectedHistory(context.Background(), api, e); err != nil || len(rows) != 1 {
+	if rows, err := history.Selected(context.Background(), api, e); err != nil || len(rows) != 1 {
 		t.Fatal(rows, err)
 	}
 	e["text"] = "oi"
-	_, _ = selectedHistory(context.Background(), api, e)
+	_, _ = history.Selected(context.Background(), api, e)
 	e["user"] = "UOTHER"
 	e["text"] = "olha isso aqui"
-	_, _ = selectedHistory(context.Background(), api, e)
+	_, _ = history.Selected(context.Background(), api, e)
 	if calls != 1 {
 		t.Fatal(calls)
 	}
@@ -226,7 +229,7 @@ func TestAgentActionScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	clicked := make(chan struct{}, 2)
-	w := slackWatcher{db: db, api: func(ctx context.Context, identity, method string, params map[string]any) (Event, error) {
+	w := &slackApp{db: db, api: func(ctx context.Context, identity, method string, params map[string]any) (Event, error) {
 		clicked <- struct{}{}
 		return nil, nil
 	}}
@@ -346,7 +349,7 @@ func TestAgentLivePlan(t *testing.T) {
 }
 func TestAgentDocument(t *testing.T) {
 	e := Event{"user": event.Owner, "kind": "request", "channel": event.BotDM, "text": "resuma a lista aberta", "_screen": Event{"document_kind": "list", "document": "FTEST"}}
-	rows, err := selectedHistory(context.Background(), func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
+	rows, err := history.Selected(context.Background(), func(ctx context.Context, identity, method string, p map[string]any) (Event, error) {
 		if identity != "bot_token" || method != "slackLists.items.list" || p["list_id"] != "FTEST" {
 			t.Fatal(method, p)
 		}
@@ -384,7 +387,7 @@ func TestHomeDecisionBoundToNotice(t *testing.T) {
 		button["action_ts"] = slack.Stamp(time.Now())
 		return nil
 	})
-	w := slackWatcher{db: db}
+	w := &slackApp{db: db}
 	check := func(key, state string) {
 		t.Helper()
 		button["block_id"] = key
@@ -464,10 +467,11 @@ func TestSocketMessageShortcut(t *testing.T) {
 	ctx := context.Background()
 	posted := make(chan string, 3)
 	ts := slack.Stamp(time.Now())
-	w := slackWatcher{root: root, db: db, api: func(_ context.Context, identity, method string, p map[string]any) (Event, error) {
+	w := &slackApp{root: root, db: db, api: func(_ context.Context, identity, method string, p map[string]any) (Event, error) {
 		posted <- identity + ":" + method + ":" + fmt.Sprint(p["channel"])
 		return Event{"ts": ts}, nil
 	}}
+	w.emit = (&listen.Watcher{Root: root}).Emit
 	p := Event{"type": "message_action", "team": Event{"id": event.Team}, "user": Event{"id": event.Owner}, "channel": Event{"id": "CTEST"}, "message": Event{"ts": "1700000000.000002", "thread_ts": "1700000000.000001", "text": "never copy"}, "callback_id": "agent_draft", "trigger_id": "temporary"}
 	for _, over := range []Event{{"api_app_id": "AOTHER"}, {"team": Event{"id": "TOTHER"}}, {"user": Event{"id": "UOTHER"}}, {"trigger_id": ""}, {"action_ts": "1700000000.000001"}, {"type": "block_actions"}, {"callback_id": "unknown"}} {
 		q := maps.Clone(p)
@@ -494,10 +498,8 @@ func TestSocketMessageShortcut(t *testing.T) {
 	}
 	deadline := time.Now().Add(time.Second)
 	for {
-		w.mu.Lock()
-		n := len(w.recent)
-		w.mu.Unlock()
-		if n == 1 {
+		raw, _ := os.ReadFile(filepath.Join(root, "events.log"))
+		if bytes.Count(raw, []byte("\n")) == 1 {
 			break
 		}
 		if time.Now().After(deadline) {

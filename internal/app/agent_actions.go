@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -50,7 +49,7 @@ func followupBlocks(id int64) []Event {
 // Slack message_action can omit both api_app_id and action_ts. Only a
 // Socket Mode hello for our app can supply the missing app identity.
 // Never extend this fallback to buttons, approvals or other interactions.
-func (w *slackWatcher) messageShortcut(ctx context.Context, p Event, socketApp string) bool {
+func (w *slackApp) messageShortcut(ctx context.Context, p Event, socketApp string) bool {
 	if p.Str("type") != "message_action" || event.AppID == "" || (socketApp != "" && socketApp != event.AppID) {
 		return false
 	}
@@ -61,7 +60,8 @@ func (w *slackWatcher) messageShortcut(ctx context.Context, p Event, socketApp s
 	return w.agentAction(ctx, p)
 }
 
-func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
+func (w *slackApp) agentAction(ctx context.Context, p Event) bool {
+	emit := w.emit // the connection may change while an answer is on its way
 	if w.db == nil || event.BotDM == "" || event.Owner == "" || event.AppID == "" || event.Team == "" || obj(p["user"]).Str("id") != event.Owner || obj(p["team"]).Str("id") != event.Team || p.Str("api_app_id") != event.AppID {
 		return false
 	}
@@ -82,7 +82,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 		}
 		m := obj(p["message"])
 		ch := obj(p["channel"]).Str("id")
-		if text == "" || !event.SlackID.MatchString(ch) || !menuStamp.MatchString(m.Str("ts")) || !menuStamp.MatchString(event.Thread(m)) {
+		if text == "" || !event.SlackID.MatchString(ch) || !slack.FullTS.MatchString(m.Str("ts")) || !slack.FullTS.MatchString(event.Thread(m)) {
 			return false
 		}
 		source = Event{"channel": ch, "thread_ts": event.Thread(m), "message_ts": m.Str("ts")}
@@ -151,7 +151,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 		}
 	}
 	if actionKey == "" {
-		if !menuStamp.MatchString(ts) || store.Now()-slack.Time(ts) > 120 || slack.Time(ts) > store.Now()+30 {
+		if !slack.FullTS.MatchString(ts) || store.Now()-slack.Time(ts) > 120 || slack.Time(ts) > store.Now()+30 {
 			return false
 		}
 		actionKey = ts
@@ -169,7 +169,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 	go func() {
 		if thread == "" {
 			msg, err := w.api(ctx, "bot_token", "chat.postMessage", Event{"channel": event.BotDM, "text": text, "client_msg_id": slack.MessageID("agent:" + actionKey)})
-			if err != nil || !menuStamp.MatchString(msg.Str("ts")) {
+			if err != nil || !slack.FullTS.MatchString(msg.Str("ts")) {
 				log.Print("Slack: não foi possível confirmar abertura da DM do agente")
 				return
 			}
@@ -185,107 +185,9 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 		if peerID != "" {
 			e["_peer"] = peerID
 		}
-		if err := w.emit(e); err != nil {
+		if err := emit(e); err != nil {
 			log.Print("Slack: falha ao registrar ação do agente")
 		}
 	}()
 	return true
 }
-
-func selectedHistory(ctx context.Context, api slack.Request, e Event) ([]Event, error) {
-	if !event.FromOwner(e) || e.Str("channel") != event.BotDM {
-		return nil, nil
-	}
-	ref := obj(e["_selected"])
-	if !ref.Has("channel") {
-		text := strings.ToLower(e.Str("text"))
-		if !contextRequest.MatchString(text) {
-			return nil, nil
-		}
-		ref = obj(e["_screen"])
-		if doc := ref.Str("document"); event.SlackID.MatchString(doc) {
-			if ref.Str("document_kind") == "list" {
-				page, err := api(ctx, "bot_token", "slackLists.items.list", Event{"list_id": doc, "limit": 20, "include_list": true})
-				if err != nil {
-					return nil, err
-				}
-				var items []Event
-				for _, row := range base.Items(page["items"]) {
-					items = append(items, base.Pick(row, "id", "fields", "updated_timestamp"))
-				}
-				return []Event{{"lista_externa": doc, "itens": safeList(items), "mais": slack.Next(page) != ""}}, nil
-			}
-			page, err := api(ctx, "bot_token", "files.info", Event{"file": doc})
-			if err != nil {
-				return nil, err
-			}
-			file := obj(page["file"])
-			if file.Str("id") != doc {
-				return nil, fmt.Errorf("canvas indisponível")
-			}
-			e["files"] = append(base.Items(e["files"]), Event{"id": doc, "file_access": "check_file_info"})
-			return []Event{{"canvas_externo": doc, "nome": base.SafeText(file.Str("title"), 120)}}, nil
-		}
-		if ref.Str("channel") == event.BotDM {
-			return nil, nil
-		}
-	}
-	ch := ref.Str("channel")
-	if !event.SlackID.MatchString(ch) {
-		return nil, nil
-	}
-	source := Event{"kind": "request", "channel": ch, "user": event.Owner}
-	r := slackReader{api: api}
-	method := "conversations.history"
-	params := Event{"channel": ch, "limit": 6, "latest": e.Str("ts"), "inclusive": true}
-	if thread := ref.Str("thread_ts"); menuStamp.MatchString(thread) {
-		method = "conversations.replies"
-		params["ts"] = thread
-	}
-	// Read the selected message even when it falls outside the first page.
-	if ts := ref.Str("message_ts"); menuStamp.MatchString(ts) {
-		params["oldest"] = ts
-		params["latest"] = ts
-	}
-	page, err := r.read(ctx, source, method, params)
-	if err != nil {
-		return nil, err
-	}
-	rows := base.Items(page["messages"])
-	if ts := ref.Str("message_ts"); ts != "" {
-		var found bool
-		for _, m := range rows {
-			if m.Str("ts") == ts {
-				found = true
-				slackAttach(e, m)
-			}
-		}
-		if !found {
-			return nil, fmt.Errorf("mensagem selecionada indisponível")
-		}
-		if ts == ref.Str("thread_ts") {
-			delete(params, "oldest")
-			params["latest"] = e.Str("ts")
-			if replies, err := r.read(ctx, source, method, params); err == nil {
-				rows = slackMerge(rows, base.Items(replies["messages"]))
-			}
-		}
-	}
-	return []Event{{"origem_externa": ch, "mensagens": slackBound(rows)}}, nil
-}
-
-func safeList(items []Event) []Event {
-	out := []Event{}
-	remaining := 16000
-	for _, item := range items {
-		raw := base.JSON(item)
-		if len(raw) > remaining {
-			break
-		}
-		remaining -= len(raw)
-		out = append(out, item)
-	}
-	return out
-}
-
-var contextRequest = regexp.MustCompile(`(?i)\b(isso aqui|essa aqui|(?:essa|esta|nessa|nesta|dessa|desta|a) (?:thread|mensagem|conversa|dm|lista)|(?:esse|este|nesse|neste|desse|deste) (?:canal|canvas|suporte|documento)|(?:canvas|documento|suporte|canal) aberto|(?:lista|conversa|dm|thread) aberta|contexto atual|como respondo|o que respondo|(?:analisa|investiga|resume|olha|confere|explique|explica) (?:aqui|isso))\b`)

@@ -9,6 +9,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/reminder"
+	"murilinho/internal/slack"
 )
 
 var saveAgentNote = regexp.MustCompile(`(?is)^(memória|rotina|preferência) ([a-z0-9_.-]{1,48})\s*=\s*(.+)$`)
@@ -157,7 +158,7 @@ var duoCommand = regexp.MustCompile(`(?is)^dupla (claude|codex)\s+(.+)$`)
 // Queue the independent critique only after confirmed delivery. A blocked or
 // uncertain first turn must never be retried via the second engine.
 func queueCritique(tx *sql.Tx, id int64, e Event, ts string, now float64) error {
-	if !event.FromOwner(e) || e.Str("channel") != event.BotDM || !e.Has("_duo") || !menuStamp.MatchString(ts) {
+	if !event.FromOwner(e) || e.Str("channel") != event.BotDM || !e.Has("_duo") || !slack.FullTS.MatchString(ts) {
 		return nil
 	}
 	review := Event{"kind": "request", "user": event.Owner, "channel": event.BotDM, "thread_ts": event.Thread(e), "ts": ts, "_peer": fmt.Sprint(id), "_menu_click": true, "text": fmt.Sprintf("%s do pedido #%d.", agentFollowups["agent_peer"], id)}

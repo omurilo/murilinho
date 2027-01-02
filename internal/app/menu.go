@@ -14,6 +14,7 @@ import (
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
+	"murilinho/internal/slack"
 )
 
 type commandSpec struct {
@@ -136,11 +137,9 @@ func menuActions(job int64, spec commandSpec) []Event {
 	return blocks
 }
 
-var menuStamp = regexp.MustCompile(`^[0-9]{10}\.[0-9]{6}$`)
-
 func menuClick(ctx context.Context, db *sql.DB, p Event) Event {
 	a := approval.OwnerClick(p)
-	if a == nil || db == nil || !menuStamp.MatchString(a.Str("action_ts")) {
+	if a == nil || db == nil || !slack.FullTS.MatchString(a.Str("action_ts")) {
 		return nil
 	}
 	parts := strings.Split(a.Str("block_id"), ":")

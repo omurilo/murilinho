@@ -40,7 +40,7 @@ func TestClickOnBusyDatabase(t *testing.T) {
 			body   Event
 		}
 		calls := make(chan call, 4)
-		w := &slackWatcher{db: c.db, api: func(_ context.Context, _, method string, p map[string]any) (Event, error) {
+		w := &slackApp{db: c.db, api: func(_ context.Context, _, method string, p map[string]any) (Event, error) {
 			calls <- call{method, Event(p)}
 			return Event{"ok": true}, nil
 		}}
@@ -81,7 +81,7 @@ func TestClickOnBusyDatabase(t *testing.T) {
 
 func TestInvalidClickIsSilent(t *testing.T) {
 	c := renewFixture(t, true)
-	w := &slackWatcher{db: c.db, api: func(context.Context, string, string, map[string]any) (Event, error) {
+	w := &slackApp{db: c.db, api: func(context.Context, string, string, map[string]any) (Event, error) {
 		t.Error("answered an invalid click")
 		return nil, nil
 	}}

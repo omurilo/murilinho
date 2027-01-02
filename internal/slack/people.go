@@ -25,3 +25,6 @@ var plainAccents = strings.NewReplacer("á", "a", "à", "a", "â", "a", "ã", "a
 
 // Plain is a text without accents or capitals, to compare names.
 func Plain(s string) string { return plainAccents.Replace(strings.ToLower(s)) }
+
+// FullTS is a time of Slack with every digit, as buttons and links carry it.
+var FullTS = regexp.MustCompile(`^[0-9]{10}\.[0-9]{6}$`)

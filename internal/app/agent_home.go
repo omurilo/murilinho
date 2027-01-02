@@ -68,7 +68,7 @@ func homeView(ctx context.Context, db *sql.DB, root string, read limitReader) (E
 				return err
 			}
 			e := base.Parse(raw)
-			if !event.FromOwner(e) || !menuStamp.MatchString(event.Thread(e)) {
+			if !event.FromOwner(e) || !slack.FullTS.MatchString(event.Thread(e)) {
 				continue
 			}
 			label := map[string]string{"running": "Em execução", "needs_review": "Revisar", "pending": "Na fila", "retry_wait": "Aguardando cota", "done": "Concluído"}[state]
@@ -84,7 +84,7 @@ func homeView(ctx context.Context, db *sql.DB, root string, read limitReader) (E
 	return Event{"type": "home", "blocks": blocks}, err
 }
 
-func (w *slackWatcher) publishHome(ctx context.Context) {
+func (w *slackApp) publishHome(ctx context.Context) {
 	if !w.publishing.CompareAndSwap(false, true) {
 		return
 	}
@@ -107,12 +107,12 @@ func screenContext(raw any) Event {
 				out["channel"] = v
 			}
 		case "slack#/types/thread_ts", "slack#/types/message_ts":
-			if menuStamp.MatchString(v) && !out.Has("thread_ts") {
+			if slack.FullTS.MatchString(v) && !out.Has("thread_ts") {
 				out["thread_ts"] = v
 			}
 		case "slack#/types/thread", "slack#/types/message":
 			ref := obj(entity["value"])
-			if ch, ts := ref.Str("channel_id"), ref.Str("thread_ts"); event.SlackID.MatchString(ch) && menuStamp.MatchString(ts) {
+			if ch, ts := ref.Str("channel_id"), ref.Str("thread_ts"); event.SlackID.MatchString(ch) && slack.FullTS.MatchString(ts) {
 				return Event{"channel": ch, "thread_ts": ts}
 			}
 		case "slack#/types/canvas_id", "slack#/types/list_id":
@@ -125,7 +125,7 @@ func screenContext(raw any) Event {
 	return out
 }
 
-func (w *slackWatcher) agentEvent(ctx context.Context, p Event) {
+func (w *slackApp) agentEvent(ctx context.Context, p Event) {
 	if event.Team == "" || event.AppID == "" || event.Owner == "" || event.BotDM == "" || p.Str("team_id") != event.Team || p.Str("api_app_id") != event.AppID {
 		return
 	}
@@ -160,7 +160,7 @@ func (w *slackWatcher) agentEvent(ctx context.Context, p Event) {
 		go w.suggest(ctx, screenContext(m["context"]))
 	}
 }
-func (w *slackWatcher) suggest(ctx context.Context, screen Event) {
+func (w *slackApp) suggest(ctx context.Context, screen Event) {
 	texts := []string{"fila status", "cota status", "pendências", "ajuda"}
 	if ch := screen.Str("channel"); ch != "" && ch != event.BotDM {
 		texts = []string{"Resuma a conversa aberta", "Liste pendências da conversa aberta", "Analise o suporte aberto", "Prepare uma resposta para a conversa aberta sem enviar"}
@@ -195,7 +195,7 @@ func (w *slackWatcher) suggest(ctx context.Context, screen Event) {
 
 // Refresh recently opened views only when the queue or a decision changes.
 // The bounded refresh window starts again on every Home visit.
-func (w *slackWatcher) homeLoop(ctx context.Context) {
+func (w *slackApp) homeLoop(ctx context.Context) {
 	tick := time.NewTicker(12 * time.Second)
 	defer tick.Stop()
 	var previous string
@@ -231,7 +231,7 @@ func homeApprovals(tx *sql.Tx) ([]Event, error) {
 		if err := rows.Scan(&id, &job, &body, &ts); err != nil {
 			return nil, err
 		}
-		if !menuStamp.MatchString(ts) {
+		if !slack.FullTS.MatchString(ts) {
 			continue
 		}
 		if len(blocks) == 0 {
@@ -254,8 +254,8 @@ func homeApprovals(tx *sql.Tx) ([]Event, error) {
 	return blocks, rows.Err()
 }
 
-func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
-	if a.Str("type") != "button" || !menuStamp.MatchString(a.Str("action_ts")) {
+func (w *slackApp) homeDecision(ctx context.Context, a Event) {
+	if a.Str("type") != "button" || !slack.FullTS.MatchString(a.Str("action_ts")) {
 		return
 	}
 	age := store.Now() - slack.Time(a["action_ts"])
@@ -263,7 +263,7 @@ func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
 		return
 	}
 	parts := strings.Split(a.Str("block_id"), ":")
-	if len(parts) != 3 || parts[0] != "homeapproval" || parts[1] != a.Str("value") || !menuStamp.MatchString(parts[2]) {
+	if len(parts) != 3 || parts[0] != "homeapproval" || parts[1] != a.Str("value") || !slack.FullTS.MatchString(parts[2]) {
 		return
 	}
 	action := map[string]string{"home_approval_grant": "grant", "home_approval_deny": "deny"}[a.Str("action_id")]

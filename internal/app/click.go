@@ -25,18 +25,18 @@ func decisionButton(p Event) bool {
 
 // decide records a click outside the socket loop, so Slack gets its answer at
 // once. It outlives the connection: Slack does not send the click again.
-func (w *slackWatcher) decide(ctx context.Context, p Event) {
+func (w *slackApp) decide(ctx context.Context, p Event) {
 	ctx = context.WithoutCancel(ctx)
 	w.clicks.Add(1)
 	go func() {
 		defer w.clicks.Done()
-		if err := guarded(func() error { return w.recordClick(ctx, p) }); err != nil {
+		if err := base.Guarded(func() error { return w.recordClick(ctx, p) }); err != nil {
 			fmt.Fprintf(os.Stderr, "%s clique em aprovação: %s\n", time.Now().Format(time.RFC3339), base.SafeText(err.Error(), 200))
 		}
 	}()
 }
 
-func (w *slackWatcher) recordClick(ctx context.Context, p Event) error {
+func (w *slackApp) recordClick(ctx context.Context, p Event) error {
 	send := func(method string, body Event) error {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()

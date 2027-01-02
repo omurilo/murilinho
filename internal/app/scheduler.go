@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/base"
 	"murilinho/internal/event"
 )
 
@@ -199,7 +200,7 @@ func (d Dispatcher) Serve(ctx context.Context, drain <-chan struct{}) (err error
 		default:
 		}
 		var j *Job
-		err := guarded(func() (err error) { j, err = d.reserve(); return err })
+		err := base.Guarded(func() (err error) { j, err = d.reserve(); return err })
 		if err != nil {
 			j = nil
 			if fails++; fails&(fails-1) == 0 {

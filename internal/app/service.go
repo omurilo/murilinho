@@ -22,6 +22,8 @@ import (
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
 	"murilinho/internal/event"
+	"murilinho/internal/history"
+	"murilinho/internal/listen"
 	"murilinho/internal/panel"
 	"murilinho/internal/reminder"
 	"murilinho/internal/slack"
@@ -246,7 +248,7 @@ func (r Runtime) serveUntil(ctx context.Context, watch bool, updates chan *upgra
 	routine("aprovacoes", time.Second, func() error { return r.settle(ctx, s.Do) })
 	routine("versao-anterior", 2*time.Second, r.reapRetired)
 	if watch {
-		routine("slack", time.Second, func() error { return watchSlack(front, s, r.DB) })
+		routine("slack", time.Second, func() error { return listen.Run(front, s, r.DB, &slackApp{root: r.Root, db: r.DB, api: s.Do}) })
 		routine("conversas", 15*time.Second, func() error { return r.checkConversation(front, s.Do) })
 		routine("prs", 10*time.Second, func() error { return r.checkPR(front, readPR) })
 		if runtime.GOOS == "linux" && upgrade.Kind(r.Root) == "local" {
@@ -347,7 +349,7 @@ func dmContext(ctx context.Context, db *sql.DB, s slack.Client, args []string) e
 	if json.Unmarshal([]byte(raw), &e) != nil || json.Unmarshal([]byte(args[1]), &page) != nil || !event.Personal(e) {
 		return errors.New("pedido de DM inválido")
 	}
-	result, err := dmPage(ctx, s, e, page.Str("cursor"), page.Str("boundary"))
+	result, err := history.Page(ctx, s, e, page.Str("cursor"), page.Str("boundary"))
 	if err != nil {
 		return err
 	}

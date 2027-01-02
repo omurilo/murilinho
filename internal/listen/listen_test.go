@@ -1,4 +1,4 @@
-package app
+package listen
 
 import (
 	"context"
@@ -21,17 +21,17 @@ func TestWatcherIdentity(t *testing.T) {
 	payload := Event{"api_app_id": event.AppID, "team_id": event.Team}
 	m := Event{"type": "message", "channel_type": "im", "channel": event.BotDM, "ts": "22.1", "user": event.Owner, "text": "autorizar #1 #2"}
 	payload["event"] = m
-	if e := watchSocketEvent(payload); e.Str("kind") != "request" || e.Str("user") != event.Owner {
+	if e := SocketEvent(payload, nil); e.Str("kind") != "request" || e.Str("user") != event.Owner {
 		t.Fatal(e)
 	}
 	for _, k := range []string{"api_app_id", "team_id"} {
 		old := payload[k]
 		payload[k] = "OTHER"
-		if e := watchSocketEvent(payload); e != nil {
+		if e := SocketEvent(payload, nil); e != nil {
 			t.Fatal("evento de outra instalação")
 		}
 		delete(payload, k)
-		if e := watchSocketEvent(payload); e != nil {
+		if e := SocketEvent(payload, nil); e != nil {
 			t.Fatal("evento sem origem")
 		}
 		payload[k] = old
@@ -39,7 +39,7 @@ func TestWatcherIdentity(t *testing.T) {
 	for k, v := range (Event{"subtype": "message_changed", "bot_id": "BOTHER", "bot": true, "edited": Event{"ts": "23.1"}, "user": "UOTHER"}) {
 		old := m[k]
 		m[k] = v
-		if e := watchSocketEvent(payload); e != nil {
+		if e := SocketEvent(payload, nil); e != nil {
 			t.Fatalf("identidade indevida %s", k)
 		}
 		m[k] = old
@@ -47,11 +47,11 @@ func TestWatcherIdentity(t *testing.T) {
 	m["channel"] = "DOTHER"
 	m["type"] = "app_mention"
 	m["text"] = "<@" + event.BotUser + "> olha isso"
-	if e := watchSocketEvent(payload); e.Str("kind") != "request" || e.Str("thread_ts") != "22.1" {
+	if e := SocketEvent(payload, nil); e.Str("kind") != "request" || e.Str("thread_ts") != "22.1" {
 		t.Fatal(e)
 	}
 	m["user"] = "UOTHER"
-	if e := watchSocketEvent(payload); e != nil {
+	if e := SocketEvent(payload, nil); e != nil {
 		t.Fatal("DM pessoal de terceiro foi roteada")
 	}
 }
@@ -70,7 +70,7 @@ func TestWatcherCursorAndDedup(t *testing.T) {
 		}
 		return Event{"messages": []Event{{"ts": "13.7", "text": "segundo", "user": event.Owner}}, "response_metadata": Event{"next_cursor": "mais"}}, nil
 	}
-	w, err := newSlackWatcher(root, api, time.Unix(10, 0))
+	w, err := New(root, api, time.Unix(10, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,13 +82,13 @@ func TestWatcherCursorAndDedup(t *testing.T) {
 	if err = w.direct(ctx, "bot_token", event.BotDM, &w.botLast); err != nil {
 		t.Fatal(err)
 	}
-	if err = w.emit(Event{"kind": "request", "channel": event.BotDM, "ts": "13.7", "via_socket": true}); err != nil {
+	if err = w.Emit(Event{"kind": "request", "channel": event.BotDM, "ts": "13.7", "via_socket": true}); err != nil {
 		t.Fatal(err)
 	}
 	if err = w.save(); err != nil {
 		t.Fatal(err)
 	}
-	next, err := newSlackWatcher(root, api, time.Unix(50, 0))
+	next, err := New(root, api, time.Unix(50, 0))
 	if err != nil || next.botLast != "13.7" {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestWatcherMirrorUncertain(t *testing.T) {
 		sends++
 		return nil, errors.New("uncertain")
 	}
-	w, err := newSlackWatcher(root, api, time.Now())
+	w, err := New(root, api, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestWatcherMirrorUncertain(t *testing.T) {
 		if err = w.mirrorOne(context.Background(), "DOTHER", Event{"user": "UOTHER"}, Event{"ts": "13.1", "user": "UOTHER", "text": "oi"}, ""); err != nil {
 			t.Fatal(err)
 		}
-		w, err = newSlackWatcher(root, api, time.Now())
+		w, err = New(root, api, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -153,7 +153,7 @@ func TestWatcherOptionalScopeAndMissingSelf(t *testing.T) {
 		}
 		return Event{}, nil
 	}
-	w, err := newSlackWatcher(t.TempDir(), api, time.Unix(10, 0))
+	w, err := New(t.TempDir(), api, time.Unix(10, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestWatcherBrokenStateFailsClosed(t *testing.T) {
 	if err := os.WriteFile(p, []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newSlackWatcher(root, nil, time.Now()); err == nil {
+	if _, err := New(root, nil, time.Now()); err == nil {
 		t.Fatal("estado inválido foi sobrescrito")
 	}
 	data, err := os.ReadFile(p)
