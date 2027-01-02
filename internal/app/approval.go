@@ -1,248 +1,34 @@
 package app
 
 import (
-	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
-	"time"
-	"unicode/utf8"
 
-	"murilinho/internal/access"
-	"murilinho/internal/base"
-	"murilinho/internal/engine"
+	"murilinho/internal/approval"
 	"murilinho/internal/event"
-	"murilinho/internal/rules"
-	"murilinho/internal/store"
 )
 
-const appScope = "murilinho_config"
-const nativeScope = "provider_command"
-const repeatReason = "A mesma causa voltou. Registre a mudança concreta e o estado conferido antes de retomar."
-
-// How long a tool approval waits for the owner, in minutes.
-const approvalDefault, approvalMin, approvalMax = 90, 5, 480
-
-var approvalTTLCmd = regexp.MustCompile(`^prazo(?: (status|[0-9]+m?|[0-9]+h(?:[0-9]+m)?))?$`)
-
-func approvalMinutes(tx *sql.Tx) int64 {
-	n, err := strconv.ParseInt(store.Conf(tx, "approval_minutes", ""), 10, 64)
-	if err != nil || n < approvalMin || n > approvalMax {
-		return approvalDefault
-	}
-	return n
-}
-func ttlText(minutes int64) string {
-	h, m := minutes/60, minutes%60
-	switch {
-	case h == 0:
-		return fmt.Sprintf("%d minutos", m)
-	case m == 0:
-		return fmt.Sprintf("%dh", h)
-	}
-	return fmt.Sprintf("%dh%02dmin", h, m)
-}
-func setApprovalTTL(tx *sql.Tx, v string) (string, error) {
-	if v != "" && v != "status" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil {
-			d, e := time.ParseDuration(v)
-			if e != nil {
-				n = 0
-			} else {
-				n = int64(d / time.Minute)
-			}
-		}
-		if n < approvalMin || n > approvalMax {
-			return "Use um prazo de 5 minutos a 8 horas, como prazo 90 ou prazo 1h30m.", nil
-		}
-		if _, err = tx.Exec("INSERT OR REPLACE INTO config VALUES('approval_minutes',?)", strconv.FormatInt(n, 10)); err != nil {
-			return "", err
-		}
-	}
-	return "Prazo das aprovações de ferramenta: " + ttlText(approvalMinutes(tx)) + ". Vale para os próximos pedidos de aprovação.", nil
-}
-
-type panelError string
-
-func (e panelError) Error() string { return string(e) }
-func panelOwner(e Event) bool {
-	return event.Owner != "" && e.Str("kind") == "request" && e.Str("user") == event.Owner && !e.Has("bot_id") && !e.Has("bot")
-}
-func canPropose(s string) bool {
-	return base.In(s, "needs_review", "failed", "uncertain", "done", "pending", "retry_wait", "held_upgrade")
-}
-func validReview(s string) bool { return base.In(s, "needs_review", "failed", "uncertain") }
-
-var approvalText = regexp.MustCompile("(?i)^\\s*(autorizar|negar|revogar) #([1-9][0-9]*) #([1-9][0-9]*)\\s*$")
-
-func panelClean(s string, n int) string {
-	if rules.LooksSecret(s) {
-		return "[Detalhe omitido por possível credencial.]"
-	}
-	v := []rune(s)
-	if len(v) > n {
-		v = v[:n]
-	}
-	return string(v)
-}
-func authAudit(tx *sql.Tx, id, aid int64, action, source string) error {
-	return authAuditAs(tx, event.Owner, id, aid, action, source)
-}
-func authAuditAs(tx *sql.Tx, actor string, id, aid int64, action, source string) error {
-	if err := store.Exec(tx, "INSERT INTO authorization_versions VALUES(?,1) ON CONFLICT(job_id) DO UPDATE SET version=version+1", id); err != nil {
-		return err
-	}
-	return store.Exec(tx, "INSERT INTO authorization_audit(job_id,authorization_id,at,action,actor,source) VALUES(?,?,?,?,?,?)", id, aid, store.Now(), action, actor, source)
-}
-func activeGrant(tx *sql.Tx, id, run int64) bool {
-	var v int
-	return run > 0 && tx.QueryRow("SELECT 1 FROM jobs j JOIN job_runs r ON r.job_id=j.id WHERE j.id=? AND j.status='running' AND r.id=? AND r.finished IS NULL", id, run).Scan(&v) == nil
-}
-func proposeGrant(tx *sql.Tx, id int64, text string, ttl, run int64, method string) (int64, error) {
-	job, err := store.One(tx, "SELECT event,status FROM jobs WHERE id=?", id)
-	if err != nil {
-		return 0, err
-	}
-	// A delegated request only ever proposes actions of its own execution.
-	if e := base.Parse(job.Str("event")); !panelOwner(e) && !(run != 0 && access.Delegated(tx, e)) {
-		return 0, panelError("Autoria do pedido não confirmada.")
-	}
-	text = strings.TrimSpace(text)
-	n := utf8.RuneCountInString(text)
-	if n < 10 || run == 0 && (n > 1000 || rules.LooksSecret(text)) || n > rules.TextLimit {
-		return 0, panelError("Use uma proposta de 10 a 1000 caracteres sem credenciais.")
-	}
-	// Panel proposals keep the fixed choices. Tool approvals use the owner's setting.
-	if run == 0 && ttl != 5 && ttl != 15 && ttl != 30 && ttl != 60 || run != 0 && (ttl < approvalMin || ttl > approvalMax) {
-		return 0, panelError("Prazo inválido.")
-	}
-	scope, source := appScope, "panel"
-	var rid, callback any
-	if run != 0 {
-		if !base.In(method, engine.CodexCommand, engine.CodexFile, engine.ClaudeTool, messageMethod) || !activeGrant(tx, id, run) {
-			return 0, panelError("Execução inválida.")
-		}
-		scope, source, rid, callback = nativeScope, "provider", run, method
-	} else if !canPropose(job.Str("status")) {
-		return 0, panelError("Aguarde o pedido ficar inativo.")
-	}
-	prev, err := store.Rows(tx, "SELECT id FROM task_authorizations WHERE job_id=? AND scope=? AND status IN ('pending','granted')", id, scope)
-	if err != nil {
-		return 0, err
-	}
-	for _, p := range prev {
-		aid := store.Int(p["id"])
-		if err = store.Exec(tx, "UPDATE task_authorizations SET status='revoked' WHERE id=?", aid); err != nil {
-			return 0, err
-		}
-		if err = authAudit(tx, id, aid, "superseded", source); err != nil {
-			return 0, err
-		}
-	}
-	now := store.Now()
-	res, err := tx.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id,provider_method) VALUES(?,?,?,'pending',?,?,?,?,?,?)", id, text, scope, now, now+float64(ttl*60), event.Owner, source, rid, callback)
-	if err != nil {
-		return 0, err
-	}
-	aid, err := res.LastInsertId()
-	if err != nil {
-		return 0, err
-	}
-	if scope == appScope && job.Str("status") == "done" {
-		if err = store.Exec(tx, "UPDATE jobs SET status='needs_review',error='authorization:proposed',updated=? WHERE id=?", now, id); err != nil {
-			return 0, err
-		}
-	}
-	if scope == appScope {
-		// Store only identifiers and the deadline in the delivery queue.
-		// The proposal itself stays in the authenticated review panel.
-		if event.BotDM == "" {
-			return 0, panelError("DM do proprietário indisponível.")
-		}
-		until := time.Unix(int64(now)+ttl*60, 0).Format("02/01/2006 15:04:05 MST (-07:00)")
-		body := fmt.Sprintf("Configuração do Murilinho · Pedido #%d · Autorização #%d\nConfira a proposta em Detalhes no painel. Válida até %s.\nEnvie apenas um dos comandos nesta DM.\n\nautorizar #%d #%d\n\nnegar #%d #%d", id, aid, until, id, aid, id, aid)
-		key := fmt.Sprintf("config:%d", aid)
-		entry := Event{"channel": event.BotDM, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "config_authorization": aid}
-		if err = store.Exec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(entry), body, now, now, "system:"+key); err != nil {
-			return 0, err
-		}
-	}
-	return aid, authAudit(tx, id, aid, "propose", source)
-}
 func decideGrant(tx *sql.Tx, id, aid int64, action, source, key string) (string, error) {
 	return decideGrantAs(tx, event.Owner, id, aid, action, source, key)
 }
 
-// The owner decides anything. A reader decides only the action that was
-// addressed to them, on their own request, while the access lasts.
 func decideGrantAs(tx *sql.Tx, actor string, id, aid int64, action, source, key string) (string, error) {
-	job, err := store.One(tx, "SELECT * FROM jobs WHERE id=?", id)
-	if err != nil {
-		return "", err
+	d, err := approval.Decide(tx, actor, id, aid, action, source, key)
+	if err != nil || !d.Config {
+		return d.Text, err
 	}
-	row, err := store.One(tx, "SELECT * FROM task_authorizations WHERE id=? AND job_id=?", aid, id)
-	if err != nil {
-		return "", err
-	}
-	origin := base.Parse(job.Str("event"))
-	if !panelOwner(origin) && !(row.Str("scope") == nativeScope && access.Guest(origin)) {
-		return "", panelError("Autoria não confirmada.")
-	}
-	if actor != event.Owner && (actor == "" || action == "revoke" || row.Str("scope") != nativeScope || row.Str("actor") != actor || origin.Str("user") != actor || !access.Delegated(tx, origin)) {
-		return "", panelError("Só o proprietário decide esta ação.")
-	}
-	state := map[string]string{"grant": "granted", "deny": "denied", "revoke": "revoked"}[action]
-	if state == "" || row.Str("status") != "pending" && !(state == "revoked" && row.Str("status") == "granted") || store.Float(row["expires_at"]) <= store.Now() {
-		return "", panelError("Autorização inválida, decidida ou expirada.")
-	}
-	if state == "granted" {
-		switch row.Str("scope") {
-		case nativeScope:
-			if !activeGrant(tx, id, store.Int(row["provider_run_id"])) {
-				return "", panelError("Execução encerrada.")
-			}
-		case appScope:
-			if !canPropose(job.Str("status")) {
-				return "", panelError("Pedido em execução.")
-			}
-		default:
-			return "", panelError("Escopo desconhecido.")
-		}
-	}
-	var entry any
-	if key != "" {
-		r, err := tx.Exec("INSERT OR IGNORE INTO authorization_events VALUES(?)", key)
-		if err != nil {
-			return "", err
-		}
-		if n, _ := r.RowsAffected(); n != 1 {
-			return "", panelError("Evento já processado.")
-		}
-		entry = key
-	}
-	if err = store.Exec(tx, "UPDATE task_authorizations SET status=?,decided_at=?,actor=?,source=?,decision_event=coalesce(?,decision_event) WHERE id=?", state, store.Now(), actor, source, entry, aid); err != nil {
-		return "", err
-	}
-	if err = authAuditAs(tx, actor, id, aid, action, source); err != nil {
-		return "", err
-	}
-	msg := fmt.Sprintf("Autorização #%d do pedido #%d: %s.", aid, id, state)
-	if state == "granted" && row.Str("scope") == appScope {
-		note, err := autoResume(tx, job, aid)
-		return msg + " " + note, err
-	}
-	return msg, nil
+	note, err := autoResume(tx, d.Job, aid)
+	return d.Text + " " + note, err
 }
+
 func slackDecision(tx *sql.Tx, e Event, eventKey string) (string, error) {
-	m := approvalText.FindStringSubmatch(e.Str("text"))
+	m := approval.DecisionCmd.FindStringSubmatch(e.Str("text"))
 	if m == nil {
 		return "", nil
 	}
-	if !panelOwner(e) || !event.OwnerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || eventKey == "" {
+	if !event.FromOwner(e) || !event.OwnerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || eventKey == "" {
 		return "Autorização recusada. Use uma mensagem própria, nova, na DM do bot ou no canal de trabalho, sem anexos.", nil
 	}
 	id, x := strconv.ParseInt(m[2], 10, 64)
@@ -252,174 +38,9 @@ func slackDecision(tx *sql.Tx, e Event, eventKey string) (string, error) {
 	}
 	action := map[string]string{"autorizar": "grant", "negar": "deny", "revogar": "revoke"}[strings.ToLower(m[1])]
 	msg, err := decideGrant(tx, id, aid, action, "slack", eventKey)
-	var p panelError
+	var p approval.Refused
 	if errors.As(err, &p) {
 		return p.Error(), nil
 	}
 	return msg, err
-}
-func consumeGrant(tx *sql.Tx, jobID, runID int64) (string, error) {
-	var raw string
-	if err := tx.QueryRow("SELECT event FROM jobs WHERE id=?", jobID).Scan(&raw); err != nil {
-		return "", err
-	}
-	e := base.Parse(raw)
-	aid := store.Int(e["_auto_resume_authorization_id"])
-	if !panelOwner(e) || !activeGrant(tx, jobID, runID) {
-		if e.Has("_auto_resume_authorization_id") {
-			return "", panelError("Execução inválida.")
-		}
-		return "", nil
-	}
-	row, err := store.One(tx, "SELECT id,job_id,scope,proposal,expires_at,actor,source FROM task_authorizations WHERE job_id=? AND scope=? AND status='granted' AND expires_at>? AND (?=0 OR id=?) ORDER BY id DESC LIMIT 1", jobID, appScope, store.Now(), aid, aid)
-	if err != nil {
-		return "", err
-	}
-	if e.Has("_auto_resume_authorization_id") && (aid < 1 || len(row) == 0) {
-		return "", panelError("Autorização da retomada indisponível.")
-	}
-	if len(row) == 0 {
-		return "", nil
-	}
-	aid = store.Int(row["id"])
-	if err = consumeExact(tx, jobID, runID, aid, appScope); err != nil {
-		return "", err
-	}
-	row["consumed_run_id"] = runID
-	return "\nAUTORIZACAO_HUMANA_POR_PEDIDO=" + base.JSON(row) + "\nVale somente para esta proposta, tentativa e prazo. Não supera negativa de ferramenta, provedor, sandbox ou Computer Use nem permite revelar segredos. Confira os efeitos anteriores.\n", nil
-}
-func consumeExact(tx *sql.Tx, id, run, aid int64, scope string) error {
-	if !activeGrant(tx, id, run) {
-		return panelError("Execução encerrada.")
-	}
-	r, err := tx.Exec("UPDATE task_authorizations SET status='consumed',consumed_run_id=? WHERE id=? AND job_id=? AND scope=? AND status='granted' AND expires_at>? AND (scope='murilinho_config' OR provider_run_id=?)", run, aid, id, scope, store.Now(), run)
-	if err != nil {
-		return err
-	}
-	if n, _ := r.RowsAffected(); n != 1 {
-		return panelError("Autorização indisponível.")
-	}
-	if scope == nativeScope {
-		// The tool may take minutes to return. Clear only its own wait marker.
-		if _, err := tx.Exec("UPDATE job_runs SET stage=?,heartbeat=? WHERE id=? AND job_id=? AND finished IS NULL AND stage=?",
-			fmt.Sprintf("Ferramenta autorizada #%d", aid), store.Now(), run, id, approvalStage(aid)); err != nil {
-			return err
-		}
-	}
-	return authAudit(tx, id, aid, "consume", "controller")
-}
-
-func approvalStage(aid int64) string {
-	return fmt.Sprintf("Aguardando aprovação #%d", aid)
-}
-
-func nativeApproval(ctx context.Context, db *sql.DB, jobID, runID int64, method string, params Event) bool {
-	label, proposal := nativeDetails(method, params)
-	if ctx.Err() != nil || label == "" {
-		return false
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		return false
-	}
-	defer tx.Rollback()
-	ttl := approvalMinutes(tx)
-	aid, err := proposeGrant(tx, jobID, proposal, ttl, runID, method)
-	if err != nil {
-		return false
-	}
-	now := store.Now()
-	key := fmt.Sprintf("approval:%d", aid)
-	var rawOrigin string
-	if err = tx.QueryRow("SELECT event FROM jobs WHERE id=?", jobID).Scan(&rawOrigin); err != nil {
-		return false
-	}
-	origin := base.Parse(rawOrigin)
-	place, thread := event.ApprovalPlace(origin)
-	view := approvalView(label, proposal, origin.Str("text"), jobID, aid, ttl)
-	notice := Event{"channel": place, "thread_ts": thread, "kind": "system_notice", "ts": fmt.Sprint(now), "text": "", "approval_id": aid, "approval_job": jobID, "_tidy": true}
-	if place == origin.Str("channel") {
-		// Inside its own thread the request is already on screen.
-		delete(view, "request")
-	}
-	view["ping"] = event.Owner
-	held, asked := params["_held"].([]string)
-	if asked && panelOwner(origin) {
-		view["info"] = heldNote(held)
-		notice["approval_held"] = map[bool]string{true: "cluster", false: "fixed"}[rules.OnlyCluster(held)]
-	}
-	if method == messageMethod {
-		notice["approval_target"] = messageMention(params)
-	}
-	if !panelOwner(origin) {
-		who := origin.Str("user")
-		notice["approval_guest"] = true
-		if access.Builds(tx, origin) {
-			view["lead"] = "Pedido de <@" + who + ">, que tem acesso para implementar. Esta ação fica com você."
-			if len(held) > 0 {
-				view["info"] = "Por que pergunta: " + strings.Join(held, "; ") + "."
-			}
-		} else if params["_private"] != true && rules.ReaderMay(method, params) {
-			// The reader answers where they asked. The owner can still decide in the DM.
-			notice["channel"], notice["thread_ts"], notice["approver"] = origin.Str("channel"), event.Thread(origin), who
-			delete(view, "ping")
-			view["lead"] = "<@" + who + ">, preciso da sua aprovação. Seu acesso é de leitura: libere só se for consulta."
-			if store.Exec(tx, "UPDATE task_authorizations SET actor=? WHERE id=?", who, aid) != nil {
-				return false
-			}
-		} else {
-			view["lead"] = "Pedido de <@" + who + ">, que tem acesso de leitura. Esta ação não parece consulta, por isso veio para você."
-		}
-	}
-	notice["approval_view"] = view
-	if store.Exec(tx, "INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES(?,?,'ready',?,?,?,?,'system_notice')", "notice:"+key, base.JSON(notice), viewText(view), now, now, "system:"+key) != nil || tx.Commit() != nil {
-		return false
-	}
-	defer func() {
-		tx, err := db.Begin()
-		if err != nil {
-			return
-		}
-		defer tx.Rollback()
-		r, err := tx.Exec("UPDATE task_authorizations SET status='expired' WHERE id=? AND provider_run_id=? AND status IN ('pending','granted')", aid, runID)
-		if err != nil {
-			return
-		}
-		if n, _ := r.RowsAffected(); n == 1 && authAudit(tx, jobID, aid, "expire", "controller") == nil {
-			tx.Commit()
-		}
-	}()
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	next := time.Time{}
-	for {
-		select {
-		case <-ctx.Done():
-			return false
-		case t := <-tick.C:
-			if t.After(next) {
-				if _, err := db.Exec("UPDATE job_runs SET heartbeat=?,stage=? WHERE id=? AND finished IS NULL", store.Now(), approvalStage(aid), runID); err != nil {
-					return false
-				}
-				next = t.Add(3 * time.Second)
-			}
-			var status string
-			var expires float64
-			if db.QueryRow("SELECT status,expires_at FROM task_authorizations WHERE id=?", aid).Scan(&status, &expires) != nil || expires <= store.Now() {
-				return false
-			}
-			if status == "pending" {
-				continue
-			}
-			if status != "granted" {
-				return false
-			}
-			tx, err := db.Begin()
-			if err != nil {
-				return false
-			}
-			defer tx.Rollback()
-			return ctx.Err() == nil && consumeExact(tx, jobID, runID, aid, nativeScope) == nil && tx.Commit() == nil && ctx.Err() == nil
-		}
-	}
 }

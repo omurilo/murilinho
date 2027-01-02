@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -78,7 +79,7 @@ func TestSettleApprovals(t *testing.T) {
 	db, dir, _ := panelFixture(t)
 	r := Runtime{Root: dir, DB: db}
 	add := func(aid int64, status, source string) {
-		if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(?,1,'{}',?,?,?,?,?,?)", aid, nativeScope, status, store.Now(), store.Now()+60, event.Owner, source); err != nil {
+		if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(?,1,'{}',?,?,?,?,?,?)", aid, approval.ToolScope, status, store.Now(), store.Now()+60, event.Owner, source); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,created,updated,kind) VALUES('notice:approval:'||?,?,'done',1,1,'system_notice')", aid, base.JSON(Event{"channel": event.BotDM, "thread_ts": "1.1", "delivery_ts": "9." + string(rune('0'+aid)), "approval_id": aid, "approval_job": 1, "_tidy": true})); err != nil {
@@ -89,8 +90,8 @@ func TestSettleApprovals(t *testing.T) {
 	add(2, "consumed", "panel")
 	add(3, "revoked", "provider")
 	add(4, "denied", "slack")
-	add(5, "consumed", runSource)
-	add(6, "consumed", talkSource)
+	add(5, "consumed", approval.RunSource)
+	add(6, "consumed", approval.TalkSource)
 	add(7, "pending", "provider")
 	add(8, "expired", "provider")
 	got := map[string]string{}
@@ -134,7 +135,7 @@ func TestReleaseAnswersPendingApproval(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 		r := Runtime{Root: dir, DB: db}
 		done := make(chan bool, 1)
-		go func() { done <- nativeApproval(ctx, db, 1, 2, engine.ClaudeTool, talkBash(dir, "touch a")) }()
+		go func() { done <- approval.Ask(ctx, db, 1, 2, engine.ClaudeTool, talkBash(dir, "touch a")) }()
 		go r.follow(ctx, Job{ID: 1, Conversation: "C1:1.1"}, 2, func() bool { return covered })
 		time.Sleep(1300 * time.Millisecond)
 		select {

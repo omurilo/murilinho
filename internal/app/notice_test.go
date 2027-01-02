@@ -7,70 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/store"
 )
-
-func TestApprovalNotice(t *testing.T) {
-	secret := strings.Repeat("aB3", 8)
-	label, raw := nativeDetails(engine.ClaudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": "deploy --token " + secret, "description": "Publicar\n a versão"}})
-	msg := approvalNotice(label, raw, "<@UBOT> sobe a versão nova", 7, 9, 90)
-	for _, want := range []string{"Pedido #7", "Aprovação #9", "Pedido: sobe a versão nova", "Motivo, segundo o motor: Publicar a versão", "deploy", "ocultos", "autorizar #7 #9", "Expira em 1h30min."} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("missing %q in %q", want, msg)
-		}
-	}
-	if strings.Contains(msg, secret) {
-		t.Fatal("leaked secret")
-	}
-	label, raw = nativeDetails(engine.ClaudeTool, Event{"tool_name": "Bash", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"command": strings.Repeat("echo um; ", 400)}})
-	if msg = approvalNotice(label, raw, "", 1, 2, 15); len([]rune(msg)) > 2900 || !strings.Contains(msg, "caracteres, veja no painel") {
-		t.Fatal("long action must be cut visibly")
-	}
-	label, raw = nativeDetails(engine.ClaudeTool, Event{"tool_name": "mcp__x__send", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"text": "oi"}})
-	if msg = approvalNotice(label, raw, "x", 1, 2, 120); !strings.Contains(msg, `{"text":"oi"}`) || !strings.Contains(msg, "Expira em 2h.") {
-		t.Fatal(msg)
-	}
-}
-
-func TestApprovalTTL(t *testing.T) {
-	db := fixture(t)
-	set := func(v string) (reply string, minutes int64) {
-		if err := store.Tx(db, func(tx *sql.Tx) (err error) {
-			reply, err = setApprovalTTL(tx, v)
-			minutes = approvalMinutes(tx)
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	if reply, n := set("status"); n != 90 || !strings.Contains(reply, "1h30min") {
-		t.Fatal(reply, n)
-	}
-	for v, want := range map[string]int64{"45": 45, "2h": 120, "1h15m": 75, "30m": 30} {
-		if reply, n := set(v); n != want {
-			t.Fatal(v, reply, n)
-		}
-	}
-	set("30")
-	for _, v := range []string{"4", "481", "9h", "abc"} {
-		if reply, n := set(v); n != 30 || !strings.Contains(reply, "Use um prazo") {
-			t.Fatal(v, reply, n)
-		}
-	}
-	for text, want := range map[string]string{"prazo": "", "prazo status": "status", "prazo 90": "90", "prazo 1h30m": "1h30m"} {
-		if m := approvalTTLCmd.FindStringSubmatch(text); m == nil || m[1] != want {
-			t.Fatal(text, m)
-		}
-	}
-	if approvalTTLCmd.MatchString("prazo de entrega") {
-		t.Fatal("texto comum tratado como comando")
-	}
-}
 
 func TestThreadCommands(t *testing.T) {
 	event := func(text string) Event {
@@ -103,49 +46,6 @@ func TestThreadCommands(t *testing.T) {
 	}
 	if store.Conf(tx, "permission_mode", engine.ModeRisk) != engine.ModeRisk {
 		t.Fatal("mode changed outside the DM")
-	}
-}
-
-func TestApprovalCard(t *testing.T) {
-	card := func(name string, in Event) (Event, string) {
-		label, raw := nativeDetails(engine.ClaudeTool, Event{"tool_name": name, "tool_use_id": "t", "cwd": "/tmp", "input": in})
-		v := approvalView(label, raw, "<@UBOT> sobe a versão", 7, 9, 90)
-		block := viewBlock(v)
-		code := ""
-		for _, e := range base.Items(block["elements"]) {
-			for _, x := range base.Items(e["elements"]) {
-				if x.Str("type") != "text" || x.Str("text") == "" {
-					t.Error("only literal text is allowed", x)
-				}
-				if e.Str("type") == "rich_text_preformatted" {
-					code += x.Str("text")
-				}
-			}
-		}
-		if v.Str("title") == "" || !strings.Contains(viewText(v), code) {
-			t.Error("the plain version must carry the same action")
-		}
-		return block, code
-	}
-	const cmd = "echo '```' <!channel>\n\nls | head"
-	block, code := card("Bash", Event{"command": cmd, "description": "Ver *a* pasta"})
-	if code != cmd {
-		t.Fatal(code)
-	}
-	if shown := base.JSON(block); !strings.Contains(shown, "Ver *a* pasta") || !strings.Contains(shown, "sobe a versão") || !strings.Contains(shown, "Expira em 1h30min.") {
-		t.Fatal(shown)
-	}
-	if _, code = card("Edit", Event{"file_path": "/x/a.go", "old_string": "a\nb", "new_string": "c\n"}); code != "/x/a.go\n\n- a\n- b\n+ c" {
-		t.Fatal(code)
-	}
-	if _, code = card("Write", Event{"file_path": "/x/a.txt", "content": "um\ndois\n"}); code != "/x/a.txt\n\n+ um\n+ dois" {
-		t.Fatal(code)
-	}
-	if _, code = card("Read", Event{"file_path": "/x/a.txt"}); code != "/x/a.txt" {
-		t.Fatal(code)
-	}
-	if _, code = card("Bash", Event{"command": strings.Repeat("echo um; ", 400)}); len([]rune(code)) != 900 {
-		t.Fatal(len(code))
 	}
 }
 
@@ -186,6 +86,106 @@ func TestApprovalTextFallback(t *testing.T) {
 	}
 }
 
+// The owner reads names, never raw IDs, and the text to send stays literal.
+func TestApprovalNamesPeople(t *testing.T) {
+	const text = "<@UJOAO00001> e <@UJOAO00001|joao>, vejam com <@UANA000001> <!here>"
+	label, raw := approval.Details(approval.MessageMethod, Event{"target": "DMARIA0001", "person": "UMARIA001", "where": "Maria <@UFALSO0001>", "as": "bot", "thread": "1700000000.000002", "text": text})
+	v := approval.View(label, raw, "<@UBOT> avisa a <@UMARIA001> no <#CGERAL0001>", 7, 9, 90)
+	v["lead"] = "Pedido de <@ULEITOR001>, que tem acesso."
+	var users []string
+	shown, code := "", ""
+	for _, e := range base.Items(approval.Block(v)["elements"]) {
+		for _, x := range base.Items(e["elements"]) {
+			switch {
+			case x.Str("type") == "user":
+				users = append(users, x.Str("user_id"))
+			case e.Str("type") == "rich_text_preformatted":
+				code += x.Str("text")
+			default:
+				shown += x.Str("text")
+			}
+		}
+	}
+	if got := strings.Join(users, " "); got != "ULEITOR001 UMARIA001 UMARIA001 UJOAO00001 UANA000001" {
+		t.Fatal(got)
+	}
+	if code != text || strings.Contains(shown, "<@") || strings.Contains(shown, "MARIA0001") || !strings.Contains(shown, "Na thread: 1700000000.000002") || !strings.Contains(shown, "<#CGERAL0001>") {
+		t.Fatal(shown, code)
+	}
+	if out := approval.Text(v); !strings.Contains(out, "Para: <@UMARIA001>\nNa thread") || strings.Contains(out, "UFALSO0001") {
+		t.Fatal(out)
+	}
+	// A channel has no person to mention.
+	label, raw = approval.Details(approval.MessageMethod, Event{"target": "CGERAL0001", "where": "#geral", "as": "bot", "text": "oi"})
+	if v = approval.View(label, raw, "", 7, 9, 90); v.Str("to") != "" || v.Str("tags") != "" || !strings.Contains(approval.Text(v), "Para: #geral (CGERAL0001)") {
+		t.Fatal(v)
+	}
+	if s := approval.Line("avisa a <@UMARIA001>", 14); s != "avisa a …" {
+		t.Fatal(s)
+	}
+	first := renewBlocks("Expirou\nPara: <@UMARIA001>", 9)[0]
+	if s := base.JSON(first); !strings.Contains(s, `"user_id":"UMARIA001"`) || strings.Contains(s, "@U") {
+		t.Fatal(s)
+	}
+}
+
+// The delivered approval names who receives only once and keeps its buttons.
+func TestApprovalNamesDestinationOnce(t *testing.T) {
+	db := fixture(t)
+	label, raw := approval.Details(approval.MessageMethod, Event{"target": "UMARIA001", "person": "UMARIA001", "where": "Maria", "as": "bot", "text": "oi"})
+	view := approval.View(label, raw, "", 7, 9, 90)
+	event := Event{"channel": event.BotDM, "kind": "system_notice", "ts": "1", "text": "", "approval_id": 9, "approval_target": "Destino: <@UMARIA001>", "approval_view": view}
+	if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES('notice:approval:9',?,'ready',?,1,1,'system:x','system_notice')", base.JSON(event), approval.Text(view)); err != nil {
+		t.Fatal(err)
+	}
+	var post slack.Post
+	if sent, err := deliverOne(context.Background(), db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
+		post = p
+		return slack.Receipt{OK: true, TS: "1.1"}, nil
+	}, time.Now); err != nil || !sent {
+		t.Fatal(sent, err)
+	}
+	if len(post.Blocks) != 2 || post.Blocks[1].Str("type") != "actions" || len(post.Plain) != 3 {
+		t.Fatal(post.Blocks, post.Plain)
+	}
+}
+
+func TestApprovalTTL(t *testing.T) {
+	db := fixture(t)
+	set := func(v string) (reply string, minutes int64) {
+		if err := store.Tx(db, func(tx *sql.Tx) (err error) {
+			reply, err = approval.SetTTL(tx, v)
+			minutes = approval.Minutes(tx)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if reply, n := set("status"); n != 90 || !strings.Contains(reply, "1h30min") {
+		t.Fatal(reply, n)
+	}
+	for v, want := range map[string]int64{"45": 45, "2h": 120, "1h15m": 75, "30m": 30} {
+		if reply, n := set(v); n != want {
+			t.Fatal(v, reply, n)
+		}
+	}
+	set("30")
+	for _, v := range []string{"4", "481", "9h", "abc"} {
+		if reply, n := set(v); n != 30 || !strings.Contains(reply, "Use um prazo") {
+			t.Fatal(v, reply, n)
+		}
+	}
+	for text, want := range map[string]string{"prazo": "", "prazo status": "status", "prazo 90": "90", "prazo 1h30m": "1h30m"} {
+		if m := approval.TTLCmd.FindStringSubmatch(text); m == nil || m[1] != want {
+			t.Fatal(text, m)
+		}
+	}
+	if approval.TTLCmd.MatchString("prazo de entrega") {
+		t.Fatal("texto comum tratado como comando")
+	}
+}
+
 // Slack refuses the whole message when any of these limits is passed.
 func TestButtonLimits(t *testing.T) {
 	size := func(v any) int { return len([]rune(base.Map(v).Str("text"))) }
@@ -208,72 +208,8 @@ func TestButtonLimits(t *testing.T) {
 			t.Error("no buttons checked")
 		}
 	}
-	check(approvalBlocks("x", "", 999999999, true, true))
-	check(approvalBlocks("x", "", 999999999, false, false))
+	check(approval.Buttons("x", "", 999999999, true, true))
+	check(approval.Buttons("x", "", 999999999, false, false))
 	_, menu := commandMenu(1)
 	check(menu)
-}
-
-// The owner reads names, never raw IDs, and the text to send stays literal.
-func TestApprovalNamesPeople(t *testing.T) {
-	const text = "<@UJOAO00001> e <@UJOAO00001|joao>, vejam com <@UANA000001> <!here>"
-	label, raw := nativeDetails(messageMethod, Event{"target": "DMARIA0001", "person": "UMARIA001", "where": "Maria <@UFALSO0001>", "as": "bot", "thread": "1700000000.000002", "text": text})
-	v := approvalView(label, raw, "<@UBOT> avisa a <@UMARIA001> no <#CGERAL0001>", 7, 9, 90)
-	v["lead"] = "Pedido de <@ULEITOR001>, que tem acesso."
-	var users []string
-	shown, code := "", ""
-	for _, e := range base.Items(viewBlock(v)["elements"]) {
-		for _, x := range base.Items(e["elements"]) {
-			switch {
-			case x.Str("type") == "user":
-				users = append(users, x.Str("user_id"))
-			case e.Str("type") == "rich_text_preformatted":
-				code += x.Str("text")
-			default:
-				shown += x.Str("text")
-			}
-		}
-	}
-	if got := strings.Join(users, " "); got != "ULEITOR001 UMARIA001 UMARIA001 UJOAO00001 UANA000001" {
-		t.Fatal(got)
-	}
-	if code != text || strings.Contains(shown, "<@") || strings.Contains(shown, "MARIA0001") || !strings.Contains(shown, "Na thread: 1700000000.000002") || !strings.Contains(shown, "<#CGERAL0001>") {
-		t.Fatal(shown, code)
-	}
-	if out := viewText(v); !strings.Contains(out, "Para: <@UMARIA001>\nNa thread") || strings.Contains(out, "UFALSO0001") {
-		t.Fatal(out)
-	}
-	// A channel has no person to mention.
-	label, raw = nativeDetails(messageMethod, Event{"target": "CGERAL0001", "where": "#geral", "as": "bot", "text": "oi"})
-	if v = approvalView(label, raw, "", 7, 9, 90); v.Str("to") != "" || v.Str("tags") != "" || !strings.Contains(viewText(v), "Para: #geral (CGERAL0001)") {
-		t.Fatal(v)
-	}
-	if s := noticeLine("avisa a <@UMARIA001>", 14); s != "avisa a …" {
-		t.Fatal(s)
-	}
-	first := renewBlocks("Expirou\nPara: <@UMARIA001>", 9)[0]
-	if s := base.JSON(first); !strings.Contains(s, `"user_id":"UMARIA001"`) || strings.Contains(s, "@U") {
-		t.Fatal(s)
-	}
-}
-
-// The delivered approval names who receives only once and keeps its buttons.
-func TestApprovalNamesDestinationOnce(t *testing.T) {
-	db := fixture(t)
-	label, raw := nativeDetails(messageMethod, Event{"target": "UMARIA001", "person": "UMARIA001", "where": "Maria", "as": "bot", "text": "oi"})
-	view := approvalView(label, raw, "", 7, 9, 90)
-	event := Event{"channel": event.BotDM, "kind": "system_notice", "ts": "1", "text": "", "approval_id": 9, "approval_target": "Destino: <@UMARIA001>", "approval_view": view}
-	if _, err := db.Exec("INSERT INTO jobs(event_key,event,status,response,created,updated,conversation,kind) VALUES('notice:approval:9',?,'ready',?,1,1,'system:x','system_notice')", base.JSON(event), viewText(view)); err != nil {
-		t.Fatal(err)
-	}
-	var post slack.Post
-	if sent, err := deliverOne(context.Background(), db, func(_ context.Context, p slack.Post) (slack.Receipt, error) {
-		post = p
-		return slack.Receipt{OK: true, TS: "1.1"}, nil
-	}, time.Now); err != nil || !sent {
-		t.Fatal(sent, err)
-	}
-	if len(post.Blocks) != 2 || post.Blocks[1].Str("type") != "actions" || len(post.Plain) != 3 {
-		t.Fatal(post.Blocks, post.Plain)
-	}
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/access"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -115,7 +116,7 @@ func TestReaderApproval(t *testing.T) {
 			defer cancel()
 			done := make(chan bool, 1)
 			go func() {
-				done <- nativeApproval(ctx, db, 1, 2, engine.ClaudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "action", "input": Event{"command": cmd}})
+				done <- approval.Ask(ctx, db, 1, 2, engine.ClaudeTool, Event{"cwd": "/tmp", "tool_name": "Bash", "tool_use_id": "action", "input": Event{"command": cmd}})
 			}()
 			if name == "no-access" {
 				if <-done {

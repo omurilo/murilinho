@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/slack"
@@ -107,7 +108,7 @@ func (w *slackWatcher) agentAction(ctx context.Context, p Event) bool {
 			}
 			text = map[string]string{"agent_pending": "pendências", "agent_settings": "ajuda", "agent_recent": "histórico recente"}[key]
 		} else {
-			if ownerButton(p) == nil || obj(p["channel"]).Str("id") != event.BotDM || a.Str("block_id") != "agent:"+a.Str("value") {
+			if approval.OwnerClick(p) == nil || obj(p["channel"]).Str("id") != event.BotDM || a.Str("block_id") != "agent:"+a.Str("value") {
 				return false
 			}
 			id, err := strconv.ParseInt(a.Str("value"), 10, 64)

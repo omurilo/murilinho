@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"murilinho/internal/activity"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/store"
@@ -46,7 +47,7 @@ func (c *metricsCache) get(ctx context.Context, db *sql.DB, days int, now time.T
 
 func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Event, error) {
 	if !base.In(fmt.Sprint(days), "7", "14", "30", "90") {
-		return nil, panelError("Período inválido.")
+		return nil, approval.Refused("Período inválido.")
 	}
 	first := time.Date(now.Year(), now.Month(), now.Day()-days+1, 0, 0, 0, 0, now.Location())
 	from := float64(first.Unix())
@@ -128,7 +129,7 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 	sort.Slice(byModel, func(i, j int) bool { return byModel[i]["count"].(int) > byModel[j]["count"].(int) })
 
 	// Approvals: what reached the owner, and how long the answer took.
-	approvals, err := store.Rows(tx, "SELECT status,source,created,decided_at FROM task_authorizations WHERE scope=? AND created>=?", nativeScope, from)
+	approvals, err := store.Rows(tx, "SELECT status,source,created,decided_at FROM task_authorizations WHERE scope=? AND created>=?", approval.ToolScope, from)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +164,7 @@ func panelMetrics(ctx context.Context, db *sql.DB, days int, now time.Time) (Eve
 	}
 	var lastRequests, lastAsked int
 	if err = tx.QueryRow(`SELECT (SELECT count(*) FROM jobs j WHERE j.created>=?1 AND j.created<?2 AND j.kind IN ('request','bot_dm','bot_mention') AND EXISTS(SELECT 1 FROM job_runs r WHERE r.job_id=j.id)),
- (SELECT count(*) FROM task_authorizations WHERE scope=?3 AND created>=?1 AND created<?2)`, before, from, nativeScope).Scan(&lastRequests, &lastAsked); err != nil {
+ (SELECT count(*) FROM task_authorizations WHERE scope=?3 AND created>=?1 AND created<?2)`, before, from, approval.ToolScope).Scan(&lastRequests, &lastAsked); err != nil {
 		return nil, err
 	}
 

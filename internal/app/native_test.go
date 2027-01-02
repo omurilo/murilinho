@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -46,7 +47,7 @@ func TestNativeSlackButtons(t *testing.T) {
 				asked["_held"] = []string{rules.HeldCluster}
 			}
 			go func() {
-				done <- nativeApproval(ctx, db, 1, 2, engine.ClaudeTool, asked)
+				done <- approval.Ask(ctx, db, 1, 2, engine.ClaudeTool, asked)
 			}()
 			var aid int64
 			for db.QueryRow("SELECT id FROM task_authorizations WHERE provider_run_id=2").Scan(&aid) != nil {
@@ -125,10 +126,10 @@ func TestNativeSlackButtons(t *testing.T) {
 				t.Fatal("conversation grant")
 			}
 			next := Event{"cwd": "/tmp", "input": Event{"command": "touch x"}}
-			if runApproved(db, 2, engine.ClaudeTool, next) != (mode == "run") || runApproved(db, 3, engine.ClaudeTool, next) || runApproved(db, 2, engine.ClaudeTool, Event{"cwd": "/tmp", "input": Event{"command": "cat .env"}}) {
+			if approval.RunCovers(db, 2, engine.ClaudeTool, next) != (mode == "run") || approval.RunCovers(db, 3, engine.ClaudeTool, next) || approval.RunCovers(db, 2, engine.ClaudeTool, Event{"cwd": "/tmp", "input": Event{"command": "cat .env"}}) {
 				t.Fatal("run grant scope")
 			}
-			if _, err = db.Exec("UPDATE job_runs SET finished=1"); err != nil || runApproved(db, 2, engine.ClaudeTool, next) {
+			if _, err = db.Exec("UPDATE job_runs SET finished=1"); err != nil || approval.RunCovers(db, 2, engine.ClaudeTool, next) {
 				t.Fatal("run grant outlived its execution")
 			}
 		})
@@ -142,11 +143,11 @@ func TestActionNotShown(t *testing.T) {
 		"Bash":            {"command": strings.Repeat("echo a;", 9000)},
 		"Read":            {},
 	} {
-		if label, raw := nativeDetails(engine.ClaudeTool, Event{"tool_name": name, "tool_use_id": "t", "cwd": "/tmp", "input": in}); label != "" || raw != "" {
+		if label, raw := approval.Details(engine.ClaudeTool, Event{"tool_name": name, "tool_use_id": "t", "cwd": "/tmp", "input": in}); label != "" || raw != "" {
 			t.Error(name, label)
 		}
 	}
-	if label, _ := nativeDetails(engine.ClaudeTool, Event{"tool_name": "Write", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"file_path": "/x", "content": strings.Repeat("linha\n", 9000)}}); label == "" {
+	if label, _ := approval.Details(engine.ClaudeTool, Event{"tool_name": "Write", "tool_use_id": "t", "cwd": "/tmp", "input": Event{"file_path": "/x", "content": strings.Repeat("linha\n", 9000)}}); label == "" {
 		t.Error("a long file is shown in part")
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/rules"
@@ -77,14 +78,14 @@ func TestPanelAuthorizedResume(t *testing.T) {
 		if _, err := tx.Exec("UPDATE jobs SET status='running'; INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(3,1,0,1,1,'teste')"); err != nil {
 			return err
 		}
-		if _, err := consumeGrant(tx, 1, 4); err == nil {
+		if _, err := approval.Consume(tx, 1, 4); err == nil {
 			t.Fatal("execução incorreta")
 		}
-		msg, err := consumeGrant(tx, 1, 3)
+		msg, err := approval.Consume(tx, 1, 3)
 		if err != nil || !strings.Contains(msg, "AUTORIZACAO_HUMANA_POR_PEDIDO=") {
 			t.Fatal("autorização ausente", err)
 		}
-		if _, err = consumeGrant(tx, 1, 3); err == nil {
+		if _, err = approval.Consume(tx, 1, 3); err == nil {
 			t.Fatal("autorização repetida")
 		}
 		return nil
@@ -93,7 +94,7 @@ func TestPanelAuthorizedResume(t *testing.T) {
 func TestPanelBlockedResume(t *testing.T) {
 	db, dir, e := panelFixture(t)
 	panelDo(t, db, func(tx *sql.Tx) error {
-		if _, err := proposeGrant(tx, 1, "Atualizar regra de contexto", 15, 0, ""); err != nil {
+		if _, err := approval.Propose(tx, 1, "Atualizar regra de contexto", 15, 0, ""); err != nil {
 			return err
 		}
 		e["text"] = "autorizar #1 #1"
@@ -171,11 +172,11 @@ func TestPanelNativeApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	method := "item/commandExecution/requestApproval"
-	if nativeApproval(ctx, db, 1, 2, method, Event{"command": " ", "cwd": "/tmp"}) {
+	if approval.Ask(ctx, db, 1, 2, method, Event{"command": " ", "cwd": "/tmp"}) {
 		t.Fatal("proposta vazia")
 	}
 	done := make(chan bool, 1)
-	go func() { done <- nativeApproval(ctx, db, 1, 2, method, Event{"command": "ls -la", "cwd": "/tmp"}) }()
+	go func() { done <- approval.Ask(ctx, db, 1, 2, method, Event{"command": "ls -la", "cwd": "/tmp"}) }()
 	var aid int64
 	for db.QueryRow("SELECT id FROM task_authorizations WHERE provider_run_id=2").Scan(&aid) != nil {
 		select {

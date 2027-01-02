@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/slack"
@@ -110,7 +111,7 @@ func (n *narrator) hear(v Event) {
 		case "text", "agent_message":
 			text, _ := splitHandoff(item.Str("text"))
 			line, _, _ := strings.Cut(text, "\n")
-			phase = noticeLine(line, 100)
+			phase = approval.Line(line, 100)
 		case "tool_use":
 			step = toolStep(item.Str("name"), obj(item["input"]))
 		case "command_execution":
@@ -133,10 +134,10 @@ func (n *narrator) hear(v Event) {
 }
 
 func toolStep(name string, in Event) string {
-	if d := noticeLine(in.Str("description"), 70); d != "" {
+	if d := approval.Line(in.Str("description"), 70); d != "" {
 		return d
 	}
-	file := noticeLine(path.Base(in.Str("file_path")+in.Str("notebook_path")), 50)
+	file := approval.Line(path.Base(in.Str("file_path")+in.Str("notebook_path")), 50)
 	switch name {
 	case "Bash":
 		return "rodando um comando"
@@ -154,5 +155,5 @@ func toolStep(name string, in Event) string {
 	if i := strings.LastIndex(name, "__"); i >= 0 {
 		name = strings.ReplaceAll(name[i+2:], "_", " ")
 	}
-	return "usando " + noticeLine(name, 50)
+	return "usando " + approval.Line(name, 50)
 }

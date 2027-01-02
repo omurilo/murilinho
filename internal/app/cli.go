@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/escuta"
@@ -418,11 +419,11 @@ func cli(args []string) error {
 				return err
 			}
 			if action == "approval-ttl" {
-				m := approvalTTLCmd.FindStringSubmatch("prazo " + strings.ToLower(arg))
+				m := approval.TTLCmd.FindStringSubmatch("prazo " + strings.ToLower(arg))
 				if m == nil {
 					return errors.New("use status, minutos ou um intervalo, como 90 ou 1h30m")
 				}
-				reply, err := setApprovalTTL(tx, m[1])
+				reply, err := approval.SetTTL(tx, m[1])
 				if err == nil {
 					fmt.Println(reply)
 				}

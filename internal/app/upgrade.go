@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/event"
 	"murilinho/internal/slack"
 	"murilinho/internal/upgrade"
@@ -31,7 +32,7 @@ func (r Runtime) updater() upgrade.Updater {
 func updateCommand(tx *sql.Tx, root, cmd string) (string, error) {
 	cmd = strings.NewReplacer("atualizacao", "atualização", "estavel", "estável").Replace(cmd)
 	if k, _ := matchCommand(cmd); k != "updates" {
-		return "", panelError("Comando de atualização inválido.")
+		return "", approval.Refused("Comando de atualização inválido.")
 	}
 	return upgrade.Command(tx, root, cmd)
 }

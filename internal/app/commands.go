@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"murilinho/internal/access"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/gate"
@@ -79,7 +80,7 @@ func command(tx *sql.Tx, id int64, e Event) (string, error) {
 		if !event.FromOwner(e) || !event.OwnerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil
 		}
-		return setApprovalTTL(tx, m[1])
+		return approval.SetTTL(tx, m[1])
 	case "access":
 		if !event.FromOwner(e) || !event.OwnerHome(e.Str("channel")) || e.Has("files") || e.Has("attachments") || e.Has("subtype") || e.Has("edited") || e.Has("_review_resume") {
 			return "Use uma mensagem nova na DM do bot ou no canal de trabalho, sem anexos.", nil

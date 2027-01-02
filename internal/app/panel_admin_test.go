@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"murilinho/internal/access"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/reminder"
@@ -296,7 +297,7 @@ func TestPanelMetrics(t *testing.T) {
 	if _, err := c.db.Exec(`UPDATE jobs SET status='done',created=?1;
  INSERT INTO job_runs(job_id,worker,started,heartbeat,finished,stage,usage_json) VALUES(1,0,?1+4,1,?1+64,'x','{"output_tokens":50}');
  INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,decided_at) VALUES(1,'{}',?2,'consumed',?1,1,'x','slack',?1+30),(1,'{}',?2,'revoked',?1,1,'x','provider',?1+900);
- INSERT INTO gate_decisions(job_id,run_id,at,verdict) VALUES(1,1,?1,'safe')`, at, nativeScope); err != nil {
+ INSERT INTO gate_decisions(job_id,run_id,at,verdict) VALUES(1,1,?1,'safe')`, at, approval.ToolScope); err != nil {
 		t.Fatal(err)
 	}
 	m, err := panelMetrics(context.Background(), c.db, 7, now)

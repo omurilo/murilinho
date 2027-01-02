@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -253,13 +254,13 @@ func TestAgentActionScope(t *testing.T) {
 
 func TestAgentQuietGrant(t *testing.T) {
 	for _, state := range []string{"consumed", "granted"} {
-		method, p := settled(event.BotDM, "123", state, runSource, 1, 2)
+		method, p := settled(event.BotDM, "123", state, approval.RunSource, 1, 2)
 		if method != "chat.delete" || p.Has("text") || p.Str("ts") != "123" || p.Str("channel") != event.BotDM {
 			t.Fatal(method, p)
 		}
 	}
 	for _, state := range []string{"denied", "granted"} {
-		if method, p := settled(event.BotDM, "123", state, talkSource, 1, 2); method != "chat.update" || !p.Has("text") {
+		if method, p := settled(event.BotDM, "123", state, approval.TalkSource, 1, 2); method != "chat.update" || !p.Has("text") {
 			t.Fatal("missing security notice")
 		}
 	}
@@ -361,7 +362,7 @@ func TestHomeDecisionBoundToNotice(t *testing.T) {
 	if _, err := db.Exec("UPDATE jobs SET status='running' WHERE id=1; INSERT INTO job_runs(id,job_id,worker,started,heartbeat,stage) VALUES(42,1,0,1,1,'test')"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,provider_run_id,scope,status,created,expires_at,actor,source,proposal) VALUES(3,1,42,?,'pending',1,?,?,'provider','{}')", nativeScope, store.Now()+300, event.Owner); err != nil {
+	if _, err := db.Exec("INSERT INTO task_authorizations(id,job_id,provider_run_id,scope,status,created,expires_at,actor,source,proposal) VALUES(3,1,42,?,'pending',1,?,?,'provider','{}')", approval.ToolScope, store.Now()+300, event.Owner); err != nil {
 		t.Fatal(err)
 	}
 	const ts = "1700000000.000001"

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/event"
@@ -217,7 +218,7 @@ func (w *slackWatcher) homeLoop(ctx context.Context) {
 func homeApprovals(tx *sql.Tx) ([]Event, error) {
 	rows, err := tx.Query(`SELECT a.id,a.job_id,coalesce(n.response,''),coalesce(json_extract(n.event,'$.delivery_ts'),'') FROM task_authorizations a JOIN jobs n ON n.event_key='notice:approval:'||a.id
  WHERE n.status='done' AND a.status='pending' AND a.scope=? AND a.actor=? AND a.expires_at>? AND n.kind='system_notice' AND json_extract(n.event,'$.approval_view.cut') IS NULL AND json_extract(n.event,'$.channel')=? AND json_extract(n.event,'$.approval_job')=a.job_id
- ORDER BY a.expires_at LIMIT 5`, nativeScope, event.Owner, store.Now(), event.BotDM)
+ ORDER BY a.expires_at LIMIT 5`, approval.ToolScope, event.Owner, store.Now(), event.BotDM)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +242,7 @@ func homeApprovals(tx *sql.Tx) ([]Event, error) {
 		if len([]rune(body)) > 2600 || body == "" || base.Sensitive.MatchString(body) {
 			continue
 		}
-		choices := approvalBlocks(body, "", id, false, false)
+		choices := approval.Buttons(body, "", id, false, false)
 		actions := choices[len(choices)-1]
 		actions["block_id"] = fmt.Sprintf("homeapproval:%d:%s", id, ts)
 		for _, button := range base.Items(actions["elements"]) {
@@ -273,8 +274,8 @@ func (w *slackWatcher) homeDecision(ctx context.Context, a Event) {
 		err := tx.QueryRowContext(ctx, `SELECT a.id,a.job_id,a.provider_run_id FROM task_authorizations a JOIN jobs n ON n.event_key='notice:approval:'||a.id
  WHERE a.id=? AND a.scope=? AND a.actor=? AND a.status='pending' AND a.expires_at>? AND n.status='done' AND n.kind='system_notice' AND json_extract(n.event,'$.approval_view.cut') IS NULL
  AND json_extract(n.event,'$.delivery_ts')=? AND json_extract(n.event,'$.channel')=? AND json_extract(n.event,'$.approval_job')=a.job_id
- AND length(n.response) BETWEEN 1 AND 2600`, parts[1], nativeScope, event.Owner, store.Now(), parts[2], event.BotDM).Scan(&id, &job, &run)
-		if err != nil || !activeGrant(tx, job, run) {
+ AND length(n.response) BETWEEN 1 AND 2600`, parts[1], approval.ToolScope, event.Owner, store.Now(), parts[2], event.BotDM).Scan(&id, &job, &run)
+		if err != nil || !approval.Active(tx, job, run) {
 			return err
 		}
 		_, err = decideGrantAs(tx, event.Owner, job, id, action, "slack", "home:"+a.Str("action_ts"))

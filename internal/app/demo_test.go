@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"murilinho/internal/access"
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/event"
 	"murilinho/internal/release"
@@ -89,7 +90,7 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 		return n
 	}
 	approve := func(job int64, at, wait float64, status string) {
-		do("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,decided_at) VALUES(?,'{}',?,?,?,?,?,'slack',?)", job, nativeScope, status, at, at+5400, event.Owner, at+wait)
+		do("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,decided_at) VALUES(?,'{}',?,?,?,?,?,'slack',?)", job, approval.ToolScope, status, at, at+5400, event.Owner, at+wait)
 	}
 
 	// A month of ordinary days, quieter on weekends and without randomness.
@@ -196,7 +197,7 @@ func demoProfile(t *testing.T, db *sql.DB, root string) {
 	// One approval waits for the owner.
 	job := add(event.Owner, fmt.Sprintf("%.0f.000200", now-240), "Publica a versão nova da documentação", "running", now-240, 0)
 	do("UPDATE job_runs SET stage='Aguardando aprovação' WHERE id=?", job)
-	auth := do("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(?,?,?,'pending',?,?,?,'provider')", job, base.JSON(Event{"tool": "Bash", "input": Event{"command": "make publicar", "description": "Publicar a documentação no endereço público"}}), nativeScope, now-60, now+5340, event.Owner)
+	auth := do("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source) VALUES(?,?,?,'pending',?,?,?,'provider')", job, base.JSON(Event{"tool": "Bash", "input": Event{"command": "make publicar", "description": "Publicar a documentação no endereço público"}}), approval.ToolScope, now-60, now+5340, event.Owner)
 	do("INSERT INTO jobs(event_key,event,kind,status,created,updated) VALUES(?,?,'system_notice','done',?,?)", fmt.Sprint("notice:approval:", auth), base.JSON(Event{"channel": "D0EXEMPLO", "delivery_ts": "1798800000.000100"}), now-60, now-60)
 
 	for _, g := range []struct {

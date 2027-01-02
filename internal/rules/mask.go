@@ -158,3 +158,15 @@ func LooksSecret(s string) bool {
 	}
 	return false
 }
+
+// Clean cuts a text, or leaves it out when it may carry a credential.
+func Clean(s string, n int) string {
+	if LooksSecret(s) {
+		return "[Detalhe omitido por possível credencial.]"
+	}
+	v := []rune(s)
+	if len(v) > n {
+		v = v[:n]
+	}
+	return string(v)
+}

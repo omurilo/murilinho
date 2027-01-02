@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"murilinho/internal/approval"
 	"murilinho/internal/base"
 	"murilinho/internal/engine"
 	"murilinho/internal/reminder"
@@ -93,7 +94,7 @@ func TestMessageSend(t *testing.T) {
 
 func TestMessageAuthority(t *testing.T) {
 	grant := func(db *sql.DB) {
-		if _, err := db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", nativeScope, runSource); err != nil {
+		if _, err := db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", approval.ToolScope, approval.RunSource); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -171,8 +172,8 @@ func TestMessageProblem(t *testing.T) {
 func TestMessageNotice(t *testing.T) {
 	text := strings.Repeat("ã", messageLimit-20) + " <!here> fim"
 	p := Event{"target": "UMARIA001", "person": "UMARIA001", "where": "Maria Teste", "as": "dono", "text": text}
-	label, raw := nativeDetails(messageMethod, p)
-	msg := approvalNotice(label, raw, strings.Repeat("pedido ", 60), 123456, 123456, 90)
+	label, raw := approval.Details(approval.MessageMethod, p)
+	msg := approval.Notice(label, raw, strings.Repeat("pedido ", 60), 123456, 123456, 90)
 	if n := len([]rune(msg)); n > 3000 {
 		t.Fatal("Slack would refuse the approval", n)
 	}
@@ -181,10 +182,10 @@ func TestMessageNotice(t *testing.T) {
 			t.Error("missing", want[:min(20, len(want))])
 		}
 	}
-	if messageMention(p) != "Destino: <@UMARIA001>" || messageMention(Event{"target": "CGERAL0001"}) != "Destino: <#CGERAL0001>" || messageMention(Event{"target": "x> <!here"}) != "" {
+	if approval.MessageTarget(p) != "Destino: <@UMARIA001>" || approval.MessageTarget(Event{"target": "CGERAL0001"}) != "Destino: <#CGERAL0001>" || approval.MessageTarget(Event{"target": "x> <!here"}) != "" {
 		t.Fatal("mention")
 	}
-	if blocks := approvalBlocks(msg, messageMention(p), 9, true, true); len(blocks) != 3 || base.Map(blocks[1]["text"])["type"] != "mrkdwn" {
+	if blocks := approval.Buttons(msg, approval.MessageTarget(p), 9, true, true); len(blocks) != 3 || base.Map(blocks[1]["text"])["type"] != "mrkdwn" {
 		t.Fatal(blocks)
 	}
 	if !messageTool(engine.ClaudeTool, "mcp__"+messageServer+"__"+messageSend) || messageTool(engine.ClaudeTool, "mcp__outro__"+messageSend) || messageTool(engine.ClaudeTool, "mcp__"+messageServer+"__apagar") || messageTool(engine.CodexCommand, "mcp__"+messageServer+"__"+messageSend) {
@@ -298,7 +299,7 @@ func TestMessageDelete(t *testing.T) {
 		t.Fatal(*calls)
 	}
 	// A grant for the whole request covers sending, never deleting.
-	if _, err := m.db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", nativeScope, runSource); err != nil || !runApproved(m.db, 5, messageMethod, Event{}) {
+	if _, err := m.db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", approval.ToolScope, approval.RunSource); err != nil || !approval.RunCovers(m.db, 5, approval.MessageMethod, Event{}) {
 		t.Fatal(err)
 	}
 	out, err := m.handle(context.Background(), 1, del("CGERAL0001", "1700000000.000002"))
@@ -312,11 +313,11 @@ func TestMessageDelete(t *testing.T) {
 	if len(*asked) != 1 || !(*asked)[0].Has("delete") || (*asked)[0].Str("as") != "bot" || (*asked)[0].Str("text") != "aviso <!here> antigo" {
 		t.Fatal(*asked)
 	}
-	label, body := messageNotice((*asked)[0])
+	label, body := approval.MessageNotice((*asked)[0])
 	if label != "APAGAR mensagem · como bot" || !strings.Contains(body, "Para: #geral (CGERAL0001)\nMensagem: 1700000000.000002\n\naviso") {
 		t.Fatal(label, body)
 	}
-	if l, raw := nativeDetails(messageMethod, (*asked)[0]); l != label || raw == "" {
+	if l, raw := approval.Details(approval.MessageMethod, (*asked)[0]); l != label || raw == "" {
 		t.Fatal(l, raw)
 	}
 	m.approve = func(Event) bool { return false }
@@ -366,14 +367,14 @@ func TestMessageFile(t *testing.T) {
 		return inner(ctx, identity, method, p)
 	}
 	// A run-wide grant covers text, never a file.
-	if _, err := m.db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", nativeScope, runSource); err != nil {
+	if _, err := m.db.Exec("INSERT INTO task_authorizations(job_id,proposal,scope,status,created,expires_at,actor,source,provider_run_id) VALUES(1,'{}',?,'consumed',1,2,'x',?,5)", approval.ToolScope, approval.RunSource); err != nil {
 		t.Fatal(err)
 	}
 	res, err := m.handle(context.Background(), 7, sendRequest(Event{"destino": "UMARIA001", "texto": "segue", "arquivo": "plano.html", "thread_ts": "1700000000.000009"}))
 	if err != nil || !strings.Contains(res, "plano.html anexado") || len(*asked) != 1 || string(stored) != "<html>plano</html>" {
 		t.Fatal(res, err, len(*asked), string(stored))
 	}
-	if _, body := messageNotice((*asked)[0]); !strings.Contains(body, "Anexo: plano.html (1 KB)") {
+	if _, body := approval.MessageNotice((*asked)[0]); !strings.Contains(body, "Anexo: plano.html (1 KB)") {
 		t.Fatal(body)
 	}
 	var order []string
